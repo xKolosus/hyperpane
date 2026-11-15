@@ -50,6 +50,9 @@ pub trait App {
     fn key(&mut self, _ui: &mut Ui, _key: Key, _mods: Mods, _ctx: &Ctx) -> bool {
         false
     }
+    /// Typed text while no field or choice has the keyboard (a row is selected, say):
+    /// the app may start an edit with it.
+    fn text(&mut self, _ui: &mut Ui, _text: &str, _ctx: &Ctx) {}
     fn event(&mut self, ui: &mut Ui, ev: UiEvent, ctx: &Ctx);
     fn timer(&mut self, _ui: &mut Ui, _id: usize, _ctx: &Ctx) {}
     fn presented(&mut self, _ui: &mut Ui, _frame: &FrameStats, _ctx: &Ctx) {}

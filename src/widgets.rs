@@ -46,11 +46,14 @@ pub struct Style {
     pub cross: Align,
     /// How children sit along the axis when nothing fills.
     pub main: Align,
+    /// A click on the node (or on a text inside it) is reported as `UiEvent::Clicked`, as
+    /// for a button, without the node taking the keyboard: rows of a table.
+    pub click: bool,
 }
 
 impl Default for Style {
     fn default() -> Style {
-        Style { w: Len::Auto, h: Len::Auto, pad: [0.0; 4], gap: 0.0, fill: None, radius: 0.0, border: None, cross: Align::Start, main: Align::Start }
+        Style { w: Len::Auto, h: Len::Auto, pad: [0.0; 4], gap: 0.0, fill: None, radius: 0.0, border: None, cross: Align::Start, main: Align::Start, click: false }
     }
 }
 
@@ -98,6 +101,11 @@ impl Style {
     }
     pub fn main(mut self, a: Align) -> Self {
         self.main = a;
+        self
+    }
+    /// Reports clicks on this node (see `click`).
+    pub fn clickable(mut self) -> Self {
+        self.click = true;
         self
     }
 }
@@ -161,6 +169,9 @@ pub struct Field {
     pub color: Color,
     pub align: Align,
     pub invalid: bool,
+    /// Shown in `placeholder_color` while the field is empty.
+    pub placeholder: Option<TextRun>,
+    pub placeholder_color: Color,
     run: TextRun,
     scroll: f32,
 }
@@ -174,12 +185,20 @@ impl Field {
             color,
             align: Align::Start,
             invalid: false,
+            placeholder: None,
+            placeholder_color: color.alpha(130),
             run: shape(font, size, text),
             scroll: 0.0,
         }
     }
     pub fn text(&self) -> &str {
         &self.edit.text
+    }
+    /// A hint shown while the field is empty ("Añadir línea…").
+    pub fn placeholder(mut self, text: &str, color: Color) -> Field {
+        self.placeholder = Some(shape(self.font, self.size, text));
+        self.placeholder_color = color;
+        self
     }
     /// Left edge of the text in the field's content box.
     fn origin(&self, content: Rect) -> f32 {
@@ -903,6 +922,11 @@ impl Ui {
             let (xa, xb) = (x0 + f.run.x_of(a), x0 + f.run.x_of(b));
             c.fill_rect(Rect::new(xa, top, xb - xa, lh), self.theme.selection);
         }
+        if e.text.is_empty() && e.preedit.is_empty() {
+            if let Some(p) = &f.placeholder {
+                c.draw_text(p, content.x, baseline, f.placeholder_color);
+            }
+        }
         c.draw_text(&f.run, x0, baseline, f.color);
         if !e.preedit.is_empty() {
             let (xa, xb) = (x0 + f.run.x_of(e.caret), x0 + f.run.x_of(e.caret + e.preedit.len()));
@@ -934,7 +958,7 @@ impl Ui {
     pub fn interactive_at(&self, x: f32, y: f32) -> Option<Id> {
         let mut at = self.hit(x, y);
         while let Some(id) = at {
-            if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Field(_) | Kind::Choice(_)) {
+            if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Field(_) | Kind::Choice(_)) || self.nodes[id].style.click {
                 return Some(id);
             }
             at = self.nodes[id].parent;
@@ -1154,7 +1178,8 @@ impl Ui {
                 return c.step(1).then_some(UiEvent::Changed(pressed));
             }
         }
-        (matches!(self.nodes[pressed].kind, Kind::Button(_)) && self.interactive_at(x, y) == Some(pressed)).then_some(UiEvent::Clicked(pressed))
+        let clickable = matches!(self.nodes[pressed].kind, Kind::Button(_)) || self.nodes[pressed].style.click;
+        (clickable && self.interactive_at(x, y) == Some(pressed)).then_some(UiEvent::Clicked(pressed))
     }
 
     /// Wheel over a list: `lines` notches (positive scrolls up, like Windows).
@@ -1290,6 +1315,11 @@ impl Ui {
             f.edit.preedit = s.to_string();
             self.reshape_field(id);
         }
+    }
+
+    /// The focused field or choice: what typed text goes to.
+    pub fn focused_input(&self) -> Option<Id> {
+        self.focused.filter(|&f| matches!(self.nodes[f].kind, Kind::Field(_) | Kind::Choice(_)))
     }
 
     pub fn focused_field(&self) -> Option<Id> {
@@ -1453,6 +1483,33 @@ mod tests {
         ui.clear(list);
         assert!(ui.nodes[list].children.is_empty());
         assert_eq!(ui.live_nodes(), 2, "root and list");
+    }
+
+    #[test]
+    fn clickable_rows_report_clicks_and_placeholders_show_when_empty() {
+        use crate::skia::render_offscreen;
+        let mut ui = Ui::new(Theme::neutral(crate::text::tests::tab()));
+        let row = ui.row(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Px(30.0)).clickable());
+        ui.text(row, Label::new("Enfoscado", crate::text::tests::sans(), 14.0, Color::hex(0)), Style::new());
+        let f = Field::new("", crate::text::tests::sans(), 14.0, Color::hex(0)).placeholder("Añadir línea", Color::hex(0x888888));
+        let f = ui.field(ui.root, f, Style::new().w(Len::Px(200.0)).h(Len::Px(30.0)));
+        ui.size = (200.0, 60.0);
+        ui.layout();
+        ui.mouse_down(10.0, 15.0, false, false);
+        assert_eq!(ui.mouse_up(10.0, 15.0), Some(UiEvent::Clicked(row)), "a click on the text inside is the row's");
+        assert_eq!(ui.focused, None, "the row does not take the keyboard");
+        let ink = |pm: &tiny_skia::Pixmap| (0..200).any(|x| (30..60).any(|y| pm.pixel(x, y).unwrap().red() < 200));
+        let (_, pm) = render_offscreen(&mut ui, 200, 60, 1.0);
+        assert!(ink(&pm), "the placeholder shows");
+        ui.focus(Some(f), false);
+        ui.insert_text("x");
+        ui.key(Key::Backspace, Mods::NONE, &mut NoClip);
+        ui.focused = None;
+        let (_, pm2) = render_offscreen(&mut ui, 200, 60, 1.0);
+        assert_eq!(pm.data(), pm2.data(), "empty again: the same placeholder");
+        ui.set_field_text(f, "Pintura");
+        let (_, pm3) = render_offscreen(&mut ui, 200, 60, 1.0);
+        assert_ne!(pm.data(), pm3.data());
     }
 
     #[test]

@@ -421,6 +421,17 @@ impl Win {
         true
     }
 
+    /// Typed text goes to the focused field or choice; with none, the app gets it.
+    fn typed(&mut self, s: &str) {
+        if self.ui.focused_input().is_none() {
+            let ctx = self.ctx();
+            self.app.text(&mut self.ui, s, &ctx);
+            return;
+        }
+        let ev = self.ui.insert_text(s);
+        self.dispatch(ev);
+    }
+
     fn restart_blink(&self) {
         unsafe { SetTimer(self.hwnd, BLINK, GetCaretBlinkTime(), None) };
     }
@@ -658,8 +669,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 return 0; // Backspace, Tab, Enter and Ctrl+letters come as WM_KEYDOWN
             }
             st.input_at.get_or_insert_with(Instant::now);
-            let ev = st.ui.insert_text(&s);
-            st.dispatch(ev);
+            st.typed(&s);
             st.restart_blink();
             st.update();
             return 0;
@@ -678,8 +688,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if lp as u32 & GCS_RESULTSTR != 0 {
                     let s = ime_string(himc, GCS_RESULTSTR);
                     st.input_at.get_or_insert_with(Instant::now);
-                    let ev = st.ui.insert_text(&s);
-                    st.dispatch(ev);
+                    st.typed(&s);
                 }
                 if lp as u32 & GCS_COMPSTR != 0 {
                     let s = ime_string(himc, GCS_COMPSTR);
