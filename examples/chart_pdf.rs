@@ -1,14 +1,14 @@
 //! Proves the canvas seam: the bar chart and the photo thumbnail the Factura screen draws
 //! through tiny-skia are drawn by the same code into a PDF page through krilla, and into a
-//! PNG through tiny-skia. Writes `crates/invoiceapp-ui/out/chart.pdf` and `chart.png`.
+//! PNG through tiny-skia. Writes `out/chart.pdf` and `chart.png`.
 //! Build with `--features pdf`.
 
-use invoiceapp_ui::canvas::{Canvas, Color, Rect, Transform};
-use invoiceapp_ui::chart::{self, BarChart};
-use invoiceapp_ui::pdf::PdfCanvas;
-use invoiceapp_ui::skia::SkiaCanvas;
-use invoiceapp_ui::text::{register_font, shape, Font};
-use invoiceapp_ui::theme::Theme;
+use hyperpane::canvas::{Canvas, Color, Rect, Transform};
+use hyperpane::chart::{self, BarChart};
+use hyperpane::pdf::PdfCanvas;
+use hyperpane::skia::SkiaCanvas;
+use hyperpane::text::{register_font, shape, Font};
+use hyperpane::theme::Theme;
 use krilla::page::PageSettings;
 use std::time::Instant;
 
@@ -24,9 +24,9 @@ struct Fonts {
 
 fn fonts() -> Fonts {
     let reg = |b: &'static [u8]| register_font(b).expect("font");
-    let sans = reg(include_bytes!("../../../fonts/figtree/Figtree-Regular.ttf"));
-    let tab = reg(include_bytes!("../../../fonts/figtree-tab/FigtreeTab-Regular.ttf"));
-    let tab500 = reg(include_bytes!("../../../fonts/figtree-tab/FigtreeTab-Medium.ttf"));
+    let sans = reg(include_bytes!("../assets/fonts/figtree/Figtree-Regular.ttf"));
+    let tab = reg(include_bytes!("../assets/fonts/figtree-tab/FigtreeTab-Regular.ttf"));
+    let tab500 = reg(include_bytes!("../assets/fonts/figtree-tab/FigtreeTab-Medium.ttf"));
     let theme = Theme {
         accent: Color::hex(0xFF6A2B),
         ink: Color::hex(0x16181D),
@@ -39,8 +39,8 @@ fn fonts() -> Fonts {
     };
     Fonts {
         sans,
-        sans600: reg(include_bytes!("../../../fonts/figtree/Figtree-SemiBold.ttf")),
-        serif: reg(include_bytes!("../../../fonts/source-serif-4/SourceSerif4Display-Semibold.ttf")),
+        sans600: reg(include_bytes!("../assets/fonts/figtree/Figtree-SemiBold.ttf")),
+        serif: reg(include_bytes!("../assets/fonts/source-serif-4/SourceSerif4Display-Semibold.ttf")),
         theme,
     }
 }
@@ -60,11 +60,11 @@ fn quarters() -> BarChart {
 }
 
 /// The page content, written once against `Canvas`.
-fn draw(c: &mut dyn Canvas, photo: &invoiceapp_ui::canvas::Image, f: &Fonts) {
+fn draw(c: &mut dyn Canvas, photo: &hyperpane::canvas::Image, f: &Fonts) {
     c.fill_rect(Rect::new(0.0, 0.0, W, H), Color::WHITE);
     let title = shape(f.serif, 24.0, "Facturado por trimestre");
     c.draw_text(&title, 24.0, 44.0, Color::hex(0x16181D));
-    let note = shape(f.sans, 12.0, "Mismo código de dibujo que la pantalla: invoiceapp_ui::chart::draw sobre Canvas.");
+    let note = shape(f.sans, 12.0, "Mismo código de dibujo que la pantalla: hyperpane::chart::draw sobre Canvas.");
     c.draw_text(&note, 24.0, 64.0, Color::hex(0x5A606B));
     chart::draw(c, Rect::new(24.0, 80.0, 330.0, 230.0), &quarters(), &f.theme);
     let s = 170.0 / photo.width as f32;
@@ -82,7 +82,7 @@ fn main() -> Result<(), String> {
     let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("out");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let f = fonts();
-    let photo = invoiceapp_ui::image::decode_png(include_bytes!("../assets/obra.png"))?;
+    let photo = hyperpane::image::decode_png(include_bytes!("../assets/obra.png"))?;
 
     // PDF through krilla: logical pixels to points (0.75), as invoiceapp-document does.
     let t = Instant::now();

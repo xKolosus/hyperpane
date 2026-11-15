@@ -1,12 +1,12 @@
 [package]
-name = "invoiceapp-ui"
-description = "A small retained UI toolkit: Win32 window, tiny-skia drawing, rustybuzz text, a tiny widget set. Permissive licences only. No app-specific code."
-version.workspace = true
-edition.workspace = true
-publish.workspace = true
+name = "hyperpane"
+description = "A light retained UI toolkit: drawn on the CPU (tiny-skia) with room for GPU layers, rustybuzz text, a small widget set, the same Canvas for screen and PDF. Win32 first."
+version = "0.1.0"
+edition = "2021"
+publish = false
 
 [features]
-# The krilla backend of `Canvas` (PDF). Off by default: the app binary does not need it.
+# The krilla backend of `Canvas` (PDF). Off by default: an app binary does not need it.
 pdf = ["dep:krilla"]
 
 [dependencies]
@@ -15,15 +15,17 @@ tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "
 # MIT. Brings ttf-parser 0.25 (MIT OR Apache-2.0), used through `rustybuzz::ttf_parser`.
 rustybuzz = "0.20.1"
 # MIT OR Apache-2.0.
-png.workspace = true
+png = "0.18"
 # MIT OR Apache-2.0.
 krilla = { version = "0.8", optional = true }
 # MIT OR Apache-2.0.
-windows-sys = { workspace = true, features = [
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Dwm",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Input_Ime",
     "Win32_System_LibraryLoader",
@@ -31,15 +33,14 @@ windows-sys = { workspace = true, features = [
     "Win32_System_Memory",
 ] }
 
-# The examples are the only InvoiceApp code here: the Factura screen and the PDF seam proof.
-[dev-dependencies]
-invoiceapp-core.workspace = true
-
 [[example]]
-name = "invoiceapp-ui-factura"
-path = "examples/factura.rs"
-
-[[example]]
-name = "invoiceapp-ui-chart-pdf"
+name = "chart-pdf"
 path = "examples/chart_pdf.rs"
 required-features = ["pdf"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

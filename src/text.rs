@@ -122,11 +122,11 @@ pub(crate) mod tests {
 
     pub fn sans() -> Font {
         static F: std::sync::OnceLock<Font> = std::sync::OnceLock::new();
-        *F.get_or_init(|| register_font(include_bytes!("../../../fonts/figtree/Figtree-Regular.ttf")).unwrap())
+        *F.get_or_init(|| register_font(include_bytes!("../assets/fonts/figtree/Figtree-Regular.ttf")).unwrap())
     }
     pub fn tab() -> Font {
         static F: std::sync::OnceLock<Font> = std::sync::OnceLock::new();
-        *F.get_or_init(|| register_font(include_bytes!("../../../fonts/figtree-tab/FigtreeTab-Regular.ttf")).unwrap())
+        *F.get_or_init(|| register_font(include_bytes!("../assets/fonts/figtree-tab/FigtreeTab-Regular.ttf")).unwrap())
     }
 
     #[test]
