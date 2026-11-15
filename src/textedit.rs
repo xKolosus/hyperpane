@@ -108,7 +108,8 @@ impl TextEdit {
     /// Typed text (WM_CHAR or an IME result).
     pub fn insert(&mut self, s: &str) -> bool {
         let s: String = s.chars().filter(|c| !c.is_control()).collect();
-        if s.is_empty() && !self.has_selection() {
+        // Nothing printable (a stray control character): leave the text and selection alone.
+        if s.is_empty() {
             return false;
         }
         let kind = if s.contains(char::is_whitespace) || self.has_selection() { Last::Other } else { Last::Typing };
