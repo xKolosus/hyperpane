@@ -310,6 +310,6 @@ fn main() {
 
     let bar = platform::TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
     let app = Bench { ids, data, json, keys_wanted: keys, keys_sent: 0, sent: None, key_ms: Vec::new(), render_ms: Vec::new(), pixels: Vec::new(), followed: 0, last_total: String::new(), first: true, out, shot };
-    let code = platform::run(Options { title: "Hyperpane bench".into(), width: 1366.0, height: 768.0, min_width: 800.0, min_height: 500.0 }, ui, bar, Box::new(app));
+    let code = platform::run(Options { title: "Hyperpane bench".into(), width: 1366.0, height: 768.0, min_width: 800.0, min_height: 500.0, maximized: false }, ui, bar, Box::new(app));
     std::process::exit(code);
 }

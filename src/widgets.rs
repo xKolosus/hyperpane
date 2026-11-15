@@ -1,6 +1,8 @@
 //! A tiny retained widget set: text, rectangle (any node with a fill), button, single-line
-//! text field, scrolling list, custom paint (charts, images), laid out in rows and columns.
-//! Nodes live in one arena; the app keeps their ids and changes them through `Ui`.
+//! text field, choice (one of a few options), scrolling list, custom paint (charts, images),
+//! laid out in rows and columns. Nodes live in one arena; the app keeps their ids and changes
+//! them through `Ui`. Nodes can be inserted at a position, moved and removed (their slots are
+//! reused), so lists of rows can change while the app runs.
 //!
 //! Damage tracking: every layout compares each node's rectangle with the last one and
 //! collects what changed (or was marked dirty) as damaged regions; the window repaints only
@@ -44,11 +46,14 @@ pub struct Style {
     pub cross: Align,
     /// How children sit along the axis when nothing fills.
     pub main: Align,
+    /// A click on the node (or on a text inside it) is reported as `UiEvent::Clicked`, as
+    /// for a button, without the node taking the keyboard: rows of a table.
+    pub click: bool,
 }
 
 impl Default for Style {
     fn default() -> Style {
-        Style { w: Len::Auto, h: Len::Auto, pad: [0.0; 4], gap: 0.0, fill: None, radius: 0.0, border: None, cross: Align::Start, main: Align::Start }
+        Style { w: Len::Auto, h: Len::Auto, pad: [0.0; 4], gap: 0.0, fill: None, radius: 0.0, border: None, cross: Align::Start, main: Align::Start, click: false }
     }
 }
 
@@ -96,6 +101,11 @@ impl Style {
     }
     pub fn main(mut self, a: Align) -> Self {
         self.main = a;
+        self
+    }
+    /// Reports clicks on this node (see `click`).
+    pub fn clickable(mut self) -> Self {
+        self.click = true;
         self
     }
 }
@@ -159,6 +169,11 @@ pub struct Field {
     pub color: Color,
     pub align: Align,
     pub invalid: bool,
+    /// Draw the accent border while focused (off when the app frames the field itself).
+    pub focus_ring: bool,
+    /// Shown in `placeholder_color` while the field is empty.
+    pub placeholder: Option<TextRun>,
+    pub placeholder_color: Color,
     run: TextRun,
     scroll: f32,
 }
@@ -172,12 +187,21 @@ impl Field {
             color,
             align: Align::Start,
             invalid: false,
+            focus_ring: true,
+            placeholder: None,
+            placeholder_color: color.alpha(130),
             run: shape(font, size, text),
             scroll: 0.0,
         }
     }
     pub fn text(&self) -> &str {
         &self.edit.text
+    }
+    /// A hint shown while the field is empty ("Añadir línea…").
+    pub fn placeholder(mut self, text: &str, color: Color) -> Field {
+        self.placeholder = Some(shape(self.font, self.size, text));
+        self.placeholder_color = color;
+        self
     }
     /// Left edge of the text in the field's content box.
     fn origin(&self, content: Rect) -> f32 {
@@ -230,6 +254,16 @@ impl Choice {
     }
     pub fn selected_text(&self) -> &str {
         &self.label.text
+    }
+    /// The next option after the selected one (wrapping) whose text starts with `typed`,
+    /// ignoring case: typing "1" in a choice of IVA rates picks "10 %".
+    pub fn next_starting_with(&self, typed: &str) -> Option<usize> {
+        let t = typed.to_lowercase();
+        let n = self.options.len();
+        if t.trim().is_empty() || n == 0 {
+            return None;
+        }
+        (1..=n).map(|k| (self.selected + k) % n).find(|&i| self.options[i].to_lowercase().starts_with(&t))
     }
 }
 
@@ -396,7 +430,9 @@ pub enum Key {
     Enter,
     Escape,
     Space,
+    Insert,
     F4,
+    /// Ctrl with A, C, V, X, Y or Z (the editing shortcuts fields handle themselves).
     A,
     C,
     V,
@@ -513,6 +549,8 @@ pub struct Ui {
     pub caret_on: bool,
     damage: Vec<Rect>,
     selecting: bool,
+    /// Slots of removed nodes, reused by the next `add`.
+    free: Vec<Id>,
     /// The list whose scrollbar is under the pointer (drawn wider).
     bar_hover: Option<Id>,
     /// Dragging a list's scrollbar thumb: the list, and where in the thumb it was grabbed.
@@ -530,14 +568,96 @@ pub struct Ui {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, bar_hover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new() }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new() }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
-        let id = self.nodes.len();
-        self.nodes.push(Node { kind, style, children: Vec::new(), parent: Some(parent), rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true });
-        self.nodes[parent].children.push(id);
+        let at = self.nodes[parent].children.len();
+        self.insert(parent, at, kind, style)
+    }
+
+    /// Adds a node as the `index`-th child of `parent` (clamped to the end).
+    pub fn insert(&mut self, parent: Id, index: usize, kind: Kind, style: Style) -> Id {
+        let node = Node { kind, style, children: Vec::new(), parent: Some(parent), rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
+        let id = match self.free.pop() {
+            Some(id) => {
+                self.nodes[id] = node;
+                id
+            }
+            None => {
+                self.nodes.push(node);
+                self.nodes.len() - 1
+            }
+        };
+        let kids = &mut self.nodes[parent].children;
+        kids.insert(index.min(kids.len()), id);
         id
+    }
+
+    /// Removes a node and everything under it. Its area is repainted, its slots are reused
+    /// by later nodes (so the app must forget its ids), and focus, hover or press on it
+    /// are dropped.
+    pub fn remove(&mut self, id: Id) {
+        if id == self.root || self.nodes[id].parent.is_none() {
+            return;
+        }
+        if let Some(p) = self.nodes[id].parent {
+            self.nodes[p].children.retain(|&k| k != id);
+        }
+        let mut stack = vec![id];
+        while let Some(n) = stack.pop() {
+            let node = &mut self.nodes[n];
+            if node.visible && !node.vis.is_empty() {
+                self.damage.push(node.vis);
+            }
+            stack.append(&mut node.children);
+            node.kind = Kind::Column;
+            node.parent = None;
+            node.visible = false;
+            node.rect = Rect::default();
+            node.vis = Rect::default();
+            for slot in [&mut self.focused, &mut self.hovered, &mut self.pressed] {
+                if *slot == Some(n) {
+                    *slot = None;
+                }
+            }
+            if self.bar_hover == Some(n) {
+                self.bar_hover = None;
+            }
+            if self.bar_drag.is_some_and(|(l, _)| l == n) {
+                self.bar_drag = None;
+            }
+            self.free.push(n);
+        }
+    }
+
+    /// Removes every child of `parent`.
+    pub fn clear(&mut self, parent: Id) {
+        for k in self.nodes[parent].children.clone() {
+            self.remove(k);
+        }
+    }
+
+    /// Moves the child at `from` to position `to` among its siblings.
+    pub fn move_child(&mut self, parent: Id, from: usize, to: usize) {
+        let kids = &mut self.nodes[parent].children;
+        if from >= kids.len() || to >= kids.len() || from == to {
+            return;
+        }
+        let k = kids.remove(from);
+        kids.insert(to, k);
+        self.nodes[parent].dirty = true;
+    }
+
+    /// The position of `id` among its parent's children.
+    pub fn index_in_parent(&self, id: Id) -> Option<usize> {
+        let p = self.nodes[id].parent?;
+        self.nodes[p].children.iter().position(|&k| k == id)
+    }
+
+    /// How many nodes are alive (for tests and memory checks).
+    pub fn live_nodes(&self) -> usize {
+        self.nodes.len() - self.free.len()
     }
     pub fn row(&mut self, parent: Id, style: Style) -> Id {
         self.add(parent, Kind::Row, style)
@@ -639,6 +759,28 @@ impl Ui {
         }
     }
 
+    /// Changes the colour of a text, button label, field or choice.
+    pub fn set_color(&mut self, id: Id, color: Color) {
+        let n = &mut self.nodes[id];
+        let slot = match &mut n.kind {
+            Kind::Text(l) => &mut l.color,
+            Kind::Button(b) => &mut b.label.color,
+            Kind::Field(f) => &mut f.color,
+            Kind::Choice(c) => &mut c.color,
+            _ => return,
+        };
+        if *slot != color {
+            *slot = color;
+            n.dirty = true;
+        }
+    }
+
+    pub fn set_border(&mut self, id: Id, border: Option<(f32, Color)>) {
+        if self.nodes[id].style.border != border {
+            self.nodes[id].style.border = border;
+            self.nodes[id].dirty = true;
+        }
+    }
     // ---- shortcuts ------------------------------------------------------------------
 
     /// Binds a shortcut (`"Ctrl+S"`, `"F5"`, `"Alt+1"`). Returns false if it does not parse.
@@ -1215,7 +1357,7 @@ impl Ui {
         if let Kind::Field(f) = &n.kind {
             if f.invalid {
                 border = Some((1.5, self.theme.error));
-            } else if focused {
+            } else if focused && f.focus_ring {
                 border = Some((1.5, self.theme.accent));
             }
         }
@@ -1227,6 +1369,13 @@ impl Ui {
         }
         let content = r.inset(s.pad[0], s.pad[1], s.pad[2], s.pad[3]);
         match &n.kind {
+            Kind::Text(l) if l.run.width > content.w + 0.5 => {
+                // Too long for its box: clipped, never drawn over the next cell.
+                c.save();
+                c.clip_rect(content);
+                l.draw(c, content);
+                c.restore();
+            }
             Kind::Text(l) => l.draw(c, content),
             Kind::Button(b) => {
                 let ink = if self.hovered == Some(id) { b.hover_ink.unwrap_or(b.label.color) } else { b.label.color };
@@ -1330,6 +1479,11 @@ impl Ui {
             let (xa, xb) = (x0 + f.run.x_of(a), x0 + f.run.x_of(b));
             c.fill_rect(Rect::new(xa, top, xb - xa, lh), self.theme.selection);
         }
+        if e.text.is_empty() && e.preedit.is_empty() {
+            if let Some(p) = &f.placeholder {
+                c.draw_text(p, content.x, baseline, f.placeholder_color);
+            }
+        }
         c.draw_text(&f.run, x0, baseline, f.color);
         if !e.preedit.is_empty() {
             let (xa, xb) = (x0 + f.run.x_of(e.caret), x0 + f.run.x_of(e.caret + e.preedit.len()));
@@ -1369,7 +1523,7 @@ impl Ui {
     pub fn interactive_at(&self, x: f32, y: f32) -> Option<Id> {
         let mut at = self.hit(x, y);
         while let Some(id) = at {
-            if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Field(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_)) {
+            if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Field(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_)) || self.nodes[id].style.click {
                 return Some(id);
             }
             at = self.nodes[id].parent;
@@ -1477,7 +1631,11 @@ impl Ui {
             }
             let cx = f.run.x_of(caret);
             let w = content.w.max(1.0);
-            if cx - f.scroll > w - 1.0 {
+            if n.rect.w <= 0.0 {
+                // Not laid out yet (just added, or inside a panel being opened): scrolling
+                // to the caret would push the text out of a box that has no width yet.
+                f.scroll = 0.0;
+            } else if cx - f.scroll > w - 1.0 {
                 f.scroll = cx - w + 1.0;
             }
             if cx < f.scroll {
@@ -1673,6 +1831,7 @@ impl Ui {
                 None
             }
             Kind::Toggle(_) | Kind::Swatch(_) => self.flip(pressed),
+            _ if self.nodes[pressed].style.click => Some(UiEvent::Clicked(pressed)),
             _ => None,
         }
     }
@@ -1751,10 +1910,11 @@ impl Ui {
             let (sel, n) = (c.selected, c.options.len());
             match key {
                 Key::Enter | Key::Space | Key::F4 => self.open_choice(id),
-                Key::Up | Key::Down | Key::Home | Key::End if n > 0 => {
+                // Left and Right too: in a table row, Up and Down usually move between rows.
+                Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End if n > 0 => {
                     let to = match key {
-                        Key::Up => sel.saturating_sub(1),
-                        Key::Down => (sel + 1).min(n - 1),
+                        Key::Up | Key::Left => sel.saturating_sub(1),
+                        Key::Down | Key::Right => (sel + 1).min(n - 1),
                         Key::Home => 0,
                         _ => n - 1,
                     };
@@ -1833,6 +1993,16 @@ impl Ui {
     /// Typed characters (after dead keys) or an IME result.
     pub fn insert_text(&mut self, s: &str) -> Vec<UiEvent> {
         let Some(id) = self.focused else { return Vec::new() };
+        if let Kind::Choice(c) = &self.nodes[id].kind {
+            // Typing the first character of an option picks it (closed or open).
+            return match c.next_starting_with(s) {
+                Some(i) => {
+                    self.set_choice_selected(id, i);
+                    vec![UiEvent::Changed(id)]
+                }
+                None => Vec::new(),
+            };
+        }
         let Some(f) = self.field_mut(id) else { return Vec::new() };
         f.edit.preedit.clear();
         let changed = f.edit.insert(s);
@@ -1850,6 +2020,11 @@ impl Ui {
             f.edit.preedit = s.to_string();
             self.reshape_field(id);
         }
+    }
+
+    /// The focused field or choice: what typed text goes to.
+    pub fn focused_input(&self) -> Option<Id> {
+        self.focused.filter(|&f| matches!(self.nodes[f].kind, Kind::Field(_) | Kind::Choice(_)))
     }
 
     pub fn focused_field(&self) -> Option<Id> {
@@ -1959,6 +2134,120 @@ mod tests {
         ui.set_fill(b, Some(Color::hex(0x16181D)));
         ui.layout();
         assert_eq!(ui.take_damage(), vec![Rect::new(60.0, 0.0, 115.0, 40.0)]);
+    }
+
+    #[test]
+    fn choice_changes_by_left_right_and_typing_its_first_character() {
+        let mut ui = Ui::new(Theme::neutral(crate::text::tests::tab()));
+        ui.size = (200.0, 100.0);
+        let rates = ["21 %", "10 %", "4 %", "0 %"];
+        let root = ui.root;
+        let c = ui.choice(root, Choice::new(&rates, 0, crate::text::tests::tab(), 13.0, Color::hex(0)), Style::new().w(Len::Px(80.0)).h(Len::Px(26.0)));
+        ui.layout();
+        ui.focus(Some(c), true);
+        // In a table row Up and Down move between rows, so Left and Right change it too.
+        assert_eq!(ui.key(Key::Right, Mods::NONE, &mut NoClip), vec![UiEvent::Changed(c)]);
+        assert_eq!(ui.nodes[c].text(), "10 %");
+        ui.key(Key::Left, Mods::NONE, &mut NoClip);
+        assert_eq!(ui.choice_selected(c), 0);
+        // Typing the first character picks the option: "4" is 4 %, "1" is 10 %.
+        assert_eq!(ui.insert_text("4"), vec![UiEvent::Changed(c)]);
+        assert_eq!(ui.choice_selected(c), 2);
+        ui.insert_text("1");
+        assert_eq!(ui.nodes[c].text(), "10 %");
+        assert!(ui.insert_text("x").is_empty(), "no option starts with x");
+        assert_eq!(ui.choice_selected(c), 1);
+    }
+
+    #[test]
+    fn nodes_insert_move_and_remove_with_slots_reused() {
+        let mut ui = Ui::new(Theme::neutral(crate::text::tests::tab()));
+        ui.size = (200.0, 300.0);
+        let list = ui.list(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+        let label = |s: &str| Label::new(s, crate::text::tests::tab(), 13.0, Color::hex(0));
+        let a = ui.text(list, label("a"), Style::new().h(Len::Px(20.0)));
+        let c = ui.text(list, label("c"), Style::new().h(Len::Px(20.0)));
+        let b = ui.insert(list, 1, Kind::Text(label("b")), Style::new().h(Len::Px(20.0)));
+        assert_eq!(ui.nodes[list].children, vec![a, b, c]);
+        ui.layout();
+        assert_eq!(ui.nodes[b].rect.y, 20.0);
+        ui.take_damage();
+        // A row with a field in it, focused, then removed: focus goes, its area repaints.
+        let row = ui.insert(list, 0, Kind::Row, Style::new().w(Len::Fill(1.0)).h(Len::Px(30.0)));
+        let f = ui.field(row, Field::new("x", crate::text::tests::tab(), 13.0, Color::hex(0)), Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+        ui.layout();
+        assert_eq!(ui.nodes[a].rect.y, 30.0, "the rows below moved down");
+        ui.focus(Some(f), true);
+        let live = ui.live_nodes();
+        ui.take_damage();
+        ui.remove(row);
+        assert_eq!(ui.focused, None);
+        assert_eq!(ui.live_nodes(), live - 2);
+        ui.layout();
+        assert_eq!(ui.nodes[a].rect.y, 0.0);
+        let damage = ui.take_damage();
+        assert!(damage.iter().any(|r| r.y == 0.0 && r.h >= 30.0), "the removed row's area repaints: {damage:?}");
+        // The freed slots are reused.
+        let d = ui.text(list, label("d"), Style::new().h(Len::Px(20.0)));
+        assert!(d == row || d == f);
+        ui.move_child(list, 3, 0);
+        assert_eq!(ui.nodes[list].children, vec![d, a, b, c]);
+        assert_eq!(ui.index_in_parent(b), Some(2));
+        ui.clear(list);
+        assert!(ui.nodes[list].children.is_empty());
+        assert_eq!(ui.live_nodes(), 2, "root and list");
+    }
+
+    #[test]
+    fn clickable_rows_report_clicks_and_placeholders_show_when_empty() {
+        use crate::skia::render_offscreen;
+        let mut ui = Ui::new(Theme::neutral(crate::text::tests::tab()));
+        let row = ui.row(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Px(30.0)).clickable());
+        ui.text(row, Label::new("Enfoscado", crate::text::tests::sans(), 14.0, Color::hex(0)), Style::new());
+        let f = Field::new("", crate::text::tests::sans(), 14.0, Color::hex(0)).placeholder("Añadir línea", Color::hex(0x888888));
+        let f = ui.field(ui.root, f, Style::new().w(Len::Px(200.0)).h(Len::Px(30.0)));
+        ui.size = (200.0, 60.0);
+        ui.layout();
+        ui.mouse_down(10.0, 15.0, false, false);
+        assert_eq!(ui.mouse_up(10.0, 15.0), Some(UiEvent::Clicked(row)), "a click on the text inside is the row's");
+        assert_eq!(ui.focused, None, "the row does not take the keyboard");
+        let ink = |pm: &tiny_skia::Pixmap| (0..200).any(|x| (30..60).any(|y| pm.pixel(x, y).unwrap().red() < 200));
+        let (_, pm) = render_offscreen(&mut ui, 200, 60, 1.0);
+        assert!(ink(&pm), "the placeholder shows");
+        ui.focus(Some(f), false);
+        ui.insert_text("x");
+        ui.key(Key::Backspace, Mods::NONE, &mut NoClip);
+        ui.focused = None;
+        let (_, pm2) = render_offscreen(&mut ui, 200, 60, 1.0);
+        assert_eq!(pm.data(), pm2.data(), "empty again: the same placeholder");
+        ui.set_field_text(f, "Pintura");
+        let (_, pm3) = render_offscreen(&mut ui, 200, 60, 1.0);
+        assert_ne!(pm.data(), pm3.data());
+    }
+
+    #[test]
+    fn a_field_focused_before_its_first_layout_shows_its_text() {
+        let mut ui = Ui::new(Theme::neutral(crate::text::tests::tab()));
+        ui.size = (300.0, 60.0);
+        let root = ui.root;
+        let f = ui.field(root, Field::new("Rehabilitación de fachada", crate::text::tests::sans(), 14.0, Color::hex(0)), Style::new().w(Len::Px(260.0)).h(Len::Px(30.0)));
+        ui.focus(Some(f), true); // a panel opening: focus first, layout after
+        ui.layout();
+        assert_eq!(ui.field_ref(f).unwrap().scroll, 0.0, "the text starts at the left edge");
+    }
+
+    #[test]
+    fn long_labels_are_clipped_to_their_box() {
+        use crate::skia::render_offscreen;
+        let mut ui = Ui::new(Theme::neutral(crate::text::tests::tab()));
+        let row = ui.row(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Px(30.0)));
+        let long = "Demolición de tabiquería existente con medios manuales y retirada de escombros";
+        ui.text(row, Label::new(long, crate::text::tests::sans(), 14.0, Color::hex(0)), Style::new().w(Len::Px(60.0)).h(Len::Fill(1.0)));
+        ui.column(row, Style::new().w(Len::Fill(1.0)));
+        let (_, pm) = render_offscreen(&mut ui, 200, 30, 1.0);
+        let ink_at = |x: u32| (0..30).any(|y| pm.pixel(x, y).unwrap().red() < 200);
+        assert!((0..60).any(ink_at), "the text is drawn");
+        assert!(!(62..200).any(ink_at), "nothing past its 60 px box");
     }
 
     #[test]

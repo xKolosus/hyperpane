@@ -26,6 +26,6 @@ fn main() {
     let st = settings::State { dark: std::env::args().any(|a| a == "--dark"), ..Default::default() };
     let (ui, ids) = settings::build(&st);
     let bar = TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
-    let code = platform::run(Options { title: "Hyperpane settings".into(), width: 900.0, height: 760.0, min_width: 640.0, min_height: 480.0 }, ui, bar, Box::new(Settings { ids, st }));
+    let code = platform::run(Options { title: "Hyperpane settings".into(), width: 900.0, height: 760.0, min_width: 640.0, min_height: 480.0, maximized: false }, ui, bar, Box::new(Settings { ids, st }));
     std::process::exit(code);
 }

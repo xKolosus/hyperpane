@@ -42,9 +42,38 @@ impl Ctx {
     pub fn post_char(&self, ch: char) {
         unsafe { PostMessageW(self.hwnd, WM_CHAR, ch as usize, 1) };
     }
-    /// Queues a key press (editing and navigation keys).
+    /// Queues a key press, as the keyboard would (the real Ctrl and Shift state applies).
     pub fn post_key(&self, key: Key) {
-        let vk = match key {
+        unsafe { PostMessageW(self.hwnd, WM_KEYDOWN, vk_of(key) as usize, 1) };
+    }
+    /// Queues a key press with the given modifiers, whatever the real keyboard holds: for
+    /// scripted runs and benchmarks that press Ctrl or Shift combinations on their own
+    /// window, never through the system's input queue.
+    pub fn post_key_with(&self, key: Key, mods: Mods) {
+        let m = mods.shift as isize | (mods.ctrl as isize) << 1 | (mods.alt as isize) << 2;
+        unsafe { PostMessageW(self.hwnd, WM_HP_KEY, vk_of(key) as usize, m) };
+    }
+    /// Queues typed text (each character as `WM_CHAR`).
+    pub fn post_text(&self, s: &str) {
+        for u in s.encode_utf16() {
+            unsafe { PostMessageW(self.hwnd, WM_CHAR, u as usize, 1) };
+        }
+    }
+    pub fn close(&self) {
+        unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
+    }
+    /// The window's handle, for the app's own Windows calls (dialogs, the shell).
+    pub fn hwnd(&self) -> HWND {
+        self.hwnd
+    }
+}
+
+/// A key posted with explicit modifiers (`Ctx::post_key_with`).
+const WM_HP_KEY: u32 = WM_APP + 0x48;
+
+fn vk_of(key: Key) -> u16 {
+    {
+        match key {
             Key::Left => VK_LEFT,
             Key::Right => VK_RIGHT,
             Key::Up => VK_UP,
@@ -59,21 +88,18 @@ impl Ctx {
             Key::Enter => VK_RETURN,
             Key::Escape => VK_ESCAPE,
             Key::Space => VK_SPACE,
+            Key::Insert => VK_INSERT,
             Key::F4 => VK_F4,
             Key::Letter(c) => c.to_ascii_uppercase() as u16,
             Key::Digit(d) => 0x30 + d as u16,
-            Key::F(n) => VK_F1 + n.clamp(1, 24) as u16 - 1,
             Key::A => 0x41,
             Key::C => 0x43,
             Key::V => 0x56,
             Key::X => 0x58,
             Key::Y => 0x59,
             Key::Z => 0x5A,
-        };
-        unsafe { PostMessageW(self.hwnd, WM_KEYDOWN, vk as usize, 1) };
-    }
-    pub fn close(&self) {
-        unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
+            Key::F(n) => VK_F1 + (n.clamp(1, 24) as u16 - 1),
+        }
     }
 }
 
@@ -359,6 +385,16 @@ impl Win {
         let ctrl = unsafe { GetKeyState(VK_CONTROL as i32) } < 0;
         let shift = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
         let alt = unsafe { GetKeyState(VK_MENU as i32) } < 0;
+        self.key_with(vk, Mods { shift, ctrl, alt })
+    }
+
+    /// A key press with its modifiers (from the keyboard, or posted by `Ctx::post_key_with`).
+    /// The app sees it first (`App::key`: moving between table cells), then shortcuts and
+    /// the focused widget (`Ui::key`).
+    fn key_with(&mut self, vk: u16, mods: Mods) -> bool {
+        let Mods { ctrl, alt, .. } = mods;
+        // AltGr is Ctrl+Alt on Windows: AltGr+2 is `@` on a Spanish keyboard, typed text.
+        let altgr = ctrl && alt;
         let key = match vk {
             VK_LEFT => Key::Left,
             VK_RIGHT => Key::Right,
@@ -374,31 +410,49 @@ impl Win {
             VK_RETURN => Key::Enter,
             VK_ESCAPE => Key::Escape,
             VK_SPACE => Key::Space,
+            VK_INSERT => Key::Insert,
             VK_F4 => Key::F4,
-            0x41 if ctrl => Key::A,
-            0x43 if ctrl => Key::C,
-            0x56 if ctrl => Key::V,
-            0x58 if ctrl => Key::X,
-            0x59 if ctrl => Key::Y,
-            0x5A if ctrl => Key::Z,
-            0x41..=0x5A if ctrl || alt => Key::Letter(vk as u8 as char),
-            0x30..=0x39 if ctrl || alt => Key::Digit(vk as u8 - b'0'),
+            0x41 if ctrl && !altgr => Key::A,
+            0x43 if ctrl && !altgr => Key::C,
+            0x56 if ctrl && !altgr => Key::V,
+            0x58 if ctrl && !altgr => Key::X,
+            0x59 if ctrl && !altgr => Key::Y,
+            0x5A if ctrl && !altgr => Key::Z,
+            0x41..=0x5A if (ctrl || alt) && !altgr => Key::Letter(vk as u8 as char),
+            0x30..=0x39 if (ctrl || alt) && !altgr => Key::Digit(vk as u8 - b'0'),
             VK_F1..=VK_F24 => Key::F((vk - VK_F1 + 1) as u8),
             _ => return false,
         };
-        let mods = Mods { shift, ctrl, alt };
+        self.input_at.get_or_insert_with(Instant::now);
+        let ctx = self.ctx();
+        if self.app.key(&mut self.ui, key, mods, &ctx) {
+            self.ate_syskey = alt;
+            self.restart_blink();
+            self.update();
+            return true;
+        }
         // Alt keys and F10 come as WM_SYSKEYDOWN: take them only for our shortcuts, so
         // Alt+F4, Alt+Space and menu access keep working.
         if (alt || key == Key::F(10)) && !self.ui.has_shortcut(key, mods) {
             return false;
         }
         self.ate_syskey = alt;
-        self.input_at.get_or_insert_with(Instant::now);
         let ev = self.ui.key(key, mods, &mut WinClipboard(self.hwnd));
         self.dispatch(ev);
         self.restart_blink();
         self.update();
         true
+    }
+
+    /// Typed text goes to the focused field or choice; with none, the app gets it.
+    fn typed(&mut self, s: &str) {
+        if self.ui.focused_input().is_none() {
+            let ctx = self.ctx();
+            self.app.text(&mut self.ui, s, &ctx);
+            return;
+        }
+        let ev = self.ui.insert_text(s);
+        self.dispatch(ev);
     }
 
     fn restart_blink(&self) {
@@ -609,6 +663,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 return 0;
             }
         }
+        WM_HP_KEY => {
+            let m = Mods { shift: lp & 1 != 0, ctrl: lp & 2 != 0, alt: lp & 4 != 0 };
+            st.key_with(wp as u16, m);
+            return 0;
+        }
         WM_CHAR => {
             let u = wp as u16;
             if (0xD800..0xDC00).contains(&u) {
@@ -624,8 +683,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 return 0; // Backspace, Tab, Enter and Ctrl+letters come as WM_KEYDOWN
             }
             st.input_at.get_or_insert_with(Instant::now);
-            let ev = st.ui.insert_text(&s);
-            st.dispatch(ev);
+            st.typed(&s);
             st.restart_blink();
             st.update();
             return 0;
@@ -644,8 +702,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if lp as u32 & GCS_RESULTSTR != 0 {
                     let s = ime_string(himc, GCS_RESULTSTR);
                     st.input_at.get_or_insert_with(Instant::now);
-                    let ev = st.ui.insert_text(&s);
-                    st.dispatch(ev);
+                    st.typed(&s);
                 }
                 if lp as u32 & GCS_COMPSTR != 0 {
                     let s = ime_string(himc, GCS_COMPSTR);
@@ -762,7 +819,7 @@ pub fn run(opts: Options, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
         GetClientRect(hwnd, &mut rc);
         (*ptr).resize(rc.right, rc.bottom);
         mark("first_render");
-        ShowWindow(hwnd, SW_SHOWNORMAL);
+        ShowWindow(hwnd, if opts.maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL });
         mark("shown");
         UpdateWindow(hwnd);
         mark("presented");

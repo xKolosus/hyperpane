@@ -109,6 +109,6 @@ fn main() {
     let (ui, ids, data) = dashboard::build(if dark { &screen::DARK } else { &screen::LIGHT });
     let bar = TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
     let app = Dash { ids, data, bench: bench.map(|s| (s, Instant::now())), ticked: None, render_ms: Vec::new(), pixels: Vec::new(), latency_ms: Vec::new(), started: false };
-    let code = hyperpane::platform::run(Options { title: "Hyperpane dashboard".into(), width: w, height: h, min_width: 800.0, min_height: 560.0 }, ui, bar, Box::new(app));
+    let code = hyperpane::platform::run(Options { title: "Hyperpane dashboard".into(), width: w, height: h, min_width: 800.0, min_height: 560.0, maximized: false }, ui, bar, Box::new(app));
     std::process::exit(code);
 }
