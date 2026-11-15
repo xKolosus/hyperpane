@@ -59,6 +59,10 @@ name = "hyperpane-monitor"
 path = "examples/monitor.rs"
 
 [[example]]
+name = "hyperpane-mail"
+path = "examples/mail.rs"
+
+[[example]]
 name = "chart-pdf"
 path = "examples/chart_pdf.rs"
 required-features = ["pdf"]

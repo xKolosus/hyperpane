@@ -984,3 +984,96 @@ fn filtering_and_sorting_rebind_the_rows() {
     let amounts: Vec<f64> = ui.virtual_rows(ids.list).iter().filter(|r| r.1.is_some()).map(|r| ui.nodes[ui.nodes[r.0].children[4]].text().replace(',', "").parse().unwrap()).collect();
     assert!(amounts.windows(2).all(|w| w[0] >= w[1]), "{amounts:?}");
 }
+
+// ---- Multi-line text (the mail sample) --------------------------------------------------
+
+#[path = "../examples/common/mail.rs"]
+mod mail;
+
+fn reply_box() -> (Ui, mail::Ids) {
+    let (mut ui, ids) = mail::build(&screen::LIGHT);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    mail::handle(&mut ui, &ids, UiEvent::Clicked(ids.reply));
+    ui.layout();
+    assert_eq!(ui.focused, Some(ids.compose_body));
+    (ui, ids)
+}
+
+#[test]
+fn enter_starts_a_line_and_ctrl_enter_sends() {
+    let (mut ui, ids) = reply_box();
+    let b = ids.compose_body;
+    ui.insert_text("one");
+    assert_eq!(ui.key(Key::Enter, NONE, &mut Clip::default()), vec![UiEvent::Changed(b)]);
+    ui.insert_text("two");
+    assert_eq!(ui.field_text(b), "one\ntwo");
+    let ev = ui.key(Key::Enter, CTRL, &mut Clip::default());
+    assert_eq!(ev, vec![UiEvent::Submit(b)]);
+    assert_eq!(mail::handle(&mut ui, &ids, ev[0]).as_deref(), Some("one\ntwo"));
+    assert!(!ui.is_open(ids.compose));
+    // Undo takes the line break back as its own step.
+    let (mut ui, ids) = reply_box();
+    ui.insert_text("ab");
+    ui.key(Key::Enter, NONE, &mut Clip::default());
+    ui.key(Key::Z, CTRL, &mut Clip::default());
+    assert_eq!(ui.field_text(ids.compose_body), "ab");
+}
+
+#[test]
+fn up_down_home_end_move_by_visual_line() {
+    let (mut ui, ids) = reply_box();
+    let b = ids.compose_body;
+    ui.insert_text("first line");
+    ui.key(Key::Enter, NONE, &mut Clip::default());
+    ui.insert_text("second line is longer");
+    ui.layout();
+    let caret = |ui: &Ui| ui.field_ref(b).unwrap().edit.caret;
+    // Up from the end of the second line keeps the column as far as the first line goes.
+    ui.key(Key::Up, NONE, &mut Clip::default());
+    assert_eq!(caret(&ui), "first line".len(), "the first line is shorter: its end");
+    ui.key(Key::Home, NONE, &mut Clip::default());
+    assert_eq!(caret(&ui), 0);
+    ui.key(Key::Right, NONE, &mut Clip::default());
+    ui.key(Key::Right, NONE, &mut Clip::default());
+    ui.key(Key::Down, NONE, &mut Clip::default());
+    // The same x, not the same character count: "fi" is narrower than "se" in a proportional
+    // font, so the caret lands after "s" or "se".
+    let second = "first line\n".len();
+    assert!((second + 1..=second + 2).contains(&caret(&ui)), "on the next line under the same x: {}", caret(&ui));
+    ui.key(Key::End, NONE, &mut Clip::default());
+    assert_eq!(caret(&ui), ui.field_text(b).len());
+    ui.key(Key::Up, SHIFT, &mut Clip::default());
+    let sel = ui.field_ref(b).unwrap().edit.selected_text().to_string();
+    assert!(sel.contains('\n'), "Shift+Up selects across the line break: {sel:?}");
+    ui.key(Key::Home, CTRL, &mut Clip::default());
+    assert_eq!(caret(&ui), 0);
+    ui.key(Key::End, CTRL, &mut Clip::default());
+    assert_eq!(caret(&ui), ui.field_text(b).len());
+}
+
+#[test]
+fn long_text_wraps_scrolls_to_the_caret_and_clicks_land_on_lines() {
+    let (mut ui, ids) = reply_box();
+    let b = ids.compose_body;
+    for i in 0..30 {
+        ui.insert_text(&format!("Line {i} of a reply that is long enough to wrap in the box"));
+        ui.key(Key::Enter, NONE, &mut Clip::default());
+    }
+    ui.layout();
+    // The caret is at the bottom: the field scrolled. A click near its top lands on a line
+    // that is scrolled into view, not on the first line of the text.
+    let r = ui.nodes[b].rect;
+    ui.mouse_down(r.x + 14.0, r.y + 14.0, false, false);
+    ui.mouse_up(r.x + 14.0, r.y + 14.0);
+    let caret = ui.field_ref(b).unwrap().edit.caret;
+    assert!(caret > 200, "clicked a later line: byte {caret}");
+    // Paste keeps line breaks in a multi-line field.
+    ui.key(Key::A, CTRL, &mut Clip::default());
+    let mut clip = Clip(Some("a\r\nb\nc".into()));
+    ui.key(Key::V, CTRL, &mut clip);
+    assert_eq!(ui.field_text(b), "a\nb\nc");
+    // Tab still leaves the field (it does not type a tab).
+    ui.key(Key::Tab, NONE, &mut Clip::default());
+    assert_ne!(ui.focused, Some(b));
+}
