@@ -11,7 +11,7 @@ use hyperpane::canvas::{Canvas, Color, Image, Rect};
 use hyperpane::chart::{self, BarChart};
 use hyperpane::platform::TitleBar;
 use hyperpane::text::{register_font, Font};
-use hyperpane::widgets::{Align, Button, Choice, Field, Icon, Id, Label, Len, Overlay, Style, Ui};
+use hyperpane::widgets::{Align, Button, Choice, Field, Icon, Id, Label, Len, Overlay, ShortcutTarget, Style, Ui};
 use hyperpane::Theme;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -143,6 +143,8 @@ pub struct Ids {
     pub dialog_discard: Id,
 }
 
+pub const ACTION_SEARCH: u32 = 1;
+
 pub const TAX_RATES: [(&str, f64); 4] = [("21 %", 0.21), ("10 %", 0.10), ("4 %", 0.04), ("Exempt", 0.0)];
 
 /// Builds the screen with `n` order lines.
@@ -259,6 +261,12 @@ pub fn build(n: usize) -> (Ui, Ids, Vec<Line>) {
     let actions = ui.row(dialog, Style::new().w(Len::Fill(1.0)).pad(0.0, 10.0, 0.0, 0.0).gap(10.0).main(Align::End));
     let dialog_keep = ui.button(actions, button("Keep editing", f.sans_med, 13.5, INK, CHIP_HOVER), Style::new().h(Len::Px(34.0)).pad(14.0, 0.0, 14.0, 0.0).radius(8.0).fill(CHIP));
     let dialog_discard = ui.button(actions, button("Discard", f.sans_semi, 13.5, Color::WHITE, Color::hex(0xC42B1C)), Style::new().h(Len::Px(34.0)).pad(16.0, 0.0, 16.0, 0.0).radius(8.0).fill(Color::hex(0xB3261E)));
+
+    // Shortcuts: Ctrl+S clicks Save; Ctrl+K is the app's search action; Ctrl+Enter
+    // discards in the dialog (only while it is open); Esc there is the overlay's own.
+    ui.add_shortcut("Ctrl+S", ShortcutTarget::Click(save));
+    ui.add_shortcut("Ctrl+K", ShortcutTarget::Action(ACTION_SEARCH));
+    ui.add_shortcut("Ctrl+Enter", ShortcutTarget::Click(dialog_discard));
 
     let ids = Ids { bar: TitleBar { height: 40.0, min, max, close }, menu, customer, reference, qty, tax, list, first_amount, subtotal, total, save, cancel, chart, dialog, dialog_keep, dialog_discard };
     refresh(&mut ui, &ids, &data);

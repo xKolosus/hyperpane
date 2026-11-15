@@ -60,6 +60,9 @@ impl Ctx {
             Key::Escape => VK_ESCAPE,
             Key::Space => VK_SPACE,
             Key::F4 => VK_F4,
+            Key::Letter(c) => c.to_ascii_uppercase() as u16,
+            Key::Digit(d) => 0x30 + d as u16,
+            Key::F(n) => VK_F1 + n.clamp(1, 24) as u16 - 1,
             Key::A => 0x41,
             Key::C => 0x43,
             Key::V => 0x56,
@@ -95,6 +98,8 @@ struct Win {
     ime_on: bool,
     tracking: bool,
     cursor: Cursor,
+    /// An Alt shortcut was handled: drop the WM_SYSCHAR that follows (it would beep).
+    ate_syskey: bool,
 }
 
 const BLINK: usize = 1;
@@ -333,6 +338,7 @@ impl Win {
     fn key_down(&mut self, vk: u16) -> bool {
         let ctrl = unsafe { GetKeyState(VK_CONTROL as i32) } < 0;
         let shift = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
+        let alt = unsafe { GetKeyState(VK_MENU as i32) } < 0;
         let key = match vk {
             VK_LEFT => Key::Left,
             VK_RIGHT => Key::Right,
@@ -355,10 +361,20 @@ impl Win {
             0x58 if ctrl => Key::X,
             0x59 if ctrl => Key::Y,
             0x5A if ctrl => Key::Z,
+            0x41..=0x5A if ctrl || alt => Key::Letter(vk as u8 as char),
+            0x30..=0x39 if ctrl || alt => Key::Digit(vk as u8 - b'0'),
+            VK_F1..=VK_F24 => Key::F((vk - VK_F1 + 1) as u8),
             _ => return false,
         };
+        let mods = Mods { shift, ctrl, alt };
+        // Alt keys and F10 come as WM_SYSKEYDOWN: take them only for our shortcuts, so
+        // Alt+F4, Alt+Space and menu access keep working.
+        if (alt || key == Key::F(10)) && !self.ui.has_shortcut(key, mods) {
+            return false;
+        }
+        self.ate_syskey = alt;
         self.input_at.get_or_insert_with(Instant::now);
-        let ev = self.ui.key(key, Mods { shift, ctrl }, &mut WinClipboard(self.hwnd));
+        let ev = self.ui.key(key, mods, &mut WinClipboard(self.hwnd));
         self.dispatch(ev);
         self.restart_blink();
         self.update();
@@ -567,7 +583,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             return 0;
         }
-        WM_KEYDOWN => {
+        WM_SYSCHAR if std::mem::take(&mut st.ate_syskey) => return 0,
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
             if st.key_down(wp as u16) {
                 return 0;
             }
@@ -713,6 +730,7 @@ pub fn run(opts: Options, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
             ime_on: true,
             tracking: false,
             cursor: Cursor::Arrow,
+            ate_syskey: false,
         });
         let ptr = Box::into_raw(st);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);

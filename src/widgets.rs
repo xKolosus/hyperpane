@@ -333,6 +333,8 @@ pub enum UiEvent {
     Cancel(Id),
     /// An overlay closed itself (Esc, or a press outside it); not sent for [`Ui::close`].
     Closed(Id),
+    /// A shortcut bound to `ShortcutTarget::Action(n)` was pressed.
+    Action(u32),
 }
 
 pub trait Clipboard {
@@ -363,12 +365,94 @@ pub enum Key {
     X,
     Y,
     Z,
+    /// Another letter, upper case, pressed with Ctrl or Alt (shortcuts). Ctrl+A/C/V/X/Y/Z
+    /// keep their own variants above.
+    Letter(char),
+    /// A digit key, pressed with Ctrl or Alt.
+    Digit(u8),
+    /// F1 to F24 (F4 is `Key::F4`).
+    F(u8),
+}
+
+/// A key with modifiers, to bind to a button or an action: `Shortcut::parse("Ctrl+Shift+K")`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shortcut {
+    pub key: Key,
+    pub mods: Mods,
+}
+
+impl Shortcut {
+    /// Parses `Ctrl+S`, `Ctrl+Shift+Z`, `Alt+1`, `F5`, `Ctrl+Enter`, `Esc` (case-insensitive).
+    pub fn parse(s: &str) -> Option<Shortcut> {
+        let mut mods = Mods::default();
+        let mut key = None;
+        for part in s.split('+').map(str::trim) {
+            match part.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => mods.ctrl = true,
+                "shift" => mods.shift = true,
+                "alt" => mods.alt = true,
+                p => key = Some(Shortcut::key_named(p)?),
+            }
+        }
+        Some(Shortcut { key: key?, mods })
+    }
+
+    fn key_named(p: &str) -> Option<Key> {
+        Some(match p {
+            "left" => Key::Left,
+            "right" => Key::Right,
+            "up" => Key::Up,
+            "down" => Key::Down,
+            "home" => Key::Home,
+            "end" => Key::End,
+            "pageup" | "pgup" => Key::PageUp,
+            "pagedown" | "pgdn" => Key::PageDown,
+            "backspace" => Key::Backspace,
+            "delete" | "del" => Key::Delete,
+            "tab" => Key::Tab,
+            "enter" | "return" => Key::Enter,
+            "escape" | "esc" => Key::Escape,
+            "space" => Key::Space,
+            "a" => Key::A,
+            "c" => Key::C,
+            "v" => Key::V,
+            "x" => Key::X,
+            "y" => Key::Y,
+            "z" => Key::Z,
+            p if p.len() == 1 && p.as_bytes()[0].is_ascii_alphabetic() => Key::Letter(p.as_bytes()[0].to_ascii_uppercase() as char),
+            p if p.len() == 1 && p.as_bytes()[0].is_ascii_digit() => Key::Digit(p.as_bytes()[0] - b'0'),
+            p if p.starts_with('f') && p.len() > 1 => match p[1..].parse::<u8>().ok()? {
+                4 => Key::F4,
+                n @ 1..=24 => Key::F(n),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// What a shortcut does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShortcutTarget {
+    /// Clicks a button (it must be shown and in the top layer): `UiEvent::Clicked(id)`.
+    Click(Id),
+    /// An app action, `UiEvent::Action(n)`, while no modal overlay is open.
+    Action(u32),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mods {
     pub shift: bool,
     pub ctrl: bool,
+    pub alt: bool,
+}
+
+impl Mods {
+    pub const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
+    pub const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
+    pub const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
+    pub const CTRL_SHIFT: Mods = Mods { shift: true, ctrl: true, alt: false };
+    pub const ALT: Mods = Mods { shift: false, ctrl: false, alt: true };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -398,12 +482,13 @@ pub struct Ui {
     /// Events raised while handling input that returns none (a press that closed a popup),
     /// for the platform to collect with [`Ui::take_events`].
     events: Vec<UiEvent>,
+    shortcuts: Vec<(Shortcut, ShortcutTarget)>,
 }
 
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new() }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new() }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -459,6 +544,54 @@ impl Ui {
                 c.label = shape(c.font, c.size, text);
                 self.nodes[id].dirty = true;
             }
+        }
+    }
+
+    // ---- shortcuts ------------------------------------------------------------------
+
+    /// Binds a shortcut (`"Ctrl+S"`, `"F5"`, `"Alt+1"`). Returns false if it does not parse.
+    /// A later binding of the same keys replaces the earlier one.
+    pub fn add_shortcut(&mut self, keys: &str, target: ShortcutTarget) -> bool {
+        let Some(sc) = Shortcut::parse(keys) else { return false };
+        self.shortcuts.retain(|(s, _)| *s != sc);
+        self.shortcuts.push((sc, target));
+        true
+    }
+
+    pub fn remove_shortcut(&mut self, keys: &str) {
+        if let Some(sc) = Shortcut::parse(keys) {
+            self.shortcuts.retain(|(s, _)| *s != sc);
+        }
+    }
+
+    /// Whether a key would trigger a shortcut now (the window asks before taking an Alt key
+    /// from Windows, so Alt+F4 and the system menu keep working).
+    pub fn has_shortcut(&self, key: Key, m: Mods) -> bool {
+        self.shortcut_for(key, m).is_some()
+    }
+
+    fn shortcut_for(&self, key: Key, m: Mods) -> Option<UiEvent> {
+        let sc = Shortcut { key, mods: m };
+        let (_, target) = self.shortcuts.iter().find(|(s, _)| *s == sc)?;
+        let top = self.top_overlay().unwrap_or(self.root);
+        let modal = self.open.iter().any(|l| l.o.modal);
+        match *target {
+            ShortcutTarget::Click(id) => (self.is_shown(id) && self.layer_of(id) == top).then_some(UiEvent::Clicked(id)),
+            ShortcutTarget::Action(n) => (!modal).then_some(UiEvent::Action(n)),
+        }
+    }
+
+    /// Keys a focused text field uses itself; they reach the field before any shortcut.
+    fn field_uses(key: Key, m: Mods) -> bool {
+        if m.alt {
+            return false;
+        }
+        match key {
+            Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End | Key::Backspace | Key::Delete => true,
+            Key::A | Key::C | Key::V | Key::X | Key::Y | Key::Z => m.ctrl,
+            Key::Space | Key::Letter(_) | Key::Digit(_) => !m.ctrl,
+            Key::Enter | Key::Escape => !m.ctrl && !m.shift,
+            _ => false,
         }
     }
 
@@ -1328,9 +1461,19 @@ impl Ui {
 
     pub fn key(&mut self, key: Key, m: Mods, clip: &mut dyn Clipboard) -> Vec<UiEvent> {
         let mut ev = Vec::new();
-        if key == Key::Tab {
+        if key == Key::Tab && !m.ctrl && !m.alt {
             self.tab(m.shift);
             return ev;
+        }
+        // A focused field keeps its editing keys; a focused button or choice keeps Enter and
+        // Space (as a default button yields to the focused one on Windows).
+        let control_first = self.focused.is_some_and(|f| matches!(self.nodes[f].kind, Kind::Button(_) | Kind::Choice(_))) && matches!(key, Key::Enter | Key::Space) && m == Mods::NONE;
+        let field_first = (self.focused_field().is_some() && Ui::field_uses(key, m)) || control_first;
+        if !field_first {
+            if let Some(e) = self.shortcut_for(key, m) {
+                ev.push(e);
+                return ev;
+            }
         }
         if let Some(l) = self.open.last() {
             let (root, o) = (l.root, l.o);
@@ -1565,9 +1708,9 @@ mod tests {
         let ev = ui.insert_text("7");
         assert_eq!(ev, vec![UiEvent::Changed(fields[5])]);
         assert_eq!(ui.field_text(fields[5]), "7");
-        ui.key(Key::V, Mods { ctrl: true, shift: false }, &mut NoClip);
+        ui.key(Key::V, Mods::CTRL, &mut NoClip);
         assert_eq!(ui.field_text(fields[5]), "712");
-        ui.key(Key::Z, Mods { ctrl: true, shift: false }, &mut NoClip);
+        ui.key(Key::Z, Mods::CTRL, &mut NoClip);
         assert_eq!(ui.field_text(fields[5]), "7");
     }
 }
