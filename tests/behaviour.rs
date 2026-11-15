@@ -820,3 +820,68 @@ fn switching_to_dark_rebuilds_the_page_and_keeps_its_state() {
     assert_eq!(st, settings::State::default());
     assert!(!ui.is_open(ids.dialog) && !ui.toggle_on(ids.notify_desktop));
 }
+
+// ---- Scrollbar --------------------------------------------------------------------------
+
+fn thumb_of(ui: &Ui, id: Id) -> Rect {
+    match ui.nodes[id].kind {
+        hyperpane::widgets::Kind::List { thumb, .. } => thumb,
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn the_scrollbar_widens_on_hover_drags_and_pages() {
+    let (mut ui, ids, _) = screen::build(60);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    let list = ids.list;
+    let r = ui.nodes[list].rect;
+    let t = thumb_of(&ui, list);
+    assert!(!t.is_empty());
+    assert_eq!((t.w, r.right() - t.right()), (6.0, 4.0), "6 px wide, 4 px from the edge");
+    assert!(t.y >= r.y + 4.0, "inset from the top");
+    // Hover widens it and takes the pointer from the rows.
+    ui.mouse_move(t.x + 3.0, t.y + 10.0);
+    ui.layout();
+    assert_eq!(thumb_of(&ui, list).w, 9.0);
+    assert_eq!(ui.hovered, None);
+    // Drag it to the bottom: the list scrolls to its end.
+    let t = thumb_of(&ui, list);
+    ui.mouse_down(t.x + 4.0, t.y + 5.0, false, false);
+    ui.mouse_move(t.x + 4.0, r.bottom() + 200.0);
+    ui.layout();
+    let (_, max) = (0.0, list_scroll(&ui, list));
+    assert!(max > 0.0);
+    let last_row = *ui.nodes[list].children.last().unwrap();
+    assert_eq!(ui.nodes[last_row].vis.h, 31.0, "the last row is in view");
+    assert!((thumb_of(&ui, list).bottom() - (r.bottom() - 4.0)).abs() < 0.5, "the thumb at the bottom of the track");
+    assert_eq!(ui.mouse_up(t.x + 4.0, r.bottom() + 200.0), None, "a drag is not a click");
+    // A press on the track above the thumb pages up by most of a view.
+    let t = thumb_of(&ui, list);
+    ui.mouse_down(t.x + 4.0, r.y + 10.0, false, false);
+    ui.mouse_up(t.x + 4.0, r.y + 10.0);
+    ui.layout();
+    let view = r.h - ui.nodes[list].style.pad[1] - ui.nodes[list].style.pad[3];
+    assert!((max - list_scroll(&ui, list) - view * 0.9).abs() < 1.0);
+    // Leaving the window narrows it again.
+    ui.mouse_move(600.0, 400.0);
+    ui.layout();
+    assert_eq!(thumb_of(&ui, list).w, 6.0);
+}
+
+#[test]
+fn hovering_a_choice_or_toggle_repaints_it() {
+    let st = settings::State::default();
+    let (mut ui, ids) = settings_ui(&st);
+    for id in [ids.theme, ids.notify_email] {
+        let (x, y) = center(&ui, id);
+        ui.mouse_move(x, y);
+        ui.layout();
+        let r = ui.nodes[id].rect;
+        assert!(ui.take_damage().iter().any(|d| d.intersect(&r).is_some()), "node {id} repainted on hover");
+        ui.mouse_move(5.0, 300.0);
+        ui.layout();
+        assert!(ui.take_damage().iter().any(|d| d.intersect(&r).is_some()), "and on leaving");
+    }
+}
