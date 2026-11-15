@@ -191,6 +191,97 @@ impl Field {
 
 pub type PaintFn = Rc<dyn Fn(&mut dyn Canvas, Rect)>;
 
+/// A drop-down choice: shows the selected option; a click, Enter, Space or F4 opens a popup
+/// list of the options (an [`Overlay`]); Up and Down change the selection without opening
+/// it, as a Windows combo box does. Picking an option sends `UiEvent::Changed(choice)`.
+pub struct Choice {
+    pub options: Vec<String>,
+    pub selected: usize,
+    pub font: Font,
+    pub size: f32,
+    pub color: Color,
+    /// Fill of the hovered choice and of hovered options in the popup.
+    pub hover_fill: Color,
+    /// The popup's background and border.
+    pub popup_fill: Color,
+    pub popup_border: Color,
+    label: TextRun,
+    popup: Option<Id>,
+    items: Vec<Id>,
+}
+
+impl Choice {
+    pub fn new(options: &[&str], selected: usize, font: Font, size: f32, color: Color) -> Choice {
+        let selected = selected.min(options.len().saturating_sub(1));
+        Choice {
+            options: options.iter().map(|s| s.to_string()).collect(),
+            selected,
+            font,
+            size,
+            color,
+            hover_fill: Color::hex(0xEEF0F3),
+            popup_fill: Color::WHITE,
+            popup_border: Color::hex(0xD5D8DD),
+            label: shape(font, size, options.get(selected).copied().unwrap_or("")),
+            popup: None,
+            items: Vec::new(),
+        }
+    }
+    pub fn selected_text(&self) -> &str {
+        &self.label.text
+    }
+}
+
+/// Where an overlay sits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    /// Centred in the window (dialogs).
+    Center,
+    /// Under a node, or above it when there is no room below (popups, menus).
+    Below(Id),
+    /// Top-left corner at a point, logical pixels (context menus).
+    At(f32, f32),
+}
+
+/// A layer above the window's tree: a dialog, a popup, a menu. Created hidden with
+/// [`Ui::overlay`], filled like any column, shown with [`Ui::open`].
+#[derive(Clone, Copy, Debug)]
+pub struct Overlay {
+    pub place: Place,
+    /// Blocks the pointer below it.
+    pub modal: bool,
+    /// Drawn over everything below the layer.
+    pub scrim: Option<Color>,
+    pub shadow: bool,
+    /// Esc closes it (`UiEvent::Closed`).
+    pub close_on_escape: bool,
+    /// A press outside closes it (and is not passed on).
+    pub close_on_outside: bool,
+    /// Up and Down move the focus like Shift+Tab and Tab (lists of options, menus).
+    pub arrows_move_focus: bool,
+}
+
+impl Overlay {
+    /// Centred, modal, with a scrim; Esc closes it.
+    pub fn dialog() -> Overlay {
+        Overlay { place: Place::Center, modal: true, scrim: Some(Color { r: 16, g: 18, b: 22, a: 96 }), shadow: true, close_on_escape: true, close_on_outside: false, arrows_move_focus: false }
+    }
+    /// Under `anchor`; Esc or a press outside closes it; arrows move between its items.
+    pub fn popup(anchor: Id) -> Overlay {
+        Overlay { place: Place::Below(anchor), modal: false, scrim: None, shadow: true, close_on_escape: true, close_on_outside: true, arrows_move_focus: true }
+    }
+}
+
+struct Layer {
+    root: Id,
+    o: Overlay,
+    /// Focus before it opened, given back when it closes.
+    restore: Option<Id>,
+}
+
+/// How far an overlay's shadow reaches outside its rectangle.
+const SHADOW: f32 = 10.0;
+
 pub enum Kind {
     Column,
     Row,
@@ -204,6 +295,7 @@ pub enum Kind {
     Field(Box<Field>),
     /// Custom drawing through the canvas: charts, images, diagrams.
     Paint(PaintFn),
+    Choice(Box<Choice>),
 }
 
 pub struct Node {
@@ -226,6 +318,7 @@ impl Node {
             Kind::Text(l) => l.text(),
             Kind::Button(b) => b.label.text(),
             Kind::Field(f) => f.text(),
+            Kind::Choice(c) => c.selected_text(),
             _ => "",
         }
     }
@@ -238,6 +331,8 @@ pub enum UiEvent {
     Changed(Id),
     Submit(Id),
     Cancel(Id),
+    /// An overlay closed itself (Esc, or a press outside it); not sent for [`Ui::close`].
+    Closed(Id),
 }
 
 pub trait Clipboard {
@@ -261,6 +356,7 @@ pub enum Key {
     Enter,
     Escape,
     Space,
+    F4,
     A,
     C,
     V,
@@ -295,12 +391,19 @@ pub struct Ui {
     pub caret_on: bool,
     damage: Vec<Rect>,
     selecting: bool,
+    overlays: Vec<(Id, Overlay)>,
+    open: Vec<Layer>,
+    /// Option buttons of choice popups: (choice, index).
+    choice_items: std::collections::HashMap<Id, (Id, usize)>,
+    /// Events raised while handling input that returns none (a press that closed a popup),
+    /// for the platform to collect with [`Ui::take_events`].
+    events: Vec<UiEvent>,
 }
 
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new() }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -329,6 +432,190 @@ impl Ui {
     }
     pub fn custom(&mut self, parent: Id, f: PaintFn, style: Style) -> Id {
         self.add(parent, Kind::Paint(f), style)
+    }
+    pub fn choice(&mut self, parent: Id, c: Choice, style: Style) -> Id {
+        self.add(parent, Kind::Choice(Box::new(c)), style)
+    }
+
+    pub fn choice_ref(&self, id: Id) -> Option<&Choice> {
+        match &self.nodes[id].kind {
+            Kind::Choice(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// The selected option of a choice (0 for other nodes).
+    pub fn choice_selected(&self, id: Id) -> usize {
+        self.choice_ref(id).map_or(0, |c| c.selected)
+    }
+
+    /// Selects an option from the app (no event).
+    pub fn set_choice_selected(&mut self, id: Id, i: usize) {
+        if let Kind::Choice(c) = &mut self.nodes[id].kind {
+            let i = i.min(c.options.len().saturating_sub(1));
+            let text = c.options.get(i).map_or("", |s| s.as_str());
+            if c.selected != i || c.label.text != text {
+                c.selected = i;
+                c.label = shape(c.font, c.size, text);
+                self.nodes[id].dirty = true;
+            }
+        }
+    }
+
+    // ---- overlays -------------------------------------------------------------------
+
+    /// Creates a hidden overlay; its root is a column styled by `style` (fill, radius,
+    /// border, padding, a fixed or auto size). Add children to the returned id.
+    pub fn overlay(&mut self, o: Overlay, style: Style) -> Id {
+        let id = self.nodes.len();
+        self.nodes.push(Node { kind: Kind::Column, style, children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true });
+        self.overlays.push((id, o));
+        id
+    }
+
+    pub fn set_overlay(&mut self, id: Id, o: Overlay) {
+        if let Some(e) = self.overlays.iter_mut().find(|e| e.0 == id) {
+            e.1 = o;
+        }
+    }
+
+    pub fn is_open(&self, id: Id) -> bool {
+        self.open.iter().any(|l| l.root == id)
+    }
+
+    /// The topmost open overlay.
+    pub fn top_overlay(&self) -> Option<Id> {
+        self.open.last().map(|l| l.root)
+    }
+
+    /// Shows an overlay above the others and focuses its first focusable node.
+    pub fn open(&mut self, id: Id) {
+        if self.is_open(id) {
+            return;
+        }
+        let Some(&(_, o)) = self.overlays.iter().find(|e| e.0 == id) else { return };
+        self.open.push(Layer { root: id, o, restore: self.focused });
+        self.nodes[id].dirty = true;
+        if o.scrim.is_some() {
+            self.damage_all();
+        }
+        self.pressed = None;
+        self.selecting = false;
+        let mut order = Vec::new();
+        self.focus_order(id, &mut order);
+        let kb = self.focus_visible;
+        self.focus(order.first().copied(), kb);
+    }
+
+    /// Hides an overlay; the focus goes back to where it was before it opened.
+    pub fn close(&mut self, id: Id) {
+        let Some(i) = self.open.iter().position(|l| l.root == id) else { return };
+        let l = self.open.remove(i);
+        let r = self.nodes[id].vis;
+        if !r.is_empty() {
+            self.damage.push(r.inset(-SHADOW, -SHADOW, -SHADOW, -SHADOW));
+        }
+        if l.o.scrim.is_some() {
+            self.damage_all();
+        }
+        if self.hovered.is_some_and(|h| self.layer_of(h) == id) {
+            self.hovered = None;
+        }
+        if self.pressed.is_some_and(|h| self.layer_of(h) == id) {
+            self.pressed = None;
+        }
+        if self.focused.is_none_or(|f| self.layer_of(f) == id) {
+            let back = l.restore.filter(|&r| self.is_shown(r));
+            let kb = self.focus_visible;
+            self.focus(back, kb);
+        }
+    }
+
+    /// The root (the window's or an overlay's) a node belongs to.
+    pub fn layer_of(&self, mut id: Id) -> Id {
+        while let Some(p) = self.nodes[id].parent {
+            id = p;
+        }
+        id
+    }
+
+    /// Visible, and in the window or an open overlay.
+    fn is_shown(&self, mut id: Id) -> bool {
+        loop {
+            if !self.nodes[id].visible {
+                return false;
+            }
+            match self.nodes[id].parent {
+                Some(p) => id = p,
+                None => return id == self.root || self.is_open(id),
+            }
+        }
+    }
+
+    /// Events raised while handling input that returns none (a press that closed a popup).
+    /// The platform collects them after each input.
+    pub fn take_events(&mut self) -> Vec<UiEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    fn open_choice(&mut self, id: Id) {
+        let Kind::Choice(c) = &self.nodes[id].kind else { return };
+        let (n, sel, font, size, color, hover, fill, border) = (c.options.len(), c.selected, c.font, c.size, c.color, c.hover_fill, c.popup_fill, c.popup_border);
+        if n == 0 {
+            return;
+        }
+        let popup = match c.popup {
+            Some(p) => p,
+            None => {
+                let opts = c.options.clone();
+                let p = self.overlay(Overlay::popup(id), Style::new().pad_all(4.0).radius(8.0).fill(fill).border(1.0, border));
+                let row_h = (font.line_height(size) + 12.0).round();
+                let list = self.list(p, Style::new().w(Len::Fill(1.0)).h(Len::Px(row_h * n.min(10) as f32)));
+                let mut items = Vec::new();
+                for (i, o) in opts.iter().enumerate() {
+                    let b = Button { label: Label::new(o, font, size, color), icon: None, hover_fill: hover, press_fill: hover, hover_ink: None, focusable: true };
+                    let item = self.button(list, b, Style::new().w(Len::Fill(1.0)).h(Len::Px(row_h)).pad(10.0, 0.0, 10.0, 0.0).radius(5.0));
+                    self.choice_items.insert(item, (id, i));
+                    items.push(item);
+                }
+                if let Kind::Choice(c) = &mut self.nodes[id].kind {
+                    c.popup = Some(p);
+                    c.items = items;
+                }
+                p
+            }
+        };
+        let w = self.nodes[id].rect.w.max(120.0);
+        self.nodes[popup].style.w = Len::Px(w);
+        let items = match &self.nodes[id].kind {
+            Kind::Choice(c) => c.items.clone(),
+            _ => return,
+        };
+        let sel_fill = self.theme.selection;
+        for (i, &it) in items.iter().enumerate() {
+            self.set_fill(it, (i == sel).then_some(sel_fill));
+        }
+        self.open(popup);
+        // Lay the popup out now, so the selected option can be scrolled into view.
+        self.layout();
+        if let Some(&it) = items.get(sel) {
+            let kb = self.focus_visible;
+            self.focus(Some(it), kb);
+        }
+    }
+
+    /// A button was activated: an option of a choice popup picks it; anything else is a
+    /// click.
+    fn activate(&mut self, id: Id) -> UiEvent {
+        if let Some(&(choice, i)) = self.choice_items.get(&id) {
+            let popup = self.layer_of(id);
+            self.set_choice_selected(choice, i);
+            self.close(popup);
+            let kb = self.focus_visible;
+            self.focus(Some(choice), kb);
+            return UiEvent::Changed(choice);
+        }
+        UiEvent::Clicked(id)
     }
 
     pub fn mark_dirty(&mut self, id: Id) {
@@ -412,6 +699,33 @@ impl Ui {
     pub fn layout(&mut self) {
         let full = Rect::new(0.0, 0.0, self.size.0, self.size.1);
         self.arrange(self.root, full, full);
+        for i in 0..self.open.len() {
+            let (root, place) = (self.open[i].root, self.open[i].o.place);
+            let (mw, mh) = self.measure(root);
+            let st = &self.nodes[root].style;
+            let w = if matches!(st.w, Len::Fill(_)) { full.w } else { mw }.min(full.w);
+            let h = if matches!(st.h, Len::Fill(_)) { full.h } else { mh }.min(full.h);
+            let (x, y) = match place {
+                Place::Center => ((full.w - w) / 2.0, (full.h - h) / 2.0),
+                Place::At(x, y) => (x, y),
+                Place::Below(a) => {
+                    let ar = self.nodes[a].rect;
+                    let below = ar.bottom() + 4.0;
+                    (ar.x, if below + h <= full.h { below } else { (ar.y - 4.0 - h).max(0.0) })
+                }
+            };
+            let r = Rect::new(x.clamp(0.0, (full.w - w).max(0.0)).round(), y.clamp(0.0, (full.h - h).max(0.0)).round(), w, h);
+            let (old, moved) = (self.nodes[root].rect, self.nodes[root].rect != r || self.nodes[root].dirty);
+            self.arrange(root, r, full);
+            if moved {
+                // The shadow reaches outside the rectangle.
+                for d in [old, r] {
+                    if !d.is_empty() {
+                        self.damage.push(d.inset(-SHADOW, -SHADOW, -SHADOW, -SHADOW));
+                    }
+                }
+            }
+        }
     }
 
     fn measure(&self, id: Id) -> (f32, f32) {
@@ -427,6 +741,7 @@ impl Ui {
                 None => (b.label.run.width, b.label.font.line_height(b.label.size)),
             },
             Kind::Field(f) => (80.0, f.font.line_height(f.size)),
+            Kind::Choice(c) => (c.label.width + 22.0, c.font.line_height(c.size)),
             _ => (0.0, 0.0),
         };
         w += s.pad[0] + s.pad[2];
@@ -597,6 +912,16 @@ impl Ui {
         c.clip_rect(region);
         c.fill_rect(region, self.theme.bg);
         self.paint_node(self.root, c, region);
+        for l in &self.open {
+            if let Some(s) = l.o.scrim {
+                c.fill_rect(region, s);
+            }
+            let n = &self.nodes[l.root];
+            if l.o.shadow && !n.rect.is_empty() {
+                draw_shadow(c, n.rect, n.style.radius);
+            }
+            self.paint_node(l.root, c, region);
+        }
         c.restore();
     }
 
@@ -614,6 +939,14 @@ impl Ui {
             if self.pressed == Some(id) && self.hovered == Some(id) {
                 fill = Some(b.press_fill);
             } else if self.hovered == Some(id) {
+                fill = Some(b.hover_fill);
+            }
+        }
+        // Options in a choice popup show focus as a highlight, like native lists: a ring
+        // would be cut by the list's clip.
+        let option = self.choice_items.contains_key(&id);
+        if option && focused && self.hovered != Some(id) && fill.is_none() {
+            if let Kind::Button(b) = &n.kind {
                 fill = Some(b.hover_fill);
             }
         }
@@ -639,11 +972,33 @@ impl Ui {
                     Some(icon) => draw_icon(c, r, icon, ink),
                     None => b.label.draw_as(c, content, ink, b.label.align),
                 }
-                if focused && self.focus_visible {
+                if focused && self.focus_visible && !option {
                     c.stroke_round_rect(r.inset(-3.0, -3.0, -3.0, -3.0), s.radius + 3.0, self.theme.ink, 2.0);
                 }
             }
             Kind::Field(f) => self.paint_field(c, f, content, focused),
+            Kind::Choice(ch) => {
+                if self.hovered == Some(id) {
+                    c.fill_round_rect(r, s.radius, ch.hover_fill);
+                    if let Some((w, col)) = border {
+                        c.stroke_round_rect(r, s.radius, col, w);
+                    }
+                }
+                let lh = ch.font.line_height(ch.size);
+                let baseline = content.y + (content.h - lh) / 2.0 + ch.font.ascent(ch.size);
+                c.save();
+                c.clip_rect(Rect::new(content.x, r.y, (content.w - 18.0).max(0.0), r.h));
+                c.draw_text(&ch.label, content.x, baseline, ch.color);
+                c.restore();
+                // A chevron at the right.
+                let (cx, cy) = ((content.right() - 6.0).round() + 0.5, (content.y + content.h / 2.0).round());
+                let mut p = crate::canvas::Path::new();
+                p.move_to(cx - 4.0, cy - 2.0).line_to(cx, cy + 2.0).line_to(cx + 4.0, cy - 2.0);
+                c.stroke_path(&p, ch.color, 1.3);
+                if focused && self.focus_visible {
+                    c.stroke_round_rect(r.inset(-3.0, -3.0, -3.0, -3.0), s.radius + 3.0, self.theme.ink, 2.0);
+                }
+            }
             Kind::Paint(p) => {
                 c.save();
                 c.clip_rect(r);
@@ -702,6 +1057,14 @@ impl Ui {
     // ---- input --------------------------------------------------------------------------
 
     pub fn hit(&self, x: f32, y: f32) -> Option<Id> {
+        for l in self.open.iter().rev() {
+            if let Some(h) = self.hit_node(l.root, x, y) {
+                return Some(h);
+            }
+            if l.o.modal {
+                return None;
+            }
+        }
         self.hit_node(self.root, x, y)
     }
 
@@ -717,7 +1080,7 @@ impl Ui {
     pub fn interactive_at(&self, x: f32, y: f32) -> Option<Id> {
         let mut at = self.hit(x, y);
         while let Some(id) = at {
-            if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Field(_)) {
+            if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Field(_) | Kind::Choice(_)) {
                 return Some(id);
             }
             at = self.nodes[id].parent;
@@ -738,7 +1101,7 @@ impl Ui {
 
     fn is_focusable(&self, id: Id) -> bool {
         match &self.nodes[id].kind {
-            Kind::Field(_) => true,
+            Kind::Field(_) | Kind::Choice(_) => true,
             Kind::Button(b) => b.focusable,
             _ => false,
         }
@@ -799,7 +1162,8 @@ impl Ui {
 
     fn tab(&mut self, back: bool) {
         let mut order = Vec::new();
-        self.focus_order(self.root, &mut order);
+        let base = self.top_overlay().unwrap_or(self.root);
+        self.focus_order(base, &mut order);
         if order.is_empty() {
             return;
         }
@@ -904,6 +1268,14 @@ impl Ui {
     }
 
     pub fn mouse_down(&mut self, x: f32, y: f32, shift: bool, double: bool) {
+        if let Some(l) = self.open.last() {
+            if l.o.close_on_outside && !self.nodes[l.root].vis.contains(x, y) {
+                let root = l.root;
+                self.close(root);
+                self.events.push(UiEvent::Closed(root));
+                return;
+            }
+        }
         let target = self.interactive_at(x, y);
         self.pressed = target;
         let Some(id) = target else { return };
@@ -923,6 +1295,7 @@ impl Ui {
                 self.reshape_field(id);
             }
             Kind::Button(b) if b.focusable => self.focus(Some(id), false),
+            Kind::Choice(_) => self.focus(Some(id), false),
             _ => {}
         }
     }
@@ -931,7 +1304,17 @@ impl Ui {
         self.selecting = false;
         let pressed = self.pressed.take()?;
         self.nodes[pressed].dirty = true;
-        (matches!(self.nodes[pressed].kind, Kind::Button(_)) && self.interactive_at(x, y) == Some(pressed)).then_some(UiEvent::Clicked(pressed))
+        if self.interactive_at(x, y) != Some(pressed) {
+            return None;
+        }
+        match self.nodes[pressed].kind {
+            Kind::Button(_) => Some(self.activate(pressed)),
+            Kind::Choice(_) => {
+                self.open_choice(pressed);
+                None
+            }
+            _ => None,
+        }
     }
 
     /// Wheel over a list: `lines` notches (positive scrolls up, like Windows).
@@ -949,10 +1332,43 @@ impl Ui {
             self.tab(m.shift);
             return ev;
         }
+        if let Some(l) = self.open.last() {
+            let (root, o) = (l.root, l.o);
+            if key == Key::Escape && o.close_on_escape {
+                self.close(root);
+                ev.push(UiEvent::Closed(root));
+                return ev;
+            }
+            let in_field = self.focused_field().is_some();
+            if o.arrows_move_focus && !in_field && matches!(key, Key::Up | Key::Down) {
+                self.tab(key == Key::Up);
+                return ev;
+            }
+        }
         let Some(id) = self.focused else { return ev };
         if matches!(self.nodes[id].kind, Kind::Button(_)) {
             if matches!(key, Key::Enter | Key::Space) {
-                ev.push(UiEvent::Clicked(id));
+                ev.push(self.activate(id));
+            }
+            return ev;
+        }
+        if let Kind::Choice(c) = &self.nodes[id].kind {
+            let (sel, n) = (c.selected, c.options.len());
+            match key {
+                Key::Enter | Key::Space | Key::F4 => self.open_choice(id),
+                Key::Up | Key::Down | Key::Home | Key::End if n > 0 => {
+                    let to = match key {
+                        Key::Up => sel.saturating_sub(1),
+                        Key::Down => (sel + 1).min(n - 1),
+                        Key::Home => 0,
+                        _ => n - 1,
+                    };
+                    if to != sel {
+                        self.set_choice_selected(id, to);
+                        ev.push(UiEvent::Changed(id));
+                    }
+                }
+                _ => {}
             }
             return ev;
         }
@@ -1061,6 +1477,16 @@ impl Ui {
             self.caret_on = !self.caret_on;
             self.nodes[id].dirty = true;
         }
+    }
+}
+
+/// A soft shadow under an overlay: rings of low alpha, a little lower than the rectangle.
+fn draw_shadow(c: &mut dyn Canvas, r: Rect, radius: f32) {
+    let steps = 5;
+    for i in (1..=steps).rev() {
+        let d = i as f32 * SHADOW / steps as f32;
+        let a = (36 / steps) as u8 + 1;
+        c.fill_round_rect(Rect::new(r.x - d * 0.8, r.y - d * 0.5 + 2.0, r.w + d * 1.6, r.h + d * 1.3), radius + d, Color { r: 0, g: 0, b: 0, a });
     }
 }
 

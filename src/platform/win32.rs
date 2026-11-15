@@ -59,6 +59,7 @@ impl Ctx {
             Key::Enter => VK_RETURN,
             Key::Escape => VK_ESCAPE,
             Key::Space => VK_SPACE,
+            Key::F4 => VK_F4,
             Key::A => 0x41,
             Key::C => 0x43,
             Key::V => 0x56,
@@ -191,6 +192,11 @@ impl Win {
     fn update(&mut self) {
         if self.bits.is_null() {
             return;
+        }
+        // Events raised by input that returns none (a press that closed a popup).
+        let pending = self.ui.take_events();
+        if !pending.is_empty() {
+            self.dispatch(pending);
         }
         let t = Instant::now();
         self.ui.layout();
@@ -342,6 +348,7 @@ impl Win {
             VK_RETURN => Key::Enter,
             VK_ESCAPE => Key::Escape,
             VK_SPACE => Key::Space,
+            VK_F4 => Key::F4,
             0x41 if ctrl => Key::A,
             0x43 if ctrl => Key::C,
             0x56 if ctrl => Key::V,
