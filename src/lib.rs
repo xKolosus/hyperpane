@@ -10,6 +10,7 @@
 //! - [`textedit`]: the text field's model (caret, selection, pre-edit, undo).
 //! - [`platform`]: window, event loop, presenting, DPI, IME, clipboard (Win32 today).
 //! - [`chart`], [`image`]: a bar chart and PNG thumbnails, drawn through the canvas.
+//! - [`table`]: editable tables from rows of nodes: columns, header, moving between cells.
 
 pub mod canvas;
 pub mod chart;
@@ -18,6 +19,7 @@ pub mod image;
 pub mod pdf;
 pub mod platform;
 pub mod skia;
+pub mod table;
 pub mod text;
 pub mod textedit;
 pub mod theme;
