@@ -10,25 +10,40 @@ own DLLs (checked from their import tables).
 
 ## Demos
 
-| | Demo | The UI | What it proves | Status |
-|---|---|---|---|---|
-| 1 | **Order form** (`hyperpane-bench`) | form, line list, totals, dialog, drop-down | fields, live totals, key-to-screen | ✅ |
-| 2 | **Settings** (`hyperpane-settings`) | every control on one page, light/dark | toggles, swatches, theme switch | ✅ |
-| 3 | **Live dashboard** (`hyperpane-dashboard`) | KPI tiles, line/bar charts, sparklines at 30 Hz | continuous redraws on the CPU | ✅ |
-| 4 | **Ledger** | 100,000–1,000,000 invoices, sort, filter as you type | list virtualisation, memory flat with rows | next |
-| 5 | **Mail** | three panes: folders, message list, reading pane, compose dialog | multi-line wrapped text, splitters, a multi-line field | planned |
-| 6 | **Reader** | a long document with headings, search highlighting, CJK and Greek | wrapping 1 MB of text, font fallback, selection across lines | planned |
-| 7 | **Kanban** | columns of cards, drag and drop between them | dragging, drop targets, animated reflow | planned |
-| 8 | **Schedule** | a Gantt timeline of a building project, zoom and pan | horizontal scrolling, a custom-drawn time axis, InvoiceApp-relevant | planned |
-| 9 | **Node editor** | thousands of boxes and wires, pan, zoom, select | diagrams, hit-testing on shapes, the first GPU-layer candidate | planned |
-| 10 | **Photo gallery** | a grid of 2,000 thumbnails and a lightbox | image decoding off the UI thread, memory per image | planned |
-| 11 | **Log viewer** | a log tailing at 1,000 lines a second, monospace, filter | throughput, virtualisation under constant appends | planned |
-| 12 | **Spreadsheet** | 100 columns × 10,000 editable cells | the table and cell navigation at scale | planned |
-| 13 | **Media player** | a video tile, an animated progress bar, a waveform | Media Foundation, the frame clock | planned |
-| 14 | **Particles** | thousands of moving sprites | where the CPU stops and a GPU layer must take over | planned |
+The first four are business screens (InvoiceApp's world): the same fonts, sizes and structure.
+They prove the basics, not the range. The rest come from other sectors, each with its own
+**visual language** (type scale, density, colour, motion) and its own **technical demand**.
 
-Every demo gets the same checks: approved pictures in light and dark, behaviour tests for its
-input, the partial-repaint test over its updates, and its own numbers in a benchmark.
+### Done
+
+| Demo | Sector | What it proves |
+|---|---|---|
+| Order form (`hyperpane-bench`) | business | fields, live totals, a keystroke on screen in 0.6 ms |
+| Settings (`hyperpane-settings`) | any app | every control, light and dark |
+| Live dashboard (`hyperpane-dashboard`) | operations | charts redrawn 30 times a second |
+| Ledger (`hyperpane-ledger`) | accounting | a million rows in 143 nodes |
+
+### Other sectors, other looks
+
+| Demo | Sector | Visual language | Technical demand |
+|---|---|---|---|
+| **Patient monitor** | healthcare | black, huge coloured numerals, sweeping waveforms, flashing alarms | real-time drawing at 60 Hz, repainting only a sweep strip |
+| **Car dashboard (HMI)** | automotive | full-screen dark, round gauges, needles, big touch targets | arcs, gradients, smooth needle animation |
+| **Smart thermostat** | home / IoT | one big circular dial, soft gradients, very large type | circular sliders, drag on a ring |
+| **Restaurant kiosk** | retail | photo tiles, big buttons, a cart, colourful | image grids, touch-sized targets, a checkout flow |
+| **Trading terminal** | finance | dense, monospace, red/green ticks flashing, order-book depth | hundreds of cells changing per second |
+| **Code editor** | developer tools | monospace, syntax colours, line numbers, minimap | very long text, many styled runs per line |
+| **Music player** | media | album art, large titles, a waveform scrubber, blurred backdrop | images, blur, Media Foundation audio |
+| **Weather** | consumer | large type, sky gradients, icons, hourly strip | gradients, vector icons, horizontal scrolling |
+| **Kids' drawing app** | education | bright colours, chunky rounded buttons, a canvas | freehand ink, undo, saving a PNG |
+| **SCADA panel** | industry | tanks, pipes and valves as a diagram, live levels | diagrams, hit-testing on shapes, alarms |
+| **Map / logistics** | transport | a vector map, routes, pins, pan and zoom | thousands of paths, the first GPU-layer candidate |
+| **Chat** | consumer messaging | bubbles, avatars, a composer at the bottom | variable-height rows, multi-line input |
+| **Mail** | office | three panes, a reading pane | multi-line wrapped text, splitters |
+| **Kanban** | project tools | cards in columns | drag and drop, animated reflow |
+
+Every demo gets the same checks: approved pictures (light and dark where it applies),
+behaviour tests for its input, the partial-repaint test over its updates, and its own numbers.
 
 ## Limits: one axis at a time
 
