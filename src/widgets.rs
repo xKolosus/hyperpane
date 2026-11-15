@@ -1347,7 +1347,11 @@ impl Ui {
             }
             let cx = f.run.x_of(caret);
             let w = content.w.max(1.0);
-            if cx - f.scroll > w - 1.0 {
+            if n.rect.w <= 0.0 {
+                // Not laid out yet (just added, or inside a panel being opened): scrolling
+                // to the caret would push the text out of a box that has no width yet.
+                f.scroll = 0.0;
+            } else if cx - f.scroll > w - 1.0 {
                 f.scroll = cx - w + 1.0;
             }
             if cx < f.scroll {
@@ -1806,6 +1810,17 @@ mod tests {
         ui.set_field_text(f, "Pintura");
         let (_, pm3) = render_offscreen(&mut ui, 200, 60, 1.0);
         assert_ne!(pm.data(), pm3.data());
+    }
+
+    #[test]
+    fn a_field_focused_before_its_first_layout_shows_its_text() {
+        let mut ui = Ui::new(Theme::neutral(crate::text::tests::tab()));
+        ui.size = (300.0, 60.0);
+        let root = ui.root;
+        let f = ui.field(root, Field::new("Rehabilitación de fachada", crate::text::tests::sans(), 14.0, Color::hex(0)), Style::new().w(Len::Px(260.0)).h(Len::Px(30.0)));
+        ui.focus(Some(f), true); // a panel opening: focus first, layout after
+        ui.layout();
+        assert_eq!(ui.field_ref(f).unwrap().scroll, 0.0, "the text starts at the left edge");
     }
 
     #[test]
