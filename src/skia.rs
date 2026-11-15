@@ -1,0 +1,400 @@
+//! The CPU backend of [`Canvas`]: tiny-skia (BSD-3) for paths and images, plus our own glyph
+//! cache: outlines from ttf-parser are filled by tiny-skia once per (font, glyph, pixel
+//! size, quarter-pixel offset) and then blended as coverage masks.
+//!
+//! The target can be BGRA (the window's DIB section, so presenting is a plain `BitBlt`) or
+//! RGBA (PNG output): `swap_rb` swaps red and blue at this boundary only.
+
+use crate::canvas::{Canvas, Color, Image, Path, PathEl, Rect, Transform};
+use crate::text::{Font, TextRun};
+use crate::widgets::Ui;
+use std::time::Instant;
+use rustybuzz::ttf_parser::{GlyphId, OutlineBuilder};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use tiny_skia as sk;
+
+/// Horizontal sub-pixel positions per pixel in the glyph cache.
+const SUBPX: f32 = 4.0;
+
+pub struct GlyphBitmap {
+    left: i32,
+    top: i32,
+    w: i32,
+    h: i32,
+    cov: Vec<u8>,
+}
+
+type GlyphKey = (Font, u16, u32, u8);
+
+thread_local! {
+    static GLYPHS: RefCell<HashMap<GlyphKey, Rc<GlyphBitmap>>> = RefCell::new(HashMap::new());
+}
+
+/// Drop every cached glyph bitmap (after a DPI change).
+pub fn clear_glyph_cache() {
+    GLYPHS.with(|g| g.borrow_mut().clear());
+}
+
+pub fn glyph_cache_len() -> usize {
+    GLYPHS.with(|g| g.borrow().len())
+}
+
+struct Outline<'p> {
+    pb: &'p mut sk::PathBuilder,
+    s: f32,
+    ox: f32,
+    oy: f32,
+}
+
+impl OutlineBuilder for Outline<'_> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.pb.move_to(x * self.s + self.ox, -y * self.s + self.oy);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.pb.line_to(x * self.s + self.ox, -y * self.s + self.oy);
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.pb.quad_to(x1 * self.s + self.ox, -y1 * self.s + self.oy, x * self.s + self.ox, -y * self.s + self.oy);
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let (s, ox, oy) = (self.s, self.ox, self.oy);
+        self.pb.cubic_to(x1 * s + ox, -y1 * s + oy, x2 * s + ox, -y2 * s + oy, x * s + ox, -y * s + oy);
+    }
+    fn close(&mut self) {
+        self.pb.close();
+    }
+}
+
+/// Same outline, into a backend-neutral path (rotated or skewed text, other backends).
+pub struct PathOutline<'p> {
+    pub path: &'p mut Path,
+    pub s: f32,
+    pub ox: f32,
+    pub oy: f32,
+}
+
+impl OutlineBuilder for PathOutline<'_> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.path.move_to(x * self.s + self.ox, -y * self.s + self.oy);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.path.line_to(x * self.s + self.ox, -y * self.s + self.oy);
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.path.quad_to(x1 * self.s + self.ox, -y1 * self.s + self.oy, x * self.s + self.ox, -y * self.s + self.oy);
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let (s, ox, oy) = (self.s, self.ox, self.oy);
+        self.path.cubic_to(x1 * s + ox, -y1 * s + oy, x2 * s + ox, -y2 * s + oy, x * s + ox, -y * s + oy);
+    }
+    fn close(&mut self) {
+        self.path.close();
+    }
+}
+
+fn rasterize(font: Font, id: u16, px: f32, sub: u8) -> GlyphBitmap {
+    let empty = GlyphBitmap { left: 0, top: 0, w: 0, h: 0, cov: Vec::new() };
+    let face = font.ttf();
+    let Some(bb) = face.glyph_bounding_box(GlyphId(id)) else { return empty };
+    let s = px / face.units_per_em() as f32;
+    let off = sub as f32 / SUBPX;
+    let left = (bb.x_min as f32 * s + off).floor() as i32 - 1;
+    let right = (bb.x_max as f32 * s + off).ceil() as i32 + 1;
+    let top = (-(bb.y_max as f32) * s).floor() as i32 - 1;
+    let bottom = (-(bb.y_min as f32) * s).ceil() as i32 + 1;
+    let (w, h) = (right - left, bottom - top);
+    let Some(mut pm) = sk::Pixmap::new(w.max(1) as u32, h.max(1) as u32) else { return empty };
+    let mut pb = sk::PathBuilder::new();
+    face.outline_glyph(GlyphId(id), &mut Outline { pb: &mut pb, s, ox: off - left as f32, oy: -top as f32 });
+    let Some(path) = pb.finish() else { return empty };
+    let mut paint = sk::Paint::default();
+    paint.set_color_rgba8(255, 255, 255, 255);
+    paint.anti_alias = true;
+    pm.fill_path(&path, &paint, sk::FillRule::Winding, sk::Transform::identity(), None);
+    // A light gamma lift so small dark-on-light text keeps its weight, as Windows does.
+    let cov = pm.data().chunks_exact(4).map(|p| GAMMA[p[3] as usize]).collect();
+    GlyphBitmap { left, top, w, h, cov }
+}
+
+static GAMMA: [u8; 256] = {
+    let mut t = [0u8; 256];
+    let mut i = 0;
+    while i < 256 {
+        // c' = c + 0.25·c·(1 − c), in integers.
+        let c = i as u32;
+        let v = c + c * (255 - c) / (255 * 4);
+        t[i] = if v > 255 { 255 } else { v as u8 };
+        i += 1;
+    }
+    t
+};
+
+fn glyph(font: Font, id: u16, px: f32, sub: u8) -> Rc<GlyphBitmap> {
+    let key = (font, id, (px * 64.0).round() as u32, sub);
+    GLYPHS.with(|g| g.borrow_mut().entry(key).or_insert_with(|| Rc::new(rasterize(font, id, px, sub))).clone())
+}
+
+fn sk_transform(t: &Transform) -> sk::Transform {
+    sk::Transform::from_row(t.sx, t.ky, t.kx, t.sy, t.tx, t.ty)
+}
+
+fn sk_path(p: &Path) -> Option<sk::Path> {
+    let mut pb = sk::PathBuilder::new();
+    for e in &p.els {
+        match *e {
+            PathEl::Move(x, y) => pb.move_to(x, y),
+            PathEl::Line(x, y) => pb.line_to(x, y),
+            PathEl::Quad(a, b, x, y) => pb.quad_to(a, b, x, y),
+            PathEl::Cubic(a, b, c, d, x, y) => pb.cubic_to(a, b, c, d, x, y),
+            PathEl::Close => pb.close(),
+        }
+    }
+    pb.finish()
+}
+
+/// Device-pixel clip: x0, y0, x1, y1.
+type Clip = (i32, i32, i32, i32);
+
+pub struct SkiaCanvas<'a> {
+    pix: sk::PixmapMut<'a>,
+    ctm: Transform,
+    clip: Clip,
+    stack: Vec<(Transform, Clip)>,
+    mask: Option<(Clip, sk::Mask)>,
+    swap: bool,
+}
+
+impl<'a> SkiaCanvas<'a> {
+    /// `base` maps logical pixels to the target's pixels (scale, then the offset of the
+    /// region being repainted).
+    pub fn new(pix: sk::PixmapMut<'a>, base: Transform, swap_rb: bool) -> SkiaCanvas<'a> {
+        let clip = (0, 0, pix.width() as i32, pix.height() as i32);
+        SkiaCanvas { pix, ctm: base, clip, stack: Vec::new(), mask: None, swap: swap_rb }
+    }
+
+    pub fn clear(&mut self, c: Color) {
+        let c = self.sk_color(c);
+        self.pix.fill(c);
+    }
+
+    fn sk_color(&self, c: Color) -> sk::Color {
+        if self.swap {
+            sk::Color::from_rgba8(c.b, c.g, c.r, c.a)
+        } else {
+            sk::Color::from_rgba8(c.r, c.g, c.b, c.a)
+        }
+    }
+
+    fn paint(&self, c: Color) -> sk::Paint<'static> {
+        let mut p = sk::Paint::default();
+        p.set_color(self.sk_color(c));
+        p.anti_alias = true;
+        p
+    }
+
+    fn is_full(&self) -> bool {
+        self.clip == (0, 0, self.pix.width() as i32, self.pix.height() as i32)
+    }
+
+    fn clip_rect_f(&self) -> Rect {
+        let c = self.clip;
+        Rect::new(c.0 as f32, c.1 as f32, (c.2 - c.0) as f32, (c.3 - c.1) as f32)
+    }
+
+    /// Whether drawing `dev` (device bounds) needs a clip mask, and builds it if so.
+    /// `None`: nothing to draw at all.
+    fn prepare(&mut self, dev: &Rect) -> Option<bool> {
+        let clip = self.clip_rect_f();
+        clip.intersect(&dev.inset(-1.0, -1.0, -1.0, -1.0))?;
+        if self.is_full() || (dev.x >= clip.x && dev.y >= clip.y && dev.right() <= clip.right() && dev.bottom() <= clip.bottom()) {
+            return Some(false);
+        }
+        if self.mask.as_ref().map(|m| m.0) != Some(self.clip) {
+            let mut m = sk::Mask::new(self.pix.width(), self.pix.height())?;
+            let r = sk::Rect::from_xywh(clip.x, clip.y, clip.w, clip.h)?;
+            m.fill_path(&sk::PathBuilder::from_rect(r), sk::FillRule::Winding, false, sk::Transform::identity());
+            self.mask = Some((self.clip, m));
+        }
+        Some(true)
+    }
+
+    fn blit(&mut self, bm: &GlyphBitmap, ox: i32, oy: i32, c: Color) {
+        let (cx0, cy0, cx1, cy1) = self.clip;
+        let x0 = ox.max(cx0);
+        let x1 = (ox + bm.w).min(cx1);
+        let y0 = oy.max(cy0);
+        let y1 = (oy + bm.h).min(cy1);
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let stride = self.pix.width() as usize * 4;
+        let s = if self.swap { [c.b as u32, c.g as u32, c.r as u32] } else { [c.r as u32, c.g as u32, c.b as u32] };
+        let ca = c.a as u32;
+        let data = self.pix.data_mut();
+        for y in y0..y1 {
+            let row = &bm.cov[((y - oy) * bm.w) as usize..][..bm.w as usize];
+            let line = &mut data[y as usize * stride..][..stride];
+            for x in x0..x1 {
+                let cov = row[(x - ox) as usize] as u32;
+                if cov == 0 {
+                    continue;
+                }
+                let a = cov * ca / 255;
+                let px = &mut line[x as usize * 4..][..4];
+                let ia = 255 - a;
+                px[0] = ((s[0] * a + px[0] as u32 * ia + 127) / 255) as u8;
+                px[1] = ((s[1] * a + px[1] as u32 * ia + 127) / 255) as u8;
+                px[2] = ((s[2] * a + px[2] as u32 * ia + 127) / 255) as u8;
+                px[3] = (a + (px[3] as u32 * ia + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
+impl Canvas for SkiaCanvas<'_> {
+    fn save(&mut self) {
+        self.stack.push((self.ctm, self.clip));
+    }
+
+    fn restore(&mut self) {
+        if let Some((t, c)) = self.stack.pop() {
+            self.ctm = t;
+            self.clip = c;
+        }
+    }
+
+    fn concat(&mut self, t: &Transform) {
+        self.ctm = self.ctm.then(t);
+    }
+
+    fn clip_rect(&mut self, r: Rect) {
+        let d = self.ctm.map_rect(&r);
+        let c = self.clip;
+        let n = (c.0.max(d.x.round() as i32), c.1.max(d.y.round() as i32), c.2.min(d.right().round() as i32), c.3.min(d.bottom().round() as i32));
+        self.clip = (n.0, n.1, n.2.max(n.0), n.3.max(n.1));
+    }
+
+    fn visible(&self) -> Option<Rect> {
+        let inv = self.ctm.invert()?;
+        Some(inv.map_rect(&self.clip_rect_f()))
+    }
+
+    fn fill_rect(&mut self, r: Rect, color: Color) {
+        if !self.ctm.is_axis_aligned() {
+            return self.fill_path(&Path::rect(r), color);
+        }
+        let Some(d) = self.ctm.map_rect(&r).intersect(&self.clip_rect_f()) else { return };
+        let Some(sr) = sk::Rect::from_xywh(d.x, d.y, d.w, d.h) else { return };
+        let paint = self.paint(color);
+        self.pix.fill_rect(sr, &paint, sk::Transform::identity(), None);
+    }
+
+    fn fill_path(&mut self, path: &Path, color: Color) {
+        let dev = self.ctm.map_rect(&path.bounds());
+        let Some(masked) = self.prepare(&dev) else { return };
+        let Some(p) = sk_path(path) else { return };
+        let paint = self.paint(color);
+        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
+        self.pix.fill_path(&p, &paint, sk::FillRule::Winding, sk_transform(&self.ctm), mask);
+    }
+
+    fn stroke_path(&mut self, path: &Path, color: Color, width: f32) {
+        let w = width * self.ctm.sx.abs().max(self.ctm.sy.abs());
+        let dev = self.ctm.map_rect(&path.bounds()).inset(-w, -w, -w, -w);
+        let Some(masked) = self.prepare(&dev) else { return };
+        let Some(p) = sk_path(path) else { return };
+        let paint = self.paint(color);
+        let stroke = sk::Stroke { width, ..sk::Stroke::default() };
+        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
+        self.pix.stroke_path(&p, &paint, &stroke, sk_transform(&self.ctm), mask);
+    }
+
+    fn draw_text(&mut self, run: &TextRun, x: f32, baseline: f32, color: Color) {
+        if run.glyphs.is_empty() {
+            return;
+        }
+        let t = self.ctm;
+        let line = run.font.line_height(run.size);
+        let bounds = t.map_rect(&Rect::new(x - 2.0, baseline - line, run.width + 4.0, line * 1.5));
+        if bounds.intersect(&self.clip_rect_f()).is_none() {
+            return;
+        }
+        if !t.is_axis_aligned() || (t.sx - t.sy).abs() > 1e-4 || t.sx <= 0.0 {
+            // Rotated or stretched text: fill the outlines as paths.
+            let face = run.font.ttf();
+            let s = run.size / face.units_per_em() as f32;
+            let mut path = Path::new();
+            for g in &run.glyphs {
+                let mut o = PathOutline { path: &mut path, s, ox: x + g.pen + g.dx, oy: baseline + g.dy };
+                face.outline_glyph(GlyphId(g.id), &mut o);
+            }
+            return self.fill_path(&path, color);
+        }
+        let px = run.size * t.sx;
+        let by = (t.ty + baseline * t.sy).round() as i32;
+        for g in &run.glyphs {
+            let fx = t.tx + (x + g.pen + g.dx) * t.sx;
+            let ix = fx.floor();
+            let sub = (((fx - ix) * SUBPX) as u8).min(SUBPX as u8 - 1);
+            let bm = glyph(run.font, g.id, px, sub);
+            let gy = by + (g.dy * t.sy).round() as i32;
+            self.blit(&bm, ix as i32 + bm.left, gy + bm.top, color);
+        }
+    }
+
+    fn draw_image(&mut self, image: &Image, dest: Rect) {
+        if image.width == 0 || image.height == 0 {
+            return;
+        }
+        let dev = self.ctm.map_rect(&dest);
+        let Some(masked) = self.prepare(&dev) else { return };
+        let mut cache = image.backend.borrow_mut();
+        let fresh = cache.as_ref().and_then(|b| b.downcast_ref::<(bool, sk::Pixmap)>()).is_some_and(|(s, _)| *s == self.swap);
+        if !fresh {
+            let Some(mut pm) = sk::Pixmap::new(image.width, image.height) else { return };
+            for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(image.rgba.chunks_exact(4)) {
+                let a = s[3] as u32;
+                let (r, g, b) = ((s[0] as u32 * a / 255) as u8, (s[1] as u32 * a / 255) as u8, (s[2] as u32 * a / 255) as u8);
+                d.copy_from_slice(&if self.swap { [b, g, r, s[3]] } else { [r, g, b, s[3]] });
+            }
+            *cache = Some(Box::new((self.swap, pm)));
+        }
+        let pm = &cache.as_ref().unwrap().downcast_ref::<(bool, sk::Pixmap)>().unwrap().1;
+        // tiny-skia applies the fill transform (the ctm) to the shader too, so the pattern
+        // only maps image pixels into `dest`.
+        let t = Transform::translate(dest.x, dest.y).then(&Transform::scale(dest.w / image.width as f32, dest.h / image.height as f32));
+        let paint = sk::Paint {
+            shader: sk::Pattern::new(pm.as_ref(), sk::SpreadMode::Pad, sk::FilterQuality::Bilinear, 1.0, sk_transform(&t)),
+            anti_alias: true,
+            ..sk::Paint::default()
+        };
+        let Some(r) = sk::Rect::from_xywh(dest.x, dest.y, dest.w, dest.h) else { return };
+        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
+        self.pix.fill_rect(r, &paint, sk_transform(&self.ctm), mask);
+    }
+}
+
+/// Lays out and renders the whole tree at `w`×`h` device pixels into a new RGBA pixmap
+/// (for timing and screenshots). The tree's own size and damage are restored after.
+pub fn render_offscreen(ui: &mut Ui, w: u32, h: u32, scale: f32) -> (f64, tiny_skia::Pixmap) {
+    let pending = ui.take_damage();
+    let size = ui.size;
+    let t = Instant::now();
+    ui.size = (w as f32 / scale, h as f32 / scale);
+    ui.layout();
+    let mut pm = tiny_skia::Pixmap::new(w, h).expect("size");
+    {
+        let mut c = SkiaCanvas::new(pm.as_mut(), Transform::scale(scale, scale), false);
+        ui.paint(&mut c, Rect::new(0.0, 0.0, ui.size.0, ui.size.1));
+    }
+    let ms = t.elapsed().as_secs_f64() * 1000.0;
+    ui.size = size;
+    ui.layout();
+    ui.take_damage();
+    for r in pending {
+        ui.damage_rect(r);
+    }
+    (ms, pm)
+}

@@ -1,0 +1,735 @@
+//! The Win32 backend of the platform layer: plain Win32 through `windows-sys`, no frame, our own title bar.
+//!
+//! - Frameless: `WM_NCCALCSIZE` makes the whole window client area; `WM_NCHITTEST` answers
+//!   caption, resize edges and `HTMAXBUTTON` (Snap Layouts on Windows 11), the same rules
+//!   as `invoiceapp-app/src/app/titlebar.rs`; `DwmExtendFrameIntoClientArea` keeps the shadow.
+//! - Drawing: the back buffer is a 32-bit DIB section that tiny-skia draws into (BGRA).
+//!   Input changes the widget tree, the damaged rectangles are re-rendered right away, and
+//!   `WM_PAINT` only copies them to the screen with `BitBlt`.
+//! - Per-monitor DPI v2; text input through WM_CHAR (dead keys arrive composed) and IMM.
+
+use super::{App, FrameStats, Options, TitleBar};
+use crate::canvas::{Rect, Transform};
+use crate::skia::{clear_glyph_cache, SkiaCanvas};
+use crate::widgets::{Clipboard, Cursor, Icon, Key, Mods, Ui, UiEvent};
+use std::time::Instant;
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::DataExchange::*;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Memory::*;
+use windows_sys::Win32::UI::Controls::MARGINS;
+use windows_sys::Win32::UI::HiDpi::*;
+use windows_sys::Win32::UI::Input::Ime::*;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+pub struct Ctx {
+    hwnd: HWND,
+    pub scale: f32,
+}
+
+impl Ctx {
+    /// App timers use ids from 100.
+    pub fn set_timer(&self, id: usize, ms: u32) {
+        unsafe { SetTimer(self.hwnd, id, ms, None) };
+    }
+    pub fn kill_timer(&self, id: usize) {
+        unsafe { KillTimer(self.hwnd, id) };
+    }
+    /// Queues a typed character, as the keyboard would after `TranslateMessage`.
+    pub fn post_char(&self, ch: char) {
+        unsafe { PostMessageW(self.hwnd, WM_CHAR, ch as usize, 1) };
+    }
+    /// Queues a key press (editing and navigation keys).
+    pub fn post_key(&self, key: Key) {
+        let vk = match key {
+            Key::Left => VK_LEFT,
+            Key::Right => VK_RIGHT,
+            Key::Up => VK_UP,
+            Key::Down => VK_DOWN,
+            Key::Home => VK_HOME,
+            Key::End => VK_END,
+            Key::PageUp => VK_PRIOR,
+            Key::PageDown => VK_NEXT,
+            Key::Backspace => VK_BACK,
+            Key::Delete => VK_DELETE,
+            Key::Tab => VK_TAB,
+            Key::Enter => VK_RETURN,
+            Key::Escape => VK_ESCAPE,
+            Key::Space => VK_SPACE,
+            Key::A => 0x41,
+            Key::C => 0x43,
+            Key::V => 0x56,
+            Key::X => 0x58,
+            Key::Y => 0x59,
+            Key::Z => 0x5A,
+        };
+        unsafe { PostMessageW(self.hwnd, WM_KEYDOWN, vk as usize, 1) };
+    }
+    pub fn close(&self) {
+        unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
+    }
+}
+
+struct Win {
+    hwnd: HWND,
+    ui: Ui,
+    app: Box<dyn App>,
+    bar: TitleBar,
+    scale: f32,
+    min_size: (f32, f32),
+    mem_dc: HDC,
+    dib: HBITMAP,
+    bits: *mut u8,
+    w: i32,
+    h: i32,
+    scratch: Vec<u8>,
+    input_at: Option<Instant>,
+    render_ms: f64,
+    rects: usize,
+    pixels: u64,
+    surrogate: u16,
+    ime_on: bool,
+    tracking: bool,
+    cursor: Cursor,
+}
+
+const BLINK: usize = 1;
+
+thread_local! {
+    static MARKS: std::cell::RefCell<Vec<(&'static str, f64)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Milliseconds from `run` to each start-up step (class, window, dwm, first_render,
+/// shown, presented), for start-up profiling.
+pub fn startup_marks() -> Vec<(&'static str, f64)> {
+    MARKS.with(|m| m.borrow().clone())
+}
+const WM_MOUSELEAVE_: u32 = 0x02A3;
+
+fn lo(l: LPARAM) -> i32 {
+    (l & 0xFFFF) as i16 as i32
+}
+fn hi(l: LPARAM) -> i32 {
+    ((l >> 16) & 0xFFFF) as i16 as i32
+}
+
+/// Merges damaged device rectangles: overlapping or nearly-adjacent ones become one, and
+/// more than eight become their union.
+pub fn merge(mut v: Vec<RECT>) -> Vec<RECT> {
+    let area = |r: &RECT| ((r.right - r.left).max(0) as i64) * ((r.bottom - r.top).max(0) as i64);
+    let union = |a: &RECT, b: &RECT| RECT { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) };
+    v.retain(|r| area(r) > 0);
+    loop {
+        let mut merged = false;
+        'outer: for i in 0..v.len() {
+            for j in i + 1..v.len() {
+                let u = union(&v[i], &v[j]);
+                if area(&u) <= (area(&v[i]) + area(&v[j])) * 5 / 4 + 4096 {
+                    v[i] = u;
+                    v.swap_remove(j);
+                    merged = true;
+                    break 'outer;
+                }
+            }
+        }
+        if !merged {
+            break;
+        }
+    }
+    if v.len() > 8 {
+        let all = v.iter().skip(1).fold(v[0], |a, b| union(&a, b));
+        v = vec![all];
+    }
+    v
+}
+
+impl Win {
+    fn ctx(&self) -> Ctx {
+        Ctx { hwnd: self.hwnd, scale: self.scale }
+    }
+
+    fn resize(&mut self, w: i32, h: i32) {
+        if w <= 0 || h <= 0 || (w == self.w && h == self.h && !self.dib.is_null()) {
+            return;
+        }
+        unsafe {
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB,
+                    ..std::mem::zeroed()
+                },
+                ..std::mem::zeroed()
+            };
+            let mut bits = std::ptr::null_mut();
+            let dib = CreateDIBSection(self.mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+            SelectObject(self.mem_dc, dib);
+            if !self.dib.is_null() {
+                DeleteObject(self.dib);
+            }
+            self.dib = dib;
+            self.bits = bits as *mut u8;
+        }
+        self.w = w;
+        self.h = h;
+        self.ui.size = (w as f32 / self.scale, h as f32 / self.scale);
+        self.ui.damage_all();
+        let max = unsafe { IsZoomed(self.hwnd) } != 0;
+        self.ui.set_icon(self.bar.max, if max { Icon::Restore } else { Icon::Maximize });
+        self.update();
+    }
+
+
+    /// Lays out, renders every damaged rectangle into the DIB and invalidates it.
+    fn update(&mut self) {
+        if self.bits.is_null() {
+            return;
+        }
+        let t = Instant::now();
+        self.ui.layout();
+        let damage = self.ui.take_damage();
+        if damage.is_empty() {
+            self.sync_ime();
+            return;
+        }
+        let s = self.scale;
+        let dev: Vec<RECT> = damage
+            .iter()
+            .map(|r| RECT {
+                left: ((r.x * s).floor() as i32 - 1).max(0),
+                top: ((r.y * s).floor() as i32 - 1).max(0),
+                right: ((r.right() * s).ceil() as i32 + 1).min(self.w),
+                bottom: ((r.bottom() * s).ceil() as i32 + 1).min(self.h),
+            })
+            .collect();
+        for r in merge(dev) {
+            self.render(r);
+            unsafe { InvalidateRect(self.hwnd, &r, 0) };
+        }
+        self.render_ms += t.elapsed().as_secs_f64() * 1000.0;
+        self.sync_ime();
+    }
+
+    fn render(&mut self, r: RECT) {
+        let (rw, rh) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
+        let s = self.scale;
+        let region = Rect::new(r.left as f32 / s, r.top as f32 / s, rw as f32 / s, rh as f32 / s);
+        self.rects += 1;
+        self.pixels += (rw * rh) as u64;
+        if rw as i32 == self.w && rh as i32 == self.h {
+            let (w, h) = (self.w as u32, self.h as u32);
+            // The DIB is not part of `self`'s borrows: it belongs to GDI.
+            let dib = unsafe { std::slice::from_raw_parts_mut(self.bits, (w * h * 4) as usize) };
+            let pm = tiny_skia::PixmapMut::from_bytes(dib, w, h).expect("dib");
+            let mut c = SkiaCanvas::new(pm, Transform::scale(s, s), true);
+            self.ui.paint(&mut c, region);
+            return;
+        }
+        self.scratch.resize((rw * rh * 4) as usize, 0);
+        {
+            let pm = tiny_skia::PixmapMut::from_bytes(&mut self.scratch, rw, rh).expect("scratch");
+            let base = Transform::translate(-r.left as f32, -r.top as f32).then(&Transform::scale(s, s));
+            let mut c = SkiaCanvas::new(pm, base, true);
+            self.ui.paint(&mut c, region);
+        }
+        let stride = self.w as usize * 4;
+        let row = rw as usize * 4;
+        let dib = unsafe { std::slice::from_raw_parts_mut(self.bits, (self.w * self.h * 4) as usize) };
+        for y in 0..rh as usize {
+            let d = (r.top as usize + y) * stride + r.left as usize * 4;
+            dib[d..d + row].copy_from_slice(&self.scratch[y * row..][..row]);
+        }
+    }
+
+    /// The IME is on only while a text field has the focus.
+    fn sync_ime(&mut self) {
+        let want = self.ui.focused_field().is_some();
+        if want != self.ime_on {
+            unsafe { ImmAssociateContextEx(self.hwnd, std::ptr::null_mut(), if want { IACE_DEFAULT } else { 0 }) };
+            self.ime_on = want;
+        }
+    }
+
+    fn place_ime(&self) {
+        let Some(r) = self.ui.caret_rect() else { return };
+        let s = self.scale;
+        unsafe {
+            let himc = ImmGetContext(self.hwnd);
+            if himc.is_null() {
+                return;
+            }
+            let pt = POINT { x: (r.x * s) as i32, y: (r.y * s) as i32 };
+            let area = RECT { left: pt.x, top: pt.y, right: pt.x + 1, bottom: ((r.bottom()) * s) as i32 };
+            let cf = COMPOSITIONFORM { dwStyle: CFS_POINT, ptCurrentPos: pt, rcArea: area };
+            ImmSetCompositionWindow(himc, &cf);
+            let cand = CANDIDATEFORM { dwIndex: 0, dwStyle: CFS_EXCLUDE, ptCurrentPos: POINT { x: pt.x, y: area.bottom }, rcArea: area };
+            ImmSetCandidateWindow(himc, &cand);
+            ImmReleaseContext(self.hwnd, himc);
+        }
+    }
+
+    fn dispatch(&mut self, events: Vec<UiEvent>) {
+        let ctx = self.ctx();
+        for e in events {
+            match e {
+                UiEvent::Clicked(id) if id == self.bar.min => unsafe {
+                    PostMessageW(self.hwnd, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
+                },
+                UiEvent::Clicked(id) if id == self.bar.close => ctx.close(),
+                UiEvent::Clicked(id) if id == self.bar.max => self.toggle_max(),
+                e => self.app.event(&mut self.ui, e, &ctx),
+            }
+        }
+    }
+
+    fn toggle_max(&self) {
+        let cmd = if unsafe { IsZoomed(self.hwnd) } != 0 { SC_RESTORE } else { SC_MAXIMIZE };
+        unsafe { PostMessageW(self.hwnd, WM_SYSCOMMAND, cmd as usize, 0) };
+    }
+
+    fn hit_test(&self, x: i32, y: i32) -> u32 {
+        let s = self.scale;
+        let edge = (6.0 * s).round() as i32;
+        if unsafe { IsZoomed(self.hwnd) } == 0 {
+            let (l, r, t, b) = (x < edge, x >= self.w - edge, y < edge, y >= self.h - edge);
+            match (l, r, t, b) {
+                (true, _, true, _) => return HTTOPLEFT,
+                (_, true, true, _) => return HTTOPRIGHT,
+                (true, _, _, true) => return HTBOTTOMLEFT,
+                (_, true, _, true) => return HTBOTTOMRIGHT,
+                (true, ..) => return HTLEFT,
+                (_, true, ..) => return HTRIGHT,
+                (_, _, true, _) => return HTTOP,
+                (_, _, _, true) => return HTBOTTOM,
+                _ => {}
+            }
+        }
+        let (lx, ly) = (x as f32 / s, y as f32 / s);
+        if ly < self.bar.height {
+            if self.ui.nodes[self.bar.max].rect.contains(lx, ly) {
+                return HTMAXBUTTON;
+            }
+            if self.ui.interactive_at(lx, ly).is_some() {
+                return HTCLIENT;
+            }
+            return HTCAPTION;
+        }
+        HTCLIENT
+    }
+
+    fn key_down(&mut self, vk: u16) -> bool {
+        let ctrl = unsafe { GetKeyState(VK_CONTROL as i32) } < 0;
+        let shift = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
+        let key = match vk {
+            VK_LEFT => Key::Left,
+            VK_RIGHT => Key::Right,
+            VK_UP => Key::Up,
+            VK_DOWN => Key::Down,
+            VK_HOME => Key::Home,
+            VK_END => Key::End,
+            VK_PRIOR => Key::PageUp,
+            VK_NEXT => Key::PageDown,
+            VK_BACK => Key::Backspace,
+            VK_DELETE => Key::Delete,
+            VK_TAB => Key::Tab,
+            VK_RETURN => Key::Enter,
+            VK_ESCAPE => Key::Escape,
+            VK_SPACE => Key::Space,
+            0x41 if ctrl => Key::A,
+            0x43 if ctrl => Key::C,
+            0x56 if ctrl => Key::V,
+            0x58 if ctrl => Key::X,
+            0x59 if ctrl => Key::Y,
+            0x5A if ctrl => Key::Z,
+            _ => return false,
+        };
+        self.input_at.get_or_insert_with(Instant::now);
+        let ev = self.ui.key(key, Mods { shift, ctrl }, &mut WinClipboard(self.hwnd));
+        self.dispatch(ev);
+        self.restart_blink();
+        self.update();
+        true
+    }
+
+    fn restart_blink(&self) {
+        unsafe { SetTimer(self.hwnd, BLINK, GetCaretBlinkTime(), None) };
+    }
+
+    fn present(&mut self) {
+        unsafe {
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let hdc = BeginPaint(self.hwnd, &mut ps);
+            let r = ps.rcPaint;
+            BitBlt(hdc, r.left, r.top, r.right - r.left, r.bottom - r.top, self.mem_dc, r.left, r.top, SRCCOPY);
+            EndPaint(self.hwnd, &ps);
+            GdiFlush();
+        }
+        let frame = FrameStats { rects: self.rects, pixels: self.pixels, input_at: self.input_at.take(), render_ms: self.render_ms, presented_at: Instant::now() };
+        self.rects = 0;
+        self.pixels = 0;
+        self.render_ms = 0.0;
+        let ctx = self.ctx();
+        self.app.presented(&mut self.ui, &frame, &ctx);
+        // The app may have changed something in response.
+        self.update();
+    }
+}
+
+struct WinClipboard(HWND);
+
+impl Clipboard for WinClipboard {
+    fn get(&mut self) -> Option<String> {
+        unsafe {
+            if OpenClipboard(self.0) == 0 {
+                return None;
+            }
+            let h = GetClipboardData(13); // CF_UNICODETEXT
+            let mut out = None;
+            if !h.is_null() {
+                let p = GlobalLock(h) as *const u16;
+                if !p.is_null() {
+                    let mut n = 0;
+                    while *p.add(n) != 0 {
+                        n += 1;
+                    }
+                    out = Some(String::from_utf16_lossy(std::slice::from_raw_parts(p, n)));
+                    GlobalUnlock(h);
+                }
+            }
+            CloseClipboard();
+            out
+        }
+    }
+
+    fn set(&mut self, s: &str) {
+        let wide: Vec<u16> = s.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            if OpenClipboard(self.0) == 0 {
+                return;
+            }
+            EmptyClipboard();
+            let h = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
+            if !h.is_null() {
+                let p = GlobalLock(h) as *mut u16;
+                std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
+                GlobalUnlock(h);
+                SetClipboardData(13, h);
+            }
+            CloseClipboard();
+        }
+    }
+}
+
+fn ime_string(himc: HIMC, kind: u32) -> String {
+    unsafe {
+        let bytes = ImmGetCompositionStringW(himc, kind, std::ptr::null_mut(), 0);
+        if bytes <= 0 {
+            return String::new();
+        }
+        let mut buf = vec![0u16; bytes as usize / 2];
+        ImmGetCompositionStringW(himc, kind, buf.as_mut_ptr() as _, bytes as u32);
+        String::from_utf16_lossy(&buf)
+    }
+}
+
+unsafe fn state(hwnd: HWND) -> Option<&'static mut Win> {
+    (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Win).as_mut()
+}
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_NCCALCSIZE {
+        // The whole window is client area. Maximised windows overhang the screen by the
+        // frame width, so pull the client rectangle back in. With wParam FALSE (during
+        // CreateWindowEx) lParam is a RECT, the same as the first rectangle of the params,
+        // so the window never has a Windows frame and needs no SWP_FRAMECHANGED.
+        if IsZoomed(hwnd) != 0 {
+            let dpi = GetDpiForWindow(hwnd);
+            let fx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            let fy = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+            let r = &mut *(lp as *mut RECT);
+            r.left += fx;
+            r.right -= fx;
+            r.top += fy;
+            r.bottom -= fy;
+        }
+        return 0;
+    }
+    let Some(st) = state(hwnd) else { return DefWindowProcW(hwnd, msg, wp, lp) };
+    match msg {
+        WM_NCHITTEST => {
+            let mut p = POINT { x: lo(lp), y: hi(lp) };
+            ScreenToClient(hwnd, &mut p);
+            return st.hit_test(p.x, p.y) as LRESULT;
+        }
+        WM_NCMOUSEMOVE => {
+            let over = wp as u32 == HTMAXBUTTON;
+            st.ui.set_hover(if over { Some(st.bar.max) } else { None });
+            let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE | TME_NONCLIENT, hwndTrack: hwnd, dwHoverTime: 0 };
+            TrackMouseEvent(&mut t);
+            st.update();
+        }
+        WM_NCMOUSELEAVE => {
+            if st.ui.hovered == Some(st.bar.max) {
+                st.ui.set_hover(None);
+                st.update();
+            }
+        }
+        // The maximise button is ours to draw: Windows must not paint its own on press.
+        WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if wp as u32 == HTMAXBUTTON => return 0,
+        WM_NCLBUTTONUP if wp as u32 == HTMAXBUTTON => {
+            st.toggle_max();
+            return 0;
+        }
+        WM_ERASEBKGND => return 1,
+        WM_PAINT => {
+            st.present();
+            return 0;
+        }
+        WM_SIZE => {
+            let (w, h) = ((lp & 0xFFFF) as i32, ((lp >> 16) & 0xFFFF) as i32);
+            st.resize(w, h);
+            return 0;
+        }
+        WM_GETMINMAXINFO => {
+            let m = &mut *(lp as *mut MINMAXINFO);
+            m.ptMinTrackSize = POINT { x: (st.min_size.0 * st.scale) as i32, y: (st.min_size.1 * st.scale) as i32 };
+            return 0;
+        }
+        WM_DPICHANGED => {
+            st.scale = (wp >> 16 & 0xFFFF) as f32 / 96.0;
+            clear_glyph_cache();
+            st.w = 0; // force a new buffer and a full repaint
+            let r = &*(lp as *const RECT);
+            SetWindowPos(hwnd, std::ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            return 0;
+        }
+        WM_MOUSEMOVE => {
+            if !st.tracking {
+                let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                TrackMouseEvent(&mut t);
+                st.tracking = true;
+            }
+            let s = st.scale;
+            st.cursor = st.ui.mouse_move(lo(lp) as f32 / s, hi(lp) as f32 / s);
+            st.update();
+            return 0;
+        }
+        WM_MOUSELEAVE_ => {
+            st.tracking = false;
+            st.ui.mouse_leave();
+            st.update();
+            return 0;
+        }
+        WM_SETCURSOR if (lp & 0xFFFF) as u32 == HTCLIENT => {
+            let id = if st.cursor == Cursor::IBeam { IDC_IBEAM } else { IDC_ARROW };
+            SetCursor(LoadCursorW(std::ptr::null_mut(), id));
+            return 1;
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            SetCapture(hwnd);
+            st.input_at = Some(Instant::now());
+            let s = st.scale;
+            st.ui.mouse_down(lo(lp) as f32 / s, hi(lp) as f32 / s, wp & 0x0004 != 0, msg == WM_LBUTTONDBLCLK);
+            st.restart_blink();
+            st.update();
+            return 0;
+        }
+        WM_LBUTTONUP => {
+            ReleaseCapture();
+            let s = st.scale;
+            if let Some(e) = st.ui.mouse_up(lo(lp) as f32 / s, hi(lp) as f32 / s) {
+                st.dispatch(vec![e]);
+            }
+            st.update();
+            return 0;
+        }
+        WM_MOUSEWHEEL => {
+            let mut p = POINT { x: lo(lp), y: hi(lp) };
+            ScreenToClient(hwnd, &mut p);
+            let s = st.scale;
+            let notches = ((wp >> 16) & 0xFFFF) as i16 as f32 / WHEEL_DELTA as f32;
+            if st.ui.wheel(p.x as f32 / s, p.y as f32 / s, notches) {
+                st.update();
+            }
+            return 0;
+        }
+        WM_KEYDOWN => {
+            if st.key_down(wp as u16) {
+                return 0;
+            }
+        }
+        WM_CHAR => {
+            let u = wp as u16;
+            if (0xD800..0xDC00).contains(&u) {
+                st.surrogate = u;
+                return 0;
+            }
+            let s = if (0xDC00..0xE000).contains(&u) {
+                String::from_utf16_lossy(&[std::mem::take(&mut st.surrogate), u])
+            } else {
+                String::from_utf16_lossy(&[u])
+            };
+            if u < 0x20 || u == 0x7F {
+                return 0; // Backspace, Tab, Enter and Ctrl+letters come as WM_KEYDOWN
+            }
+            st.input_at.get_or_insert_with(Instant::now);
+            let ev = st.ui.insert_text(&s);
+            st.dispatch(ev);
+            st.restart_blink();
+            st.update();
+            return 0;
+        }
+        WM_IME_SETCONTEXT => {
+            // We draw the composition ourselves, at the caret.
+            return DefWindowProcW(hwnd, msg, wp, lp & !(ISC_SHOWUICOMPOSITIONWINDOW as isize));
+        }
+        WM_IME_STARTCOMPOSITION => {
+            st.place_ime();
+            return 0;
+        }
+        WM_IME_COMPOSITION => {
+            let himc = ImmGetContext(hwnd);
+            if !himc.is_null() {
+                if lp as u32 & GCS_RESULTSTR != 0 {
+                    let s = ime_string(himc, GCS_RESULTSTR);
+                    st.input_at.get_or_insert_with(Instant::now);
+                    let ev = st.ui.insert_text(&s);
+                    st.dispatch(ev);
+                }
+                if lp as u32 & GCS_COMPSTR != 0 {
+                    let s = ime_string(himc, GCS_COMPSTR);
+                    st.ui.set_preedit(&s);
+                }
+                ImmReleaseContext(hwnd, himc);
+            }
+            st.update();
+            st.place_ime();
+            return 0;
+        }
+        WM_IME_ENDCOMPOSITION => {
+            st.ui.set_preedit("");
+            st.update();
+            return 0;
+        }
+        WM_TIMER => {
+            if wp == BLINK {
+                st.ui.blink();
+            } else {
+                let ctx = st.ctx();
+                st.app.timer(&mut st.ui, wp, &ctx);
+            }
+            st.update();
+            return 0;
+        }
+        WM_KILLFOCUS => {
+            st.ui.caret_on = false;
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            return 0;
+        }
+        _ => {}
+    }
+    DefWindowProcW(hwnd, msg, wp, lp)
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Creates the window, shows the first frame and runs the message loop.
+pub fn run(opts: Options, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
+    let t0 = Instant::now();
+    let mark = |name: &'static str| MARKS.with(|m| m.borrow_mut().push((name, t0.elapsed().as_secs_f64() * 1000.0)));
+    unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let inst = GetModuleHandleW(std::ptr::null());
+        let class = wide("HyperpaneWindow");
+        let wc = WNDCLASSW {
+            style: CS_DBLCLKS,
+            lpfnWndProc: Some(wndproc),
+            hInstance: inst,
+            lpszClassName: class.as_ptr(),
+            hCursor: LoadCursorW(std::ptr::null_mut(), IDC_ARROW),
+            hIcon: LoadIconW(inst, 1 as _),
+            ..std::mem::zeroed()
+        };
+        RegisterClassW(&wc);
+        mark("class");
+        let mut scale = GetDpiForSystem() as f32 / 96.0;
+        let title = wide(&opts.title);
+        let hwnd = CreateWindowExW(
+            0,
+            class.as_ptr(),
+            title.as_ptr(),
+            WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            (opts.width * scale) as i32,
+            (opts.height * scale) as i32,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            inst,
+            std::ptr::null(),
+        );
+        let dpi = GetDpiForWindow(hwnd) as f32 / 96.0;
+        mark("window");
+        if dpi != scale {
+            scale = dpi;
+            SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, (opts.width * scale) as i32, (opts.height * scale) as i32, SWP_NOMOVE | SWP_NOZORDER);
+        }
+        let st = Box::new(Win {
+            hwnd,
+            ui,
+            app,
+            bar,
+            scale,
+            min_size: (opts.min_width, opts.min_height),
+            mem_dc: CreateCompatibleDC(std::ptr::null_mut()),
+            dib: std::ptr::null_mut(),
+            bits: std::ptr::null_mut(),
+            w: 0,
+            h: 0,
+            scratch: Vec::new(),
+            input_at: None,
+            render_ms: 0.0,
+            rects: 0,
+            pixels: 0,
+            surrogate: 0,
+            ime_on: true,
+            tracking: false,
+            cursor: Cursor::Arrow,
+        });
+        let ptr = Box::into_raw(st);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
+        // Keep the Windows shadow on the frameless window.
+        let margins = MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 1, cyBottomHeight: 0 };
+        DwmExtendFrameIntoClientArea(hwnd, &margins);
+        mark("dwm");
+        let mut rc: RECT = std::mem::zeroed();
+        GetClientRect(hwnd, &mut rc);
+        (*ptr).resize(rc.right, rc.bottom);
+        mark("first_render");
+        ShowWindow(hwnd, SW_SHOWNORMAL);
+        mark("shown");
+        UpdateWindow(hwnd);
+        mark("presented");
+        SetTimer(hwnd, BLINK, GetCaretBlinkTime(), None);
+        let mut msg: MSG = std::mem::zeroed();
+        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        drop(Box::from_raw(ptr));
+        msg.wParam as i32
+    }
+}
+

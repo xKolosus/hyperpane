@@ -1,0 +1,51 @@
+//! The platform layer: a window, input, presenting and the event loop. Only this module
+//! knows the operating system; widgets, layout, text and drawing do not. Today there is one
+//! backend, Win32 (`win32.rs`). A macOS (AppKit + CoreGraphics blit) or Linux (Wayland/X11
+//! shared-memory buffer) backend would provide the same items, `run` and `Ctx`, with the
+//! clipboard, IME and DPI handling behind them, driving the same `Ui`.
+
+use crate::widgets::{Id, Ui, UiEvent};
+use std::time::Instant;
+
+#[cfg(windows)]
+mod win32;
+#[cfg(windows)]
+pub use win32::{run, startup_marks, Ctx};
+
+/// The title bar's widgets, which the window answers hit-tests and clicks for.
+pub struct TitleBar {
+    /// Logical height.
+    pub height: f32,
+    pub min: Id,
+    pub max: Id,
+    pub close: Id,
+}
+
+pub struct Options {
+    pub title: String,
+    /// Logical client size.
+    pub width: f32,
+    pub height: f32,
+    pub min_width: f32,
+    pub min_height: f32,
+}
+
+/// One presented frame.
+pub struct FrameStats {
+    pub rects: usize,
+    pub pixels: u64,
+    /// When the input that caused this frame arrived (WM_CHAR, WM_KEYDOWN, mouse).
+    pub input_at: Option<Instant>,
+    /// Layout and rendering of the damaged rectangles.
+    pub render_ms: f64,
+    /// After `BitBlt` and `GdiFlush`: the pixels are in the window's surface.
+    pub presented_at: Instant,
+}
+
+/// What the app implements; the platform calls it on its event loop.
+pub trait App {
+    fn event(&mut self, ui: &mut Ui, ev: UiEvent, ctx: &Ctx);
+    fn timer(&mut self, _ui: &mut Ui, _id: usize, _ctx: &Ctx) {}
+    fn presented(&mut self, _ui: &mut Ui, _frame: &FrameStats, _ctx: &Ctx) {}
+}
+

@@ -1,0 +1,28 @@
+//! A small retained UI toolkit built only from permissively licensed parts: tiny-skia,
+//! rustybuzz/ttf-parser, png, `windows-sys`, and krilla for the optional PDF canvas.
+//! It knows nothing about any app: fonts, colours and content come from the caller.
+//!
+//! - [`canvas`]: the drawing seam every widget uses; [`skia`] and (feature `pdf`) `pdf`
+//!   implement it.
+//! - [`text`]: font registration and shaping.
+//! - [`theme`]: the colours and fonts the library's own drawing uses.
+//! - [`widgets`]: the retained tree, layout, damage, focus and input handling.
+//! - [`textedit`]: the text field's model (caret, selection, pre-edit, undo).
+//! - [`platform`]: window, event loop, presenting, DPI, IME, clipboard (Win32 today).
+//! - [`chart`], [`image`]: a bar chart and PNG thumbnails, drawn through the canvas.
+
+pub mod canvas;
+pub mod chart;
+pub mod image;
+#[cfg(feature = "pdf")]
+pub mod pdf;
+pub mod platform;
+pub mod skia;
+pub mod text;
+pub mod textedit;
+pub mod theme;
+pub mod widgets;
+
+pub use canvas::{Canvas, Color, Rect, Transform};
+pub use theme::Theme;
+pub use widgets::{Align, Id, Len, Style, Ui, UiEvent};
