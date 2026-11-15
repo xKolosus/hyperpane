@@ -28,6 +28,8 @@ pub struct Options {
     pub height: f32,
     pub min_width: f32,
     pub min_height: f32,
+    /// Open maximised (small screens: a 1366×768 laptop has no room for a window).
+    pub maximized: bool,
 }
 
 /// One presented frame.

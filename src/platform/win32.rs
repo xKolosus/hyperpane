@@ -806,7 +806,7 @@ pub fn run(opts: Options, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
         GetClientRect(hwnd, &mut rc);
         (*ptr).resize(rc.right, rc.bottom);
         mark("first_render");
-        ShowWindow(hwnd, SW_SHOWNORMAL);
+        ShowWindow(hwnd, if opts.maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL });
         mark("shown");
         UpdateWindow(hwnd);
         mark("presented");
