@@ -50,6 +50,10 @@ name = "hyperpane-dashboard"
 path = "examples/dashboard.rs"
 
 [[example]]
+name = "hyperpane-ledger"
+path = "examples/ledger.rs"
+
+[[example]]
 name = "chart-pdf"
 path = "examples/chart_pdf.rs"
 required-features = ["pdf"]

@@ -282,7 +282,7 @@ fn dark_screen_dialog_and_popup() {
 /// Repaints only the damaged regions into `pm`, as the window does.
 fn repaint_damage(ui: &mut Ui, pm: &mut tiny_skia::Pixmap) -> usize {
     ui.layout();
-    let damage = ui.take_damage();
+    let damage = hyperpane::damage::merge(ui.take_damage(), hyperpane::damage::MAX_RECTS);
     let mut c = SkiaCanvas::new(pm.as_mut(), Transform::IDENTITY, false);
     for r in &damage {
         // The window rounds damage out to whole device pixels.
@@ -379,4 +379,56 @@ fn dashboard_ticks_repaint_only_numbers_and_charts_and_match_a_full_repaint() {
     let area: f32 = ui.take_damage().iter().map(Rect::area).sum();
     let share = area / (1366.0 * 768.0);
     assert!(share > 0.2 && share < 0.75, "a tick repaints the charts and numbers, not the window: {:.0} %", share * 100.0);
+}
+
+#[path = "../examples/common/ledger.rs"]
+mod ledger;
+
+#[test]
+fn ledger_light_and_dark_with_a_selection() {
+    for (name, pal) in [("ledger_light", &screen::LIGHT), ("ledger_dark", &screen::DARK)] {
+        let (mut ui, ids, data) = ledger::build(100_000, pal);
+        ui.size = (1366.0, 768.0);
+        ui.layout();
+        ui.focus(Some(ids.list), true);
+        for _ in 0..4 {
+            for e in ui.key(Key::Down, Mods::NONE, &mut NoClip) {
+                ledger::handle(&mut ui, &ids, &data, e);
+            }
+        }
+        let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+        check(name, &pm);
+    }
+}
+
+#[test]
+fn ledger_scrolling_matches_a_full_repaint() {
+    let (mut ui, ids, data) = ledger::build(100_000, &screen::LIGHT);
+    ui.size = (1366.0, 768.0);
+    let (_, mut pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    ui.layout();
+    ui.take_damage();
+    let r = ui.nodes[ids.list].rect;
+    ui.focus(Some(ids.list), true);
+    for step in 0..12 {
+        match step % 3 {
+            0 => {
+                ui.wheel(r.x + 50.0, r.y + 50.0, -1.0);
+            }
+            1 => {
+                for e in ui.key(Key::PageDown, Mods::NONE, &mut NoClip) {
+                    ledger::handle(&mut ui, &ids, &data, e);
+                }
+            }
+            _ => {
+                for e in ui.key(Key::Down, Mods::NONE, &mut NoClip) {
+                    ledger::handle(&mut ui, &ids, &data, e);
+                }
+            }
+        }
+        repaint_damage(&mut ui, &mut pm);
+        let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
+        let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 4)).count();
+        assert_eq!(bad, 0, "step {step}: {bad} pixels left behind");
+    }
 }

@@ -885,3 +885,102 @@ fn hovering_a_choice_or_toggle_repaints_it() {
         assert!(ui.take_damage().iter().any(|d| d.intersect(&r).is_some()), "and on leaving");
     }
 }
+
+// ---- Virtual lists (the ledger sample) --------------------------------------------------
+
+#[path = "../examples/common/ledger.rs"]
+mod ledger;
+
+fn ledger_ui(n: u32) -> (Ui, ledger::Ids, std::rc::Rc<std::cell::RefCell<ledger::Data>>) {
+    let (mut ui, ids, data) = ledger::build(n, &screen::LIGHT);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    ui.take_damage();
+    (ui, ids, data)
+}
+
+fn l_key(ui: &mut Ui, ids: &ledger::Ids, data: &std::rc::Rc<std::cell::RefCell<ledger::Data>>, key: Key) -> Vec<UiEvent> {
+    let ev = ui.key(key, NONE, &mut Clip::default());
+    for &e in &ev {
+        ledger::handle(ui, ids, data, e);
+    }
+    ui.layout();
+    ev
+}
+
+#[test]
+fn a_million_rows_keep_the_tree_small_and_the_keyboard_reaches_every_one() {
+    let (mut ui, ids, data) = ledger_ui(1_000_000);
+    let nodes = ui.live_nodes();
+    assert!(nodes < 200, "{nodes} nodes for a million rows");
+    // Tab reaches the list after the search field and the sort choice.
+    while ui.focused != Some(ids.list) {
+        ui.key(Key::Tab, NONE, &mut Clip::default());
+    }
+    assert_eq!(l_key(&mut ui, &ids, &data, Key::Down), vec![UiEvent::Changed(ids.list)]);
+    assert_eq!(ui.virtual_selected(ids.list), Some(0));
+    l_key(&mut ui, &ids, &data, Key::PageDown);
+    let page = ui.virtual_selected(ids.list).unwrap();
+    assert!(page > 10, "a page is many rows: {page}");
+    l_key(&mut ui, &ids, &data, Key::End);
+    assert_eq!(ui.virtual_selected(ids.list), Some(999_999));
+    // The last row is on screen, bound to the last item, and highlighted.
+    let rows = ui.virtual_rows(ids.list);
+    let (last, _) = *rows.iter().find(|r| r.1 == Some(999_999)).expect("bound");
+    assert!(ui.nodes[last].vis.h >= ledger::ROW_H - 0.5, "fully visible");
+    assert_eq!(ui.nodes[last].style.fill, Some(ui.theme.selection));
+    assert!(ui.nodes[ids.detail].text().starts_with("F-0000001"), "newest first: the oldest invoice is last: {}", ui.nodes[ids.detail].text());
+    assert!(l_key(&mut ui, &ids, &data, Key::Down).is_empty(), "already the last");
+    l_key(&mut ui, &ids, &data, Key::Home);
+    assert_eq!(ui.virtual_selected(ids.list), Some(0));
+    assert_eq!(l_key(&mut ui, &ids, &data, Key::Enter), vec![UiEvent::Submit(ids.list)]);
+    assert_eq!(ui.live_nodes(), nodes, "scrolling a million rows created no nodes");
+}
+
+#[test]
+fn rows_select_by_click_and_open_by_double_click() {
+    let (mut ui, ids, data) = ledger_ui(5_000);
+    let rows = ui.virtual_rows(ids.list);
+    let (row, item) = rows[3];
+    let r = ui.nodes[row].rect;
+    ui.mouse_down(r.x + 200.0, r.y + 10.0, false, false);
+    let ev = ui.take_events();
+    assert_eq!(ev, vec![UiEvent::Changed(ids.list)]);
+    for e in ev {
+        ledger::handle(&mut ui, &ids, &data, e);
+    }
+    assert_eq!(ui.virtual_selected(ids.list), item);
+    assert_eq!(ui.focused, Some(ids.list));
+    assert!(ui.nodes[ids.detail].text().contains(" · "), "the footer shows the invoice");
+    ui.mouse_up(r.x + 200.0, r.y + 10.0);
+    ui.mouse_down(r.x + 200.0, r.y + 10.0, false, true);
+    assert_eq!(ui.take_events(), vec![UiEvent::Submit(ids.list)]);
+}
+
+#[test]
+fn filtering_and_sorting_rebind_the_rows() {
+    let (mut ui, ids, data) = ledger_ui(100_000);
+    click_end(&mut ui, ids.search);
+    for ch in ["w", "o", "o", "d"] {
+        for e in ui.insert_text(ch) {
+            ledger::handle(&mut ui, &ids, &data, e);
+        }
+    }
+    ui.layout();
+    let shown = data.borrow().order.len();
+    assert!(shown > 1000 && shown < 10_000, "one client in 24: {shown}");
+    // Every visible row shows a matching client.
+    for (row, item) in ui.virtual_rows(ids.list) {
+        if item.is_some() {
+            let client = ui.nodes[ui.nodes[row].children[2]].text().to_lowercase();
+            assert!(client.contains("wood"), "{client}");
+        }
+    }
+    assert!(ui.nodes[ids.count].text().contains(&format!("{shown}").chars().take(1).collect::<String>()));
+    // Sorting by amount: the first rows descend.
+    ui.set_choice_selected(ids.sort, 2);
+    ledger::handle(&mut ui, &ids, &data, UiEvent::Changed(ids.sort));
+    ui.layout();
+    let amounts: Vec<f64> = ui.virtual_rows(ids.list).iter().filter(|r| r.1.is_some()).map(|r| ui.nodes[ui.nodes[r.0].children[4]].text().replace(',', "").parse().unwrap()).collect();
+    assert!(amounts.windows(2).all(|w| w[0] >= w[1]), "{amounts:?}");
+}
