@@ -510,3 +510,23 @@ fn wrapped_text_reflows_when_its_pane_narrows() {
     let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).count();
     assert_eq!(bad, 0);
 }
+
+#[path = "../examples/common/motion.rs"]
+mod motion;
+
+#[test]
+fn motion_lab_after_two_seconds_and_frames_repaint_cleanly() {
+    let (mut ui, ids, state) = motion::build();
+    ui.size = (1366.0, 768.0);
+    let (_, mut pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    ui.layout();
+    ui.take_damage();
+    for _ in 0..120 {
+        motion::frame(&mut ui, &ids, &state, 1.0 / 60.0);
+        repaint_damage(&mut ui, &mut pm);
+    }
+    let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).count();
+    assert_eq!(bad, 0, "{bad} pixels left behind after 120 frames");
+    check("motion", &full);
+}
