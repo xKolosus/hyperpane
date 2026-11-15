@@ -751,6 +751,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_KILLFOCUS => {
             st.ui.caret_on = false;
         }
+        // A kiosk stays on top whatever reorders the windows.
+        WM_WINDOWPOSCHANGING if st.kiosk().is_some() => {
+            let pos = &mut *(lp as *mut WINDOWPOS);
+            pos.hwndInsertAfter = HWND_TOPMOST;
+            pos.flags &= !SWP_NOZORDER;
+        }
         WM_HP_CLOSE => {
             DestroyWindow(hwnd);
             return 0;
@@ -879,6 +885,10 @@ pub fn run_mode(opts: Options, mode: WindowMode, ui: Ui, bar: TitleBar, app: Box
         mark("first_render");
         let show = if mode != WindowMode::Normal { SW_SHOW } else if opts.maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL };
         ShowWindow(hwnd, show);
+        if matches!(mode, WindowMode::Kiosk(_)) {
+            // Topmost set before the window was shown did not always stick (1 run in 3).
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
         mark("shown");
         UpdateWindow(hwnd);
         mark("presented");
