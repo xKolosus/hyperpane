@@ -215,6 +215,27 @@ impl Field {
 
 pub type PaintFn = Rc<dyn Fn(&mut dyn Canvas, Rect)>;
 
+/// Builds the children of an empty pooled row of a virtual list, once per row node.
+pub type RowMake = Rc<dyn Fn(&mut Ui, Id)>;
+/// Fills a pooled row with the data of item `index` (set its texts, fills, visibility).
+/// Called only when the row shows a different item, or after `refresh_virtual`.
+pub type RowBind = Rc<dyn Fn(&mut Ui, Id, usize)>;
+
+/// What makes a list virtual: `count` items of `row_h` each, of which only the visible
+/// ones have nodes. The rows are a pool, rebound as the list scrolls, so memory and
+/// layout do not grow with `count`.
+pub struct Virtual {
+    pub count: usize,
+    pub row_h: f32,
+    pub selected: Option<usize>,
+    make: RowMake,
+    bind: RowBind,
+    /// The pooled row nodes and the item each shows.
+    slots: Vec<(Id, Option<usize>)>,
+    /// Rebind every visible row at the next layout.
+    stale: bool,
+}
+
 /// A drop-down choice: shows the selected option; a click, Enter, Space or F4 opens a popup
 /// list of the options (an [`Overlay`]); Up and Down change the selection without opening
 /// it, as a Windows combo box does. Picking an option sends `UiEvent::Changed(choice)`.
@@ -358,6 +379,8 @@ pub enum Kind {
         /// Where the scrollbar thumb was drawn (empty when the content fits), so a scroll
         /// repaints its old place too.
         thumb: Rect,
+        /// Set for a virtual list ([`Ui::virtual_list`]).
+        virt: Option<Box<Virtual>>,
     },
     Text(Label),
     Button(Button),
@@ -553,6 +576,8 @@ pub struct Ui {
     free: Vec<Id>,
     /// The list whose scrollbar is under the pointer (drawn wider).
     bar_hover: Option<Id>,
+    /// While laying out: the damage an ancestor recorded, which covers its descendants.
+    cover: Option<Rect>,
     /// Dragging a list's scrollbar thumb: the list, and where in the thumb it was grabbed.
     bar_drag: Option<(Id, f32)>,
     overlays: Vec<(Id, Overlay)>,
@@ -568,7 +593,7 @@ pub struct Ui {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new() }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new() }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -666,7 +691,135 @@ impl Ui {
         self.add(parent, Kind::Column, style)
     }
     pub fn list(&mut self, parent: Id, style: Style) -> Id {
-        self.add(parent, Kind::List { scroll: 0.0, content: 0.0, thumb: Rect::default() }, style)
+        self.add(parent, Kind::List { scroll: 0.0, content: 0.0, thumb: Rect::default(), virt: None }, style)
+    }
+
+    /// A list of `count` rows of `row_h` logical pixels that only has nodes for the rows on
+    /// screen. `make` builds a pooled row's children once; `bind` fills it for an item.
+    /// The list is focusable: Up, Down, Page Up/Down, Home and End move the selection
+    /// (`Changed(list)`), Enter or a double click sends `Submit(list)`. Rows should not hold
+    /// focusable widgets: the list itself takes the keyboard.
+    pub fn virtual_list(&mut self, parent: Id, count: usize, row_h: f32, make: RowMake, bind: RowBind, style: Style) -> Id {
+        let v = Virtual { count, row_h: row_h.max(1.0), selected: None, make, bind, slots: Vec::new(), stale: true };
+        self.add(parent, Kind::List { scroll: 0.0, content: 0.0, thumb: Rect::default(), virt: Some(Box::new(v)) }, style)
+    }
+
+    fn virt(&self, id: Id) -> Option<&Virtual> {
+        match &self.nodes[id].kind {
+            Kind::List { virt: Some(v), .. } => Some(v),
+            _ => None,
+        }
+    }
+
+    fn virt_mut(&mut self, id: Id) -> Option<&mut Virtual> {
+        match &mut self.nodes[id].kind {
+            Kind::List { virt: Some(v), .. } => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Changes the number of items (rows added, removed or filtered); every visible row
+    /// is rebound.
+    pub fn set_virtual_count(&mut self, id: Id, count: usize) {
+        if let Some(v) = self.virt_mut(id) {
+            v.count = count;
+            v.stale = true;
+            if v.selected.is_some_and(|s| s >= count) {
+                v.selected = count.checked_sub(1);
+            }
+        }
+    }
+
+    /// The items' data changed: rebind the visible rows at the next layout.
+    pub fn refresh_virtual(&mut self, id: Id) {
+        if let Some(v) = self.virt_mut(id) {
+            v.stale = true;
+        }
+    }
+
+    pub fn virtual_selected(&self, id: Id) -> Option<usize> {
+        self.virt(id).and_then(|v| v.selected)
+    }
+
+    /// The pooled row nodes of a virtual list and the item each shows (for tests and for
+    /// finding a row on screen).
+    pub fn virtual_rows(&self, id: Id) -> Vec<(Id, Option<usize>)> {
+        self.virt(id).map_or(Vec::new(), |v| v.slots.clone())
+    }
+
+    /// Selects an item (no event) and scrolls it into view.
+    pub fn select_row(&mut self, id: Id, row: Option<usize>) {
+        if let Some(v) = self.virt_mut(id) {
+            v.selected = row.filter(|&r| r < v.count);
+            v.stale = true;
+        }
+        if let Some(r) = row {
+            self.scroll_to_row(id, r);
+        }
+    }
+
+    /// Scrolls the least needed to show item `row` whole.
+    pub fn scroll_to_row(&mut self, id: Id, row: usize) {
+        let Some(v) = self.virt(id) else { return };
+        let row_h = v.row_h;
+        let (view, _) = self.list_extent(id);
+        let now = match self.nodes[id].kind {
+            Kind::List { scroll, .. } => scroll,
+            _ => return,
+        };
+        let (top, bottom) = (row as f32 * row_h, (row + 1) as f32 * row_h);
+        let to = if top < now { top } else if bottom > now + view { bottom - view } else { now };
+        if let Kind::List { scroll, .. } = &mut self.nodes[id].kind {
+            *scroll = to;
+        }
+    }
+
+    /// Makes sure enough pooled rows exist for the view and binds each to its item.
+    fn bind_virtual(&mut self, id: Id, scroll: f32, view_h: f32) {
+        let Some(v) = self.virt_mut(id) else { return };
+        let (count, row_h, selected, stale) = (v.count, v.row_h, v.selected, v.stale);
+        let (make, bind) = (v.make.clone(), v.bind.clone());
+        let mut slots = std::mem::take(&mut v.slots);
+        v.stale = false;
+        let first = (scroll / row_h).floor().max(0.0) as usize;
+        let need = ((view_h / row_h).ceil() as usize + 1).min(count);
+        while slots.len() < need {
+            let r = self.add(id, Kind::Row, Style::new().w(Len::Fill(1.0)).h(Len::Px(row_h)));
+            make(self, r);
+            slots.push((r, None));
+        }
+        let sel_fill = self.theme.selection;
+        for (i, slot) in slots.iter_mut().enumerate() {
+            let idx = first + i;
+            if i < need && idx < count {
+                if slot.1 != Some(idx) || stale {
+                    bind(self, slot.0, idx);
+                    slot.1 = Some(idx);
+                    self.nodes[slot.0].dirty = true;
+                }
+                self.set_visible(slot.0, true);
+                self.set_fill(slot.0, (selected == Some(idx)).then_some(sel_fill));
+            } else {
+                self.set_visible(slot.0, false);
+                slot.1 = None;
+            }
+        }
+        if let Some(v) = self.virt_mut(id) {
+            v.slots = slots;
+        }
+    }
+
+    /// The virtual list and item under a point, if a pooled row is there.
+    fn virtual_row_at(&self, x: f32, y: f32) -> Option<(Id, usize)> {
+        let mut at = self.hit(x, y);
+        while let Some(n) = at {
+            let parent = self.nodes[n].parent?;
+            if let Some(v) = self.virt(parent) {
+                return v.slots.iter().find(|s| s.0 == n).and_then(|s| s.1).map(|i| (parent, i));
+            }
+            at = Some(parent);
+        }
+        None
     }
     pub fn text(&mut self, parent: Id, label: Label, style: Style) -> Id {
         self.add(parent, Kind::Text(label), style)
@@ -1080,6 +1233,7 @@ impl Ui {
 
     pub fn layout(&mut self) {
         let full = Rect::new(0.0, 0.0, self.size.0, self.size.1);
+        self.cover = None;
         self.arrange(self.root, full, full);
         for i in 0..self.open.len() {
             let (root, place) = (self.open[i].root, self.open[i].o.place);
@@ -1175,6 +1329,7 @@ impl Ui {
 
     fn arrange(&mut self, id: Id, r: Rect, clip: Rect) {
         let vis = r.intersect(&clip).unwrap_or(Rect::new(r.x, r.y, 0.0, 0.0));
+        let entry_cover;
         {
             // How far this node draws outside its rectangle: a border is stroked across the
             // edge, a focus ring sits outside it (swatches: 6.5 px plus the stroke).
@@ -1187,30 +1342,41 @@ impl Ui {
                 _ => 0.0,
             };
             let grow = |v: Rect| if reach > 0.0 { v.inset(-reach, -reach, -reach, -reach) } else { v };
+            // Damage inside what an ancestor already damaged is not recorded again (a
+            // rebound row of a virtual list damaged itself and each cell: 214 rectangles).
+            let cover = self.cover;
+            entry_cover = cover;
+            let inside = |d: &Rect| cover.is_some_and(|c| c.x <= d.x && c.y <= d.y && c.right() >= d.right() && c.bottom() >= d.bottom());
             if n.rect != r || n.dirty {
-                if !n.vis.is_empty() && n.vis != vis {
+                if !n.vis.is_empty() && n.vis != vis && !inside(&grow(n.vis)) {
                     self.damage.push(grow(n.vis));
                 }
-                if !vis.is_empty() && n.visible {
+                if !vis.is_empty() && n.visible && !inside(&grow(vis)) {
                     self.damage.push(grow(vis));
+                    self.cover = Some(grow(vis));
                 }
                 n.dirty = false;
             }
             n.rect = r;
             n.vis = vis;
         }
+        let cover_before = entry_cover;
         let s = self.nodes[id].style.clone();
         let content = r.inset(s.pad[0], s.pad[1], s.pad[2], s.pad[3]);
         match self.nodes[id].kind {
             Kind::Row => self.flow(id, content, clip, true, 0.0),
             Kind::Column | Kind::Button(_) => self.flow(id, content, clip, false, 0.0),
             Kind::List { scroll, .. } => {
-                let total = self.flow_extent(id);
+                let virt = self.virt(id).map(|v| (v.count, v.row_h));
+                let total = match virt {
+                    Some((n, h)) => n as f32 * h,
+                    None => self.flow_extent(id),
+                };
                 let max = (total - content.h).max(0.0);
                 let scroll = scroll.clamp(0.0, max);
                 let wide = self.bar_hover == Some(id) || self.bar_drag.is_some_and(|d| d.0 == id);
                 let thumb = list_thumb(r, content.h, scroll, total, wide);
-                if let Kind::List { scroll: s, content: c, thumb: t } = &mut self.nodes[id].kind {
+                if let Kind::List { scroll: s, content: c, thumb: t, .. } = &mut self.nodes[id].kind {
                     *s = scroll;
                     *c = total;
                     if *t != thumb {
@@ -1223,10 +1389,18 @@ impl Ui {
                     }
                 }
                 let inner = clip.intersect(&content).unwrap_or(Rect::new(content.x, content.y, 0.0, 0.0));
-                self.flow(id, Rect::new(content.x, content.y, content.w, total.max(content.h)), inner, false, -scroll);
+                if let Some((_, row_h)) = virt {
+                    // Only the pooled rows, from the first visible item down.
+                    self.bind_virtual(id, scroll, content.h);
+                    let first = (scroll / row_h).floor().max(0.0);
+                    self.flow(id, Rect::new(content.x, content.y, content.w, content.h.max(row_h)), inner, false, first * row_h - scroll);
+                } else {
+                    self.flow(id, Rect::new(content.x, content.y, content.w, total.max(content.h)), inner, false, -scroll);
+                }
             }
             _ => {}
         }
+        self.cover = cover_before;
     }
 
     /// Height of a list's content (its children are fixed or auto height).
@@ -1452,6 +1626,9 @@ impl Ui {
                     self.paint_node(k, c, inner);
                 }
                 c.restore();
+                if focused && self.focus_visible {
+                    c.stroke_round_rect(r.inset(1.0, 1.0, 1.0, 1.0), s.radius, self.theme.accent, 2.0);
+                }
                 if !thumb.is_empty() {
                     let active = self.bar_hover == Some(id) || self.bar_drag.is_some_and(|d| d.0 == id);
                     let col = if active { self.theme.scrollbar.alpha(self.theme.scrollbar.a.saturating_add(60)) } else { self.theme.scrollbar };
@@ -1546,6 +1723,7 @@ impl Ui {
         match &self.nodes[id].kind {
             Kind::Field(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_) => true,
             Kind::Button(b) => b.focusable,
+            Kind::List { virt: Some(_), .. } => true,
             _ => false,
         }
     }
@@ -1790,6 +1968,19 @@ impl Ui {
             return;
         }
         let target = self.interactive_at(x, y);
+        if target.is_none() {
+            if let Some((list, row)) = self.virtual_row_at(x, y) {
+                self.focus(Some(list), false);
+                if self.virtual_selected(list) != Some(row) {
+                    self.select_row(list, Some(row));
+                    self.events.push(UiEvent::Changed(list));
+                }
+                if double {
+                    self.events.push(UiEvent::Submit(list));
+                }
+                return;
+            }
+        }
         self.pressed = target;
         let Some(id) = target else { return };
         self.nodes[id].dirty = true;
@@ -1853,7 +2044,7 @@ impl Ui {
         }
         // A focused field keeps its editing keys; a focused button or choice keeps Enter and
         // Space (as a default button yields to the focused one on Windows).
-        let control_first = self.focused.is_some_and(|f| matches!(self.nodes[f].kind, Kind::Button(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_))) && matches!(key, Key::Enter | Key::Space) && m == Mods::NONE;
+        let control_first = self.focused.is_some_and(|f| matches!(self.nodes[f].kind, Kind::Button(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_) | Kind::List { virt: Some(_), .. })) && matches!(key, Key::Enter | Key::Space) && m == Mods::NONE;
         let field_first = (self.focused_field().is_some() && Ui::field_uses(key, m)) || control_first;
         if !field_first {
             if let Some(e) = self.shortcut_for(key, m) {
@@ -1875,6 +2066,31 @@ impl Ui {
             }
         }
         let Some(id) = self.focused else { return ev };
+        if let Some(v) = self.virt(id) {
+            let (count, sel, row_h) = (v.count, v.selected, v.row_h);
+            let (view, _) = self.list_extent(id);
+            let page = ((view / row_h).floor() as usize).max(1);
+            let to = match key {
+                Key::Down => Some(sel.map_or(0, |s| s + 1)),
+                Key::Up => Some(sel.map_or(0, |s| s.saturating_sub(1))),
+                Key::PageDown => Some(sel.map_or(0, |s| s + page)),
+                Key::PageUp => Some(sel.map_or(0, |s| s.saturating_sub(page))),
+                Key::Home => Some(0),
+                Key::End => Some(count.saturating_sub(1)),
+                Key::Enter if sel.is_some() => {
+                    ev.push(UiEvent::Submit(id));
+                    None
+                }
+                _ => None,
+            };
+            if let Some(to) = to.filter(|_| count > 0).map(|t| t.min(count - 1)) {
+                if Some(to) != sel {
+                    self.select_row(id, Some(to));
+                    ev.push(UiEvent::Changed(id));
+                }
+            }
+            return ev;
+        }
         if matches!(self.nodes[id].kind, Kind::Button(_)) {
             if matches!(key, Key::Enter | Key::Space) {
                 ev.push(self.activate(id));
