@@ -58,6 +58,30 @@ rebuilding them. All additions are additive; nothing existing changed its signat
 - `chart::draw_lines(canvas, rect, &LineChart { series: vec![Series { .. }], .. }, &theme)`,
   `chart::draw_sparkline`.
 
+## From InvoiceApp's stage-1 editor (merged 8ad17d3)
+
+- **Table** (`src/table.rs`): `table::Column::new(title, width, align)`, `Column::style()`,
+  `table::header(ui, parent, &cols, row_style, font, size, color)`, and
+  `table::step(key, mods, row, col, rows, cols_in_row) -> Option<Step>` for moving between
+  cells with Tab, Enter and the arrows; `table::widest(&runs)`.
+- **App sees keys first:** `App::key(ui, key, mods, ctx) -> bool` (return true to take it)
+  runs before shortcuts; AltGr stays text, Alt+F4 stays with Windows. `App::text(ui, text,
+  ctx)` gets typed text when no input has focus.
+- **Posting input to your own window:** `Ctx::post_key_with(key, mods)`, `Ctx::post_text(s)`,
+  `Ctx::hwnd()`. New key: `Key::Insert`.
+- **Changing the tree:** `Ui::insert(parent, index, kind, style)`, `Ui::remove(id)`,
+  `Ui::clear(parent)`, `Ui::move_child(parent, from, to)`, `Ui::index_in_parent(id)`,
+  `Ui::live_nodes()`; removed slots are reused.
+- **Styling and fields:** `Style::clickable()` (a row or column reports `Clicked`),
+  `Field::placeholder(text, color)`, `Field::focus_ring` (a ring around the field from
+  outside), `Ui::set_color`, `Ui::set_border`, `Ui::focused_input()`. Long labels are clipped
+  to their box.
+- **Choice:** Left and Right change it too; typing an option's first character picks it
+  (`Choice::next_starting_with`).
+- **Window:** `Options::maximized` (small screens open maximised). **Breaking:** `Options`
+  struct literals need `maximized`.
+- **Fix:** a field focused before its first layout no longer scrolls its text out of view.
+
 ## Next on main
 
 Multi-line text with wrapping, list virtualisation, finer damage merging and a frame clock
