@@ -459,3 +459,54 @@ fn patient_monitor_in_alarm_and_its_sweep_matches_a_full_repaint() {
     assert_eq!(bad, 0, "the sweep left {bad} pixels behind");
     check("monitor", &full);
 }
+
+#[path = "../examples/common/mail.rs"]
+mod mail;
+
+#[test]
+fn mail_reading_pane_and_reply_light_and_dark() {
+    for (name, pal) in [("mail_light", &screen::LIGHT), ("mail_dark", &screen::DARK)] {
+        let (mut ui, _) = mail::build(pal);
+        ui.size = (1366.0, 768.0);
+        ui.layout();
+        let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+        check(name, &pm);
+    }
+    // The reply dialog with a multi-line body: three typed lines, the last one wrapping,
+    // and a selection across two of them.
+    let (mut ui, ids) = mail::build(&screen::LIGHT);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    mail::handle(&mut ui, &ids, hyperpane::widgets::UiEvent::Clicked(ids.reply));
+    ui.layout();
+    ui.insert_text("Thanks Laura,");
+    ui.key(Key::Enter, Mods::NONE, &mut NoClip);
+    ui.key(Key::Enter, Mods::NONE, &mut NoClip);
+    ui.insert_text("Thursday is fine. Pedro will be on site from 7:30 to sign for the pallets, and the driveway will be clear. Grouting on Friday works too if the adhesive has cured.");
+    ui.key(Key::Up, Mods::SHIFT, &mut NoClip);
+    ui.layout();
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    check("mail_reply", &pm);
+}
+
+#[test]
+fn wrapped_text_reflows_when_its_pane_narrows() {
+    let (mut ui, ids) = mail::build(&screen::LIGHT);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    let wide = ui.nodes[ids.body].rect;
+    ui.size = (1000.0, 768.0);
+    ui.layout();
+    let narrow = ui.nodes[ids.body].rect;
+    assert!(narrow.w < wide.w && narrow.h > wide.h, "narrower and taller: {wide:?} -> {narrow:?}");
+    let (_, mut pm) = render_offscreen(&mut ui, 1000, 768, 1.0);
+    ui.layout();
+    ui.take_damage();
+    // Scrolling the reading pane repaints correctly.
+    let r = ui.nodes[ids.body].rect;
+    ui.wheel(r.x + 20.0, r.y + 20.0, -2.0);
+    repaint_damage(&mut ui, &mut pm);
+    let (_, full) = render_offscreen(&mut ui, 1000, 768, 1.0);
+    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).count();
+    assert_eq!(bad, 0);
+}

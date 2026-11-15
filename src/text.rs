@@ -116,6 +116,79 @@ impl TextRun {
     }
 }
 
+/// One visual line of wrapped text: bytes `start..end` of the text (without the newline that
+/// may follow), shaped.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WrappedLine {
+    pub start: usize,
+    pub end: usize,
+    pub run: TextRun,
+}
+
+/// The caret x of every char boundary of a run, in one pass (`x_of` for each would be
+/// quadratic).
+fn boundary_xs(run: &TextRun) -> Vec<(usize, f32)> {
+    let mut out = Vec::with_capacity(run.text.len() + 1);
+    let mut g = 0;
+    for b in run.text.char_indices().map(|(i, _)| i) {
+        while g < run.glyphs.len() && (run.glyphs[g].cluster as usize) < b {
+            g += 1;
+        }
+        out.push((b, run.glyphs.get(g).map_or(run.width, |gl| gl.pen)));
+    }
+    out.push((run.text.len(), run.width));
+    out
+}
+
+/// Wraps text to `width`: at newlines, after spaces, and inside a word only when the word
+/// alone is wider than the line. The lines' byte ranges cover the whole text (spaces stay at
+/// the end of their line), so every caret position belongs to a line.
+pub fn wrap(font: Font, size: f32, text: &str, width: f32) -> Vec<WrappedLine> {
+    let mut lines = Vec::new();
+    let mut para_start = 0;
+    for para in text.split('\n') {
+        let run = shape(font, size, para);
+        let xs = boundary_xs(&run);
+        let mut line_start = 0usize; // index into xs
+        let mut last_break: Option<usize> = None; // index into xs, after a space
+        let mut i = 0;
+        while i + 1 < xs.len() {
+            let ch_start = xs[i].0;
+            let ch = para[ch_start..].chars().next().unwrap_or(' ');
+            let right = xs[i + 1].1 - xs[line_start].1;
+            if !ch.is_whitespace() && right > width && i > line_start {
+                let at = match last_break {
+                    Some(b) if b > line_start => b,
+                    _ => i,
+                };
+                lines.push((para_start + xs[line_start].0, para_start + xs[at].0));
+                line_start = at;
+                last_break = None;
+                continue;
+            }
+            if ch.is_whitespace() {
+                last_break = Some(i + 1);
+            }
+            i += 1;
+        }
+        lines.push((para_start + xs[line_start].0, para_start + para.len()));
+        para_start += para.len() + 1;
+    }
+    lines.into_iter().map(|(a, b)| WrappedLine { start: a, end: b, run: shape(font, size, &text[a..b]) }).collect()
+}
+
+/// The line holding a caret at byte `b` (at a soft break, the start of the next line).
+pub fn line_of(lines: &[WrappedLine], b: usize) -> usize {
+    for (i, l) in lines.iter().enumerate() {
+        if b < l.end || (b == l.end && lines.get(i + 1).is_none_or(|n| n.start > b)) {
+            if b >= l.start {
+                return i;
+            }
+        }
+    }
+    lines.len().saturating_sub(1)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -140,6 +213,31 @@ pub(crate) mod tests {
         assert_eq!(run.byte_at(mid + 0.1), 3);
         assert_eq!(run.byte_at(-5.0), 0);
         assert_eq!(run.byte_at(1e6), run.text.len());
+    }
+
+    #[test]
+    fn wrapping_breaks_at_spaces_newlines_and_inside_long_words() {
+        let f = sans();
+        let text = "one two three four\n\nsupercalifragilistic end";
+        let w = shape(f, 14.0, "one two three").width + 1.0;
+        let lines = wrap(f, 14.0, text, w);
+        let texts: Vec<&str> = lines.iter().map(|l| &text[l.start..l.end]).collect();
+        assert_eq!(texts[0], "one two three ");
+        assert_eq!(texts[1], "four");
+        assert_eq!(texts[2], "", "an empty paragraph is a line");
+        assert!(texts.len() >= 5, "the long word is broken: {texts:?}");
+        assert!(lines.iter().all(|l| l.run.width <= w + 8.0 || text[l.start..l.end].ends_with(' ')));
+        // The lines cover the text in order: each starts where the last ended, or one byte
+        // later after a newline.
+        for pair in lines.windows(2) {
+            assert!(pair[1].start == pair[0].end || (pair[1].start == pair[0].end + 1 && &text[pair[0].end..pair[1].start] == "\n"));
+        }
+        assert_eq!((lines[0].start, lines.last().unwrap().end), (0, text.len()));
+        // Carets: the end of a soft-wrapped line belongs to the next one.
+        assert_eq!(line_of(&lines, 0), 0);
+        assert_eq!(line_of(&lines, lines[1].start), 1);
+        assert_eq!(line_of(&lines, text.len()), lines.len() - 1);
+        assert_eq!(line_of(&lines, lines[1].end), 1, "before a newline, the caret stays on its line");
     }
 
     #[test]

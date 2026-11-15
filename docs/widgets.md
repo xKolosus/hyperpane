@@ -96,6 +96,26 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   1.2–1.6 ms; jump to the end 1.2–2.4 ms.
 - `damage::merge(rects, damage::MAX_RECTS)`: the window's merge, for headless tests.
 
+## Multi-line text (a600398)
+
+- `Paragraph::new(text, font, size, color)` with `.align()` and `.leading()`;
+  `Ui::paragraph(parent, p, style)`; `Ui::set_text` updates it. It wraps to its width; in a
+  column with an `Auto` height it is as tall as its lines at the width it gets (columns and
+  rows holding it too; lists measure their content at their width).
+- `Field::new(...).multiline()`: wraps; Enter inserts a line break (its own undo step),
+  Ctrl+Enter sends `Submit`; Up/Down/Page Up/Page Down by visual line keeping the x; Home/End
+  to the line's ends, Ctrl+Home/End to the text's; paste keeps line breaks; mouse and
+  selection across lines; scrolls to its caret with a fixed height, grows with `Auto`.
+- `text::wrap(font, size, text, width) -> Vec<WrappedLine>`, `text::line_of`.
+
+## Window modes (b5e422b)
+
+- `platform::run_mode(options, WindowMode, ui, bar, app)`; `run` is `WindowMode::Normal`.
+- `WindowMode::Fullscreen` (borderless over its monitor) and `WindowMode::Kiosk(Kiosk {
+  allow_close, keep_awake })` (fullscreen, on top, fixed; Alt+F4, the close button and the
+  system menu ignored unless `allow_close`; display kept on). `Ctx::set_mode` switches while
+  running; `Ctx::close` always closes. Windows' Assigned Access is what locks a device down.
+
 ## Password fields (branch `invoiceapp-forms`)
 
 - `Field::new(text, …).password()`: draws a dot per character (`Field::mask`, `Option<char>`);
@@ -105,6 +125,5 @@ rebuilding them. All additions are additive; nothing existing changed its signat
 
 ## Next on main
 
-Multi-line text with wrapping, list virtualisation, finer damage merging and a frame clock
-(the dashboard showed both), font fallback, AccessKit. The editable grid stays on
+A frame clock and a motion lab, ellipsis for clipped labels, font fallback, AccessKit. The editable grid stays on
 `stage1-editor`.

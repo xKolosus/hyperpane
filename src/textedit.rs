@@ -126,6 +126,22 @@ impl TextEdit {
         true
     }
 
+    /// Pasted text keeping its line breaks (a multi-line field): `\r\n` and `\r` become `\n`,
+    /// tabs become spaces. One undo step.
+    pub fn paste_lines(&mut self, s: &str) -> bool {
+        let text: String = s.replace("\r\n", "\n").replace('\r', "\n").replace('\t', " ");
+        self.snapshot(Last::Other);
+        self.replace_selection(&text);
+        true
+    }
+
+    /// A line break typed into a multi-line field, as its own undo step.
+    pub fn insert_newline(&mut self) -> bool {
+        self.snapshot(Last::Other);
+        self.replace_selection("\n");
+        true
+    }
+
     pub fn backspace(&mut self, word: bool) -> bool {
         if !self.has_selection() {
             if self.caret == 0 {

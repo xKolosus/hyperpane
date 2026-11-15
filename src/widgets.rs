@@ -9,7 +9,8 @@
 //! those, clipped to the region.
 
 use crate::canvas::{Canvas, Color, Rect};
-use crate::text::{shape, Font, TextRun};
+use crate::text::{line_of, shape, wrap, Font, TextRun, WrappedLine};
+use std::cell::{Ref, RefCell};
 use crate::textedit::TextEdit;
 use crate::theme::Theme;
 use std::rc::Rc;
@@ -177,8 +178,16 @@ pub struct Field {
     /// copied or cut ([`Field::password`]).
     pub mask: Option<char>,
     pub placeholder_color: Color,
+    /// Several lines: wraps to its width, Enter starts a new line (Ctrl+Enter submits),
+    /// Up/Down move between lines, pasted line breaks are kept. With an `Auto` height the
+    /// field grows with its text; with a fixed one it scrolls to keep the caret in view.
+    pub multiline: bool,
     run: TextRun,
     scroll: f32,
+    /// Multi-line: how far the text is scrolled up.
+    scroll_y: f32,
+    /// Multi-line: the wrapped display text, for a width.
+    lines: RefCell<Option<(f32, String, Vec<WrappedLine>)>>,
 }
 
 impl Field {
@@ -194,9 +203,34 @@ impl Field {
             placeholder: None,
             mask: None,
             placeholder_color: color.alpha(130),
+            multiline: false,
             run: shape(font, size, text),
             scroll: 0.0,
+            scroll_y: 0.0,
+            lines: RefCell::new(None),
         }
+    }
+    /// Makes it a multi-line field (see [`Field::multiline`]).
+    pub fn multiline(mut self) -> Field {
+        self.multiline = true;
+        self
+    }
+    /// The display text (with the pre-edit) wrapped to `width`, cached.
+    fn wrapped(&self, width: f32) -> Ref<'_, Vec<WrappedLine>> {
+        let (text, _) = self.edit.display();
+        let fresh = matches!(&*self.lines.borrow(), Some((w, t, _)) if (*w - width).abs() < 0.01 && *t == text);
+        if !fresh {
+            let lines = wrap(self.font, self.size, &text, width.max(1.0));
+            *self.lines.borrow_mut() = Some((width, text, lines));
+        }
+        Ref::map(self.lines.borrow(), |l| &l.as_ref().unwrap().2)
+    }
+    /// Where a display byte sits in wrapped lines: (line, x from the line's start).
+    fn caret_at(&self, width: f32, b: usize) -> (usize, f32) {
+        let lines = self.wrapped(width);
+        let i = line_of(&lines, b);
+        let l = &lines[i];
+        (i, l.run.x_of(b.clamp(l.start, l.end) - l.start))
     }
     pub fn text(&self) -> &str {
         &self.edit.text
@@ -252,6 +286,50 @@ impl Field {
 }
 
 pub type PaintFn = Rc<dyn Fn(&mut dyn Canvas, Rect)>;
+
+/// Text that wraps to its width: notes, mail bodies, conditions, descriptions. In a column
+/// with an `Auto` height it takes as many lines as it needs at the width it is given.
+pub struct Paragraph {
+    pub font: Font,
+    pub size: f32,
+    pub color: Color,
+    pub align: Align,
+    /// Line height as a multiple of the font's (1.0: the font's own).
+    pub leading: f32,
+    text: String,
+    lines: RefCell<Option<(f32, Vec<WrappedLine>)>>,
+}
+
+impl Paragraph {
+    pub fn new(text: &str, font: Font, size: f32, color: Color) -> Paragraph {
+        Paragraph { font, size, color, align: Align::Start, leading: 1.25, text: text.into(), lines: RefCell::new(None) }
+    }
+    pub fn align(mut self, a: Align) -> Paragraph {
+        self.align = a;
+        self
+    }
+    pub fn leading(mut self, l: f32) -> Paragraph {
+        self.leading = l;
+        self
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+    fn line_h(&self) -> f32 {
+        (self.font.line_height(self.size) * self.leading).round()
+    }
+    fn wrapped(&self, width: f32) -> Ref<'_, Vec<WrappedLine>> {
+        let fresh = matches!(&*self.lines.borrow(), Some((w, _)) if (*w - width).abs() < 0.01);
+        if !fresh {
+            *self.lines.borrow_mut() = Some((width, wrap(self.font, self.size, &self.text, width.max(1.0))));
+        }
+        Ref::map(self.lines.borrow(), |l| &l.as_ref().unwrap().1)
+    }
+    /// Its height at a width.
+    pub fn height_at(&self, width: f32) -> f32 {
+        self.wrapped(width).len() as f32 * self.line_h()
+    }
+}
 
 /// Builds the children of an empty pooled row of a virtual list, once per row node.
 pub type RowMake = Rc<dyn Fn(&mut Ui, Id)>;
@@ -428,6 +506,7 @@ pub enum Kind {
     Choice(Box<Choice>),
     Toggle(Toggle),
     Swatch(Swatch),
+    Paragraph(Paragraph),
 }
 
 pub struct Node {
@@ -452,6 +531,7 @@ impl Node {
             Kind::Field(f) => f.text(),
             Kind::Choice(c) => c.selected_text(),
             Kind::Toggle(_) | Kind::Swatch(_) => "",
+            Kind::Paragraph(p) => p.text(),
             _ => "",
         }
     }
@@ -871,6 +951,11 @@ impl Ui {
     pub fn custom(&mut self, parent: Id, f: PaintFn, style: Style) -> Id {
         self.add(parent, Kind::Paint(f), style)
     }
+    /// Wrapped text (see [`Paragraph`]).
+    pub fn paragraph(&mut self, parent: Id, p: Paragraph, style: Style) -> Id {
+        self.add(parent, Kind::Paragraph(p), style)
+    }
+
     pub fn choice(&mut self, parent: Id, c: Choice, style: Style) -> Id {
         self.add(parent, Kind::Choice(Box::new(c)), style)
     }
@@ -1198,6 +1283,14 @@ impl Ui {
     /// Replaces a text's or button's label (reshapes only when it changed).
     pub fn set_text(&mut self, id: Id, text: &str) {
         let n = &mut self.nodes[id];
+        if let Kind::Paragraph(p) = &mut n.kind {
+            if p.text != text {
+                p.text = text.into();
+                *p.lines.borrow_mut() = None;
+                n.dirty = true;
+            }
+            return;
+        }
         let label = match &mut n.kind {
             Kind::Text(l) => l,
             Kind::Button(b) => &mut b.label,
@@ -1315,6 +1408,7 @@ impl Ui {
                 None => (b.label.run.width, b.label.font.line_height(b.label.size)),
             },
             Kind::Field(f) => (80.0, f.font.line_height(f.size)),
+            Kind::Paragraph(p) => (p.text.split('\n').map(|l| shape(p.font, p.size, l).width).fold(0.0, f32::max), p.text.split('\n').count() as f32 * p.line_h()),
             Kind::Choice(c) => (c.label.width + 22.0, c.font.line_height(c.size)),
             Kind::Toggle(_) => (36.0, 20.0),
             Kind::Swatch(_) => (24.0, 24.0),
@@ -1329,6 +1423,61 @@ impl Ui {
             h = v;
         }
         (w, h)
+    }
+
+    /// Height of a node given its width: wrapped text and what holds it get taller as they
+    /// get narrower. Other nodes answer `measure`.
+    fn height_at(&self, id: Id, w: f32) -> f32 {
+        let n = &self.nodes[id];
+        let s = &n.style;
+        if let Len::Px(h) = s.h {
+            return h;
+        }
+        let inner = (w - s.pad[0] - s.pad[2]).max(1.0);
+        let pads = s.pad[1] + s.pad[3];
+        match &n.kind {
+            Kind::Paragraph(p) => p.height_at(inner) + pads,
+            Kind::Field(f) if f.multiline => f.wrapped(inner).len() as f32 * f.font.line_height(f.size) + pads,
+            Kind::Column => {
+                let kids: Vec<Id> = n.children.iter().copied().filter(|&k| self.nodes[k].visible).collect();
+                let mut h = 0.0;
+                for &k in &kids {
+                    let kw = match self.nodes[k].style.w {
+                        Len::Px(v) => v,
+                        Len::Fill(_) => inner,
+                        Len::Auto => self.measure(k).0.min(inner),
+                    };
+                    h += self.height_at(k, kw);
+                }
+                h + s.gap * (kids.len().max(1) - 1) as f32 + pads
+            }
+            Kind::Row => {
+                // Children's widths as the row would give them (fixed and auto first, the rest
+                // shared by weight), then the tallest.
+                let kids: Vec<Id> = n.children.iter().copied().filter(|&k| self.nodes[k].visible).collect();
+                let (mut fixed, mut weights) = (0.0f32, 0.0f32);
+                for &k in &kids {
+                    match self.nodes[k].style.w {
+                        Len::Px(v) => fixed += v,
+                        Len::Auto => fixed += self.measure(k).0,
+                        Len::Fill(f) => weights += f,
+                    }
+                }
+                let free = (inner - fixed - s.gap * (kids.len().max(1) - 1) as f32).max(0.0);
+                kids.iter()
+                    .map(|&k| {
+                        let kw = match self.nodes[k].style.w {
+                            Len::Px(v) => v,
+                            Len::Auto => self.measure(k).0,
+                            Len::Fill(f) => free * f / weights.max(1e-6),
+                        };
+                        self.height_at(k, kw)
+                    })
+                    .fold(0.0, f32::max)
+                    + pads
+            }
+            _ => self.measure(id).1,
+        }
     }
 
     /// Content size of a row or column (without padding).
@@ -1452,9 +1601,15 @@ impl Ui {
                 continue;
             }
             count += 1;
+            let width = (n.rect.w - n.style.pad[0] - n.style.pad[2]).max(1.0);
+            let kw = match kn.style.w {
+                Len::Px(v) => v,
+                Len::Fill(_) => width,
+                Len::Auto => self.measure(k).0.min(width),
+            };
             total += match kn.style.h {
                 Len::Px(v) => v,
-                _ => self.measure(k).1,
+                _ => self.height_at(k, kw),
             };
         }
         total + n.style.gap * (count.max(1) - 1) as f32
@@ -1489,8 +1644,11 @@ impl Ui {
             let cross = match cl {
                 Len::Px(v) => v,
                 Len::Fill(_) => cross_avail,
-                Len::Auto => pick(measured, false),
+                Len::Auto => pick(measured, false).min(if horizontal { f32::MAX } else { cross_avail }),
             };
+            // A column gives its children their width first: wrapped text is as tall as it
+            // needs at that width.
+            let main = if !horizontal && matches!(ml, Len::Auto) { self.height_at(k, cross) } else { main };
             fixed += main;
             sizes.push((main, cross, if let Len::Fill(f) = ml { f } else { 0.0 }));
         }
@@ -1504,9 +1662,13 @@ impl Ui {
             };
         }
         for (i, &k) in kids.iter().enumerate() {
-            let (mut main, cross, weight) = sizes[i];
+            let (mut main, mut cross, weight) = sizes[i];
             if weight > 0.0 {
                 main = free.max(0.0) * weight / weights;
+            }
+            // In a row, an Auto height follows the width just given (wrapped text).
+            if horizontal && matches!(self.nodes[k].style.h, Len::Auto) && matches!(self.nodes[k].kind, Kind::Paragraph(_) | Kind::Column | Kind::Field(_)) {
+                cross = self.height_at(k, main).min(cross_avail.max(0.0)).max(cross.min(cross_avail));
             }
             let cstart = if horizontal { content.y } else { content.x };
             let coff = match cross_align {
@@ -1599,7 +1761,26 @@ impl Ui {
                     c.stroke_round_rect(r.inset(-3.0, -3.0, -3.0, -3.0), s.radius + 3.0, self.theme.ink, 2.0);
                 }
             }
+            Kind::Field(f) if f.multiline => self.paint_multiline(c, f, content, focused),
             Kind::Field(f) => self.paint_field(c, f, content, focused),
+            Kind::Paragraph(p) => {
+                let lines = p.wrapped(content.w);
+                let lh = p.line_h();
+                let pad = (lh - p.font.line_height(p.size)) / 2.0;
+                let first = (((region.y - content.y) / lh).floor().max(0.0)) as usize;
+                for (i, l) in lines.iter().enumerate().skip(first) {
+                    let top = content.y + i as f32 * lh;
+                    if top > region.bottom() {
+                        break;
+                    }
+                    let x = match p.align {
+                        Align::Start => content.x,
+                        Align::Center => content.x + (content.w - l.run.width) / 2.0,
+                        Align::End => content.right() - l.run.width,
+                    };
+                    c.draw_text(&l.run, x, top + pad + p.font.ascent(p.size), p.color);
+                }
+            }
             Kind::Toggle(t) => {
                 let th = &self.theme;
                 let track = Rect::new(content.x, content.y + (content.h - 20.0) / 2.0, 36.0f32.min(content.w), 20.0);
@@ -1679,6 +1860,48 @@ impl Ui {
         for &k in &n.children {
             self.paint_node(k, c, region);
         }
+    }
+
+    fn paint_multiline(&self, c: &mut dyn Canvas, f: &Field, content: Rect, focused: bool) {
+        c.save();
+        c.clip_rect(content.inset(-1.0, 0.0, -1.0, 0.0));
+        let lh = f.font.line_height(f.size);
+        let lines = f.wrapped(content.w);
+        let e = &f.edit;
+        let top_of = |i: usize| content.y + i as f32 * lh - f.scroll_y;
+        let (sel_a, sel_b) = if focused && e.has_selection() && e.preedit.is_empty() { e.selection() } else { (0, 0) };
+        if e.text.is_empty() && e.preedit.is_empty() {
+            if let Some(p) = &f.placeholder {
+                c.draw_text(p, content.x, content.y + f.font.ascent(f.size), f.placeholder_color);
+            }
+        }
+        for (i, l) in lines.iter().enumerate() {
+            let top = top_of(i);
+            if top + lh < content.y || top > content.bottom() {
+                continue;
+            }
+            if sel_a < sel_b && sel_a <= l.end && sel_b >= l.start {
+                let (a, b) = (sel_a.max(l.start), sel_b.min(l.end));
+                let (xa, mut xb) = (l.run.x_of(a - l.start), l.run.x_of(b - l.start));
+                if sel_b > l.end {
+                    xb += f.size * 0.3; // the selected line break
+                }
+                c.fill_rect(Rect::new(content.x + xa, top, xb - xa, lh), self.theme.selection);
+            }
+            c.draw_text(&l.run, content.x, top + f.font.ascent(f.size), f.color);
+        }
+        drop(lines);
+        if !e.preedit.is_empty() {
+            let (i, xa) = f.caret_at(content.w, e.caret);
+            let (_, xb) = f.caret_at(content.w, e.caret + e.preedit.len());
+            c.fill_rect(Rect::new(content.x + xa, top_of(i) + f.font.ascent(f.size) + 2.0, (xb - xa).max(0.0), 1.0), f.color);
+        }
+        if focused && self.caret_on {
+            let (_, cb) = e.display();
+            let (i, x) = f.caret_at(content.w, cb);
+            c.fill_rect(Rect::new((content.x + x).round() - 0.5, top_of(i), 1.0, lh), f.color);
+        }
+        c.restore();
     }
 
     fn paint_field(&self, c: &mut dyn Canvas, f: &Field, content: Rect, focused: bool) {
@@ -1841,6 +2064,24 @@ impl Ui {
         let n = &mut self.nodes[id];
         let content = n.rect.inset(n.style.pad[0], n.style.pad[1], n.style.pad[2], n.style.pad[3]);
         if let Kind::Field(f) = &mut n.kind {
+            if f.multiline {
+                let (_, caret) = f.edit.display();
+                let lh = f.font.line_height(f.size);
+                let (line, _) = f.caret_at(content.w.max(1.0), caret);
+                let total = f.wrapped(content.w.max(1.0)).len() as f32 * lh;
+                let (top, bottom) = (line as f32 * lh, (line + 1) as f32 * lh);
+                if n.rect.h > 0.0 {
+                    if top < f.scroll_y {
+                        f.scroll_y = top;
+                    } else if bottom > f.scroll_y + content.h {
+                        f.scroll_y = bottom - content.h;
+                    }
+                }
+                f.scroll_y = f.scroll_y.min((total - content.h).max(0.0)).max(0.0);
+                n.dirty = true;
+                self.caret_on = true;
+                return;
+            }
             let (text, caret) = f.edit.display();
             let shown = f.shown(&text);
             if f.run.text != shown {
@@ -1872,10 +2113,17 @@ impl Ui {
     }
 
     /// Byte offset under a window x in a field.
-    fn field_byte_at(&self, id: Id, x: f32) -> usize {
+    fn field_byte_at(&self, id: Id, x: f32, y: f32) -> usize {
         let n = &self.nodes[id];
         let content = n.rect.inset(n.style.pad[0], n.style.pad[1], n.style.pad[2], n.style.pad[3]);
         match &n.kind {
+            Kind::Field(f) if f.multiline && f.edit.preedit.is_empty() => {
+                let lh = f.font.line_height(f.size);
+                let lines = f.wrapped(content.w);
+                let i = (((y - content.y + f.scroll_y) / lh).floor().max(0.0) as usize).min(lines.len() - 1);
+                let l = &lines[i];
+                l.start + l.run.byte_at(x - content.x)
+            }
             Kind::Field(f) if f.edit.preedit.is_empty() => f.byte_at(x - f.origin(content)),
             Kind::Field(f) => f.edit.caret,
             _ => 0,
@@ -1936,7 +2184,7 @@ impl Ui {
         }
         if self.selecting {
             if let Some(id) = self.focused {
-                let b = self.field_byte_at(id, x);
+                let b = self.field_byte_at(id, x, y);
                 if let Some(f) = self.field_mut(id) {
                     f.edit.click(b, true);
                 }
@@ -2026,7 +2274,7 @@ impl Ui {
         match &self.nodes[id].kind {
             Kind::Field(_) => {
                 self.focus(Some(id), false);
-                let b = self.field_byte_at(id, x);
+                let b = self.field_byte_at(id, x, y);
                 if let Some(f) = self.field_mut(id) {
                     if double {
                         f.edit.select_word(b);
@@ -2182,6 +2430,11 @@ impl Ui {
             }
             return ev;
         }
+        if self.field_ref(id).is_some_and(|f| f.multiline) {
+            if let Some(handled) = self.multiline_key(id, key, m, clip) {
+                return handled;
+            }
+        }
         let Some(f) = self.field_mut(id) else { return ev };
         let masked = f.mask.is_some();
         let e = &mut f.edit;
@@ -2247,6 +2500,64 @@ impl Ui {
         ev
     }
 
+    /// The keys a multi-line field handles differently from a single-line one: moving between
+    /// lines, Enter, and pasting with line breaks. None: the usual handling.
+    fn multiline_key(&mut self, id: Id, key: Key, m: Mods, clip: &mut dyn Clipboard) -> Option<Vec<UiEvent>> {
+        let n = &self.nodes[id];
+        let content = n.rect.inset(n.style.pad[0], n.style.pad[1], n.style.pad[2], n.style.pad[3]);
+        let Kind::Field(f) = &n.kind else { return None };
+        let lh = f.font.line_height(f.size);
+        let w = content.w.max(1.0);
+        let caret = f.edit.caret;
+        let (line, x) = f.caret_at(w, caret);
+        let page = ((content.h / lh).floor() as usize).max(1);
+        let target = |f: &Field, to: usize| {
+            let lines = f.wrapped(w);
+            let l = &lines[to.min(lines.len() - 1)];
+            l.start + l.run.byte_at(x)
+        };
+        let count = f.wrapped(w).len();
+        let to = match key {
+            Key::Up if line == 0 => Some(0),
+            Key::Up => Some(target(f, line - 1)),
+            Key::Down if line + 1 >= count => Some(f.edit.text.len()),
+            Key::Down => Some(target(f, line + 1)),
+            Key::PageUp => Some(target(f, line.saturating_sub(page))),
+            Key::PageDown => Some(target(f, line + page)),
+            Key::Home if m.ctrl => Some(0),
+            Key::End if m.ctrl => Some(f.edit.text.len()),
+            Key::Home => Some(f.wrapped(w)[line].start),
+            Key::End => Some(f.wrapped(w)[line].end),
+            _ => None,
+        };
+        let mut ev = Vec::new();
+        if let Some(to) = to {
+            let shift = m.shift;
+            if let Some(f) = self.field_mut(id) {
+                f.edit.click(to, shift);
+            }
+            self.reshape_field(id);
+            return Some(ev);
+        }
+        let changed = match key {
+            Key::Enter if m.ctrl => {
+                ev.push(UiEvent::Submit(id));
+                return Some(ev);
+            }
+            Key::Enter if !m.alt => self.field_mut(id).is_some_and(|f| f.edit.insert_newline()),
+            Key::V if m.ctrl && !m.shift => match clip.get() {
+                Some(t) => self.field_mut(id).is_some_and(|f| f.edit.paste_lines(&t)),
+                None => false,
+            },
+            _ => return None,
+        };
+        self.reshape_field(id);
+        if changed {
+            ev.push(UiEvent::Changed(id));
+        }
+        Some(ev)
+    }
+
     /// Typed characters (after dead keys) or an IME result.
     pub fn insert_text(&mut self, s: &str) -> Vec<UiEvent> {
         let Some(id) = self.focused else { return Vec::new() };
@@ -2294,6 +2605,11 @@ impl Ui {
         let n = &self.nodes[id];
         let content = n.rect.inset(n.style.pad[0], n.style.pad[1], n.style.pad[2], n.style.pad[3]);
         let Kind::Field(f) = &n.kind else { return None };
+        if f.multiline {
+            let lh = f.font.line_height(f.size);
+            let (i, x) = f.caret_at(content.w, f.edit.caret);
+            return Some(Rect::new(content.x + x, content.y + i as f32 * lh - f.scroll_y, 1.0, lh));
+        }
         let x = f.origin(content) + f.x_of(f.edit.caret);
         Some(Rect::new(x, n.rect.y, 1.0, n.rect.h))
     }
