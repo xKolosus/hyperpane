@@ -8,7 +8,7 @@
 //!   `WM_PAINT` only copies them to the screen with `BitBlt`.
 //! - Per-monitor DPI v2; text input through WM_CHAR (dead keys arrive composed) and IMM.
 
-use super::{App, FrameStats, Options, TitleBar};
+use super::{App, FrameStats, Kiosk, Options, TitleBar, WindowMode};
 
 use crate::skia::clear_glyph_cache;
 use crate::widgets::{Clipboard, Cursor, Icon, Key, Mods, Ui, UiEvent};
@@ -19,6 +19,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::*;
+use windows_sys::Win32::System::Power::*;
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::Ime::*;
@@ -59,8 +60,19 @@ impl Ctx {
             unsafe { PostMessageW(self.hwnd, WM_CHAR, u as usize, 1) };
         }
     }
+    /// Closes the window, in every mode (a kiosk ignores only the user's attempts).
     pub fn close(&self) {
-        unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
+        unsafe { PostMessageW(self.hwnd, WM_HP_CLOSE, 0, 0) };
+    }
+    /// Switches between a normal window, fullscreen and kiosk (applied right after the
+    /// current event).
+    pub fn set_mode(&self, mode: WindowMode) {
+        let (w, l) = match mode {
+            WindowMode::Normal => (0, 0),
+            WindowMode::Fullscreen => (1, 0),
+            WindowMode::Kiosk(k) => (2, k.allow_close as isize | (k.keep_awake as isize) << 1),
+        };
+        unsafe { PostMessageW(self.hwnd, WM_HP_MODE, w, l) };
     }
     /// The window's handle, for the app's own Windows calls (dialogs, the shell).
     pub fn hwnd(&self) -> HWND {
@@ -70,6 +82,10 @@ impl Ctx {
 
 /// A key posted with explicit modifiers (`Ctx::post_key_with`).
 const WM_HP_KEY: u32 = WM_APP + 0x48;
+/// The app closes its window (`Ctx::close`), which a kiosk allows.
+const WM_HP_CLOSE: u32 = WM_APP + 0x49;
+/// `Ctx::set_mode`: wParam 0 normal, 1 fullscreen, 2 kiosk; lParam the kiosk's flags.
+const WM_HP_MODE: u32 = WM_APP + 0x4A;
 
 fn vk_of(key: Key) -> u16 {
     {
@@ -126,6 +142,9 @@ struct Win {
     cursor: Cursor,
     /// An Alt shortcut was handled: drop the WM_SYSCHAR that follows (it would beep).
     ate_syskey: bool,
+    mode: WindowMode,
+    /// Where the window was before fullscreen or kiosk, to go back to.
+    saved: Option<WINDOWPLACEMENT>,
 }
 
 const BLINK: usize = 1;
@@ -258,14 +277,64 @@ impl Win {
         }
     }
 
+    fn kiosk(&self) -> Option<Kiosk> {
+        match self.mode {
+            WindowMode::Kiosk(k) => Some(k),
+            _ => None,
+        }
+    }
+
+    /// Puts the window in a mode: borderless over its monitor (and on top for a kiosk), or
+    /// back where it was.
+    fn apply_mode(&mut self, mode: WindowMode) {
+        unsafe {
+            let hwnd = self.hwnd;
+            if mode != WindowMode::Normal {
+                if self.mode == WindowMode::Normal {
+                    let mut p: WINDOWPLACEMENT = std::mem::zeroed();
+                    p.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+                    if GetWindowPlacement(hwnd, &mut p) != 0 {
+                        self.saved = Some(p);
+                    }
+                }
+                if IsZoomed(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                }
+                let visible = GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VISIBLE as isize;
+                SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP as isize | visible);
+                let mut mi: MONITORINFO = std::mem::zeroed();
+                mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi);
+                let r = mi.rcMonitor;
+                let after = if matches!(mode, WindowMode::Kiosk(_)) { HWND_TOPMOST } else { HWND_NOTOPMOST };
+                SetWindowPos(hwnd, after, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+            } else if self.mode != WindowMode::Normal {
+                let visible = GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VISIBLE as isize;
+                SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW as isize | visible);
+                SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_NOACTIVATE);
+                if let Some(p) = self.saved.take() {
+                    SetWindowPlacement(hwnd, &p);
+                }
+            }
+            let awake = matches!(mode, WindowMode::Kiosk(Kiosk { keep_awake: true, .. }));
+            SetThreadExecutionState(ES_CONTINUOUS | if awake { ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED } else { 0 });
+        }
+        self.mode = mode;
+    }
+
     fn dispatch(&mut self, events: Vec<UiEvent>) {
         let ctx = self.ctx();
         for e in events {
             match e {
+                // A kiosk's own title-bar buttons do nothing (the app should hide them).
+                UiEvent::Clicked(id) if self.kiosk().is_some() && (id == self.bar.min || id == self.bar.max) => {}
+                UiEvent::Clicked(id) if id == self.bar.close && self.kiosk().is_some_and(|k| !k.allow_close) => {}
                 UiEvent::Clicked(id) if id == self.bar.min => unsafe {
                     PostMessageW(self.hwnd, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
                 },
-                UiEvent::Clicked(id) if id == self.bar.close => ctx.close(),
+                UiEvent::Clicked(id) if id == self.bar.close => unsafe {
+                    PostMessageW(self.hwnd, WM_CLOSE, 0, 0);
+                },
                 UiEvent::Clicked(id) if id == self.bar.max => self.toggle_max(),
                 e => self.app.event(&mut self.ui, e, &ctx),
             }
@@ -278,6 +347,10 @@ impl Win {
     }
 
     fn hit_test(&self, x: i32, y: i32) -> u32 {
+        // Fullscreen and kiosk: no caption to drag, no edges, no Snap Layouts.
+        if self.mode != WindowMode::Normal {
+            return HTCLIENT;
+        }
         let s = self.scale;
         let edge = (6.0 * s).round() as i32;
         if unsafe { IsZoomed(self.hwnd) } == 0 {
@@ -658,7 +731,36 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_KILLFOCUS => {
             st.ui.caret_on = false;
         }
+        WM_HP_CLOSE => {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        // A kiosk ignores the user's attempts to close, minimise, move or resize it, the
+        // system menu and the screen saver (Alt+F4 and Alt+Space arrive as these).
+        WM_CLOSE if st.kiosk().is_some_and(|k| !k.allow_close) => return 0,
+        WM_SYSCOMMAND if st.kiosk().is_some() => {
+            let cmd = (wp & 0xFFF0) as u32;
+            let allowed = cmd == SC_CLOSE && st.kiosk().is_some_and(|k| k.allow_close);
+            if !allowed && matches!(cmd, SC_CLOSE | SC_MINIMIZE | SC_MAXIMIZE | SC_RESTORE | SC_MOVE | SC_SIZE | SC_KEYMENU | SC_SCREENSAVE | SC_MONITORPOWER) {
+                return 0;
+            }
+        }
+        WM_HP_MODE => {
+            let mode = match wp {
+                1 => WindowMode::Fullscreen,
+                2 => WindowMode::Kiosk(Kiosk { allow_close: lp & 1 != 0, keep_awake: lp & 2 != 0 }),
+                _ => WindowMode::Normal,
+            };
+            st.apply_mode(mode);
+            return 0;
+        }
+        WM_DISPLAYCHANGE if st.mode != WindowMode::Normal => {
+            // The monitor's resolution changed: cover it again.
+            let m = st.mode;
+            st.apply_mode(m);
+        }
         WM_DESTROY => {
+            SetThreadExecutionState(ES_CONTINUOUS);
             PostQuitMessage(0);
             return 0;
         }
@@ -673,6 +775,11 @@ fn wide(s: &str) -> Vec<u16> {
 
 /// Creates the window, shows the first frame and runs the message loop.
 pub fn run(opts: Options, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
+    run_mode(opts, WindowMode::Normal, ui, bar, app)
+}
+
+/// `run`, starting fullscreen or as a kiosk (see [`WindowMode`]).
+pub fn run_mode(opts: Options, mode: WindowMode, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
     let t0 = Instant::now();
     let mark = |name: &'static str| MARKS.with(|m| m.borrow_mut().push((name, t0.elapsed().as_secs_f64() * 1000.0)));
     unsafe {
@@ -734,6 +841,8 @@ pub fn run(opts: Options, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
             tracking: false,
             cursor: Cursor::Arrow,
             ate_syskey: false,
+            mode: WindowMode::Normal,
+            saved: None,
         });
         let ptr = Box::into_raw(st);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
@@ -741,11 +850,15 @@ pub fn run(opts: Options, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
         let margins = MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 1, cyBottomHeight: 0 };
         DwmExtendFrameIntoClientArea(hwnd, &margins);
         mark("dwm");
+        if mode != WindowMode::Normal {
+            (*ptr).apply_mode(mode);
+        }
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         (*ptr).resize(rc.right, rc.bottom);
         mark("first_render");
-        ShowWindow(hwnd, if opts.maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL });
+        let show = if mode != WindowMode::Normal { SW_SHOW } else if opts.maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL };
+        ShowWindow(hwnd, show);
         mark("shown");
         UpdateWindow(hwnd);
         mark("presented");

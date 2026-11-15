@@ -10,7 +10,7 @@ use std::time::Instant;
 #[cfg(windows)]
 mod win32;
 #[cfg(windows)]
-pub use win32::{run, startup_marks, Ctx};
+pub use win32::{run, run_mode, startup_marks, Ctx};
 
 /// The title bar's widgets, which the window answers hit-tests and clicks for.
 pub struct TitleBar {
@@ -30,6 +30,37 @@ pub struct Options {
     pub min_height: f32,
     /// Open maximised (small screens: a 1366×768 laptop has no room for a window).
     pub maximized: bool,
+}
+
+/// How the window sits on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum WindowMode {
+    /// A normal window: title bar, resize edges, Snap Layouts.
+    #[default]
+    Normal,
+    /// Borderless over the whole monitor it is on (F11-style); leaving it restores the
+    /// window where it was.
+    Fullscreen,
+    /// Fullscreen, always on top, and fixed: no moving, resizing or minimising, and the
+    /// title-bar buttons, Alt+F4 and the system menu do nothing unless `allow_close`. The app
+    /// itself can still close with `Ctx::close`. An app cannot block Ctrl+Alt+Del or the
+    /// Windows key: for a locked-down device, run it under Windows' Assigned Access (kiosk
+    /// mode), which this complements.
+    Kiosk(Kiosk),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kiosk {
+    /// Alt+F4 and the close button close the window.
+    pub allow_close: bool,
+    /// Keep the display on and the PC awake while the window lives.
+    pub keep_awake: bool,
+}
+
+impl Default for Kiosk {
+    fn default() -> Kiosk {
+        Kiosk { allow_close: false, keep_awake: true }
+    }
 }
 
 /// One presented frame.
