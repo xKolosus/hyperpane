@@ -703,3 +703,120 @@ fn shortcuts_respect_the_top_layer() {
     ui.add_shortcut("Enter", hyperpane::widgets::ShortcutTarget::Action(7));
     assert_eq!(ui.key(Key::Enter, NONE, &mut clip), vec![UiEvent::Clicked(ids.dialog_keep)]);
 }
+
+// ---- Toggle, swatch and the settings sample ---------------------------------------------
+
+#[path = "../examples/common/settings.rs"]
+mod settings;
+
+fn settings_ui(st: &settings::State) -> (Ui, settings::Ids) {
+    let (mut ui, ids) = settings::build(st);
+    ui.size = (900.0, 760.0);
+    ui.layout();
+    ui.take_damage();
+    (ui, ids)
+}
+
+/// A click on the settings page, the app reacting (and rebuilding when it says so).
+fn s_click(ui: &mut Ui, ids: &mut settings::Ids, st: &mut settings::State, id: Id) {
+    let (x, y) = center(ui, id);
+    ui.mouse_down(x, y, false, false);
+    let mut evs = ui.take_events();
+    evs.extend(ui.mouse_up(x, y));
+    for e in evs {
+        if settings::handle(ui, ids, st, e) {
+            settings::rebuild(ui, ids, st);
+        }
+    }
+    ui.layout();
+}
+
+fn s_key(ui: &mut Ui, ids: &mut settings::Ids, st: &mut settings::State, key: Key, m: Mods) {
+    for e in ui.key(key, m, &mut Clip::default()) {
+        if settings::handle(ui, ids, st, e) {
+            settings::rebuild(ui, ids, st);
+        }
+    }
+    ui.layout();
+}
+
+#[test]
+fn toggles_flip_by_click_space_and_enter() {
+    let mut st = settings::State::default();
+    let (mut ui, mut ids) = settings_ui(&st);
+    assert!(!ui.toggle_on(ids.notify_desktop));
+    { let t = ids.notify_desktop; s_click(&mut ui, &mut ids, &mut st, t); }
+    assert!(ui.toggle_on(ids.notify_desktop) && st.notify_desktop);
+    assert_eq!(ui.focused, Some(ids.notify_desktop), "a click focuses it");
+    s_key(&mut ui, &mut ids, &mut st, Key::Space, NONE);
+    assert!(!st.notify_desktop);
+    s_key(&mut ui, &mut ids, &mut st, Key::Enter, NONE);
+    assert!(st.notify_desktop);
+    ui.set_toggle(ids.notify_desktop, false);
+    assert!(!ui.toggle_on(ids.notify_desktop), "the app can set it without an event");
+}
+
+#[test]
+fn swatches_pick_like_radio_buttons() {
+    let mut st = settings::State::default();
+    let (mut ui, mut ids) = settings_ui(&st);
+    assert_eq!(ui.swatch_selected(settings::ACCENT_GROUP), Some(ids.swatches[0]));
+    // Picking one rebuilds the page with the new accent; the focus stays on that swatch.
+    { let t = ids.swatches[2]; s_click(&mut ui, &mut ids, &mut st, t); }
+    assert_eq!(st.accent, 2);
+    assert_eq!(ui.swatch_selected(settings::ACCENT_GROUP), Some(ids.swatches[2]));
+    assert_eq!(ui.theme.accent, hyperpane::canvas::Color::hex(settings::ACCENTS[2].1));
+    assert_eq!(ui.focused, Some(ids.swatches[2]));
+    // Arrows move and pick within the group, wrapping.
+    s_key(&mut ui, &mut ids, &mut st, Key::Right, NONE);
+    assert_eq!(st.accent, 3);
+    for _ in 0..3 {
+        s_key(&mut ui, &mut ids, &mut st, Key::Right, NONE);
+    }
+    assert_eq!(st.accent, 0, "wrapped from the last to the first");
+    s_key(&mut ui, &mut ids, &mut st, Key::Left, NONE);
+    assert_eq!(st.accent, 5);
+    // Picking the selected one again changes nothing.
+    assert!(ui.key(Key::Space, NONE, &mut Clip::default()).is_empty());
+    // Tab reaches each swatch once, in order.
+    let mut seen = Vec::new();
+    ui.focus(Some(ids.swatches[0]), true);
+    for _ in 0..6 {
+        seen.push(ui.focused.unwrap());
+        ui.key(Key::Tab, NONE, &mut Clip::default());
+    }
+    assert_eq!(seen, ids.swatches);
+}
+
+#[test]
+fn switching_to_dark_rebuilds_the_page_and_keeps_its_state() {
+    let mut st = settings::State::default();
+    let (mut ui, mut ids) = settings_ui(&st);
+    { let t = ids.notify_desktop; s_click(&mut ui, &mut ids, &mut st, t); }
+    click_end(&mut ui, ids.name);
+    for e in ui.insert_text(" Jr.") {
+        settings::handle(&mut ui, &ids, &mut st, e);
+    }
+    // The theme choice: open it and pick Dark.
+    { let t = ids.theme; s_click(&mut ui, &mut ids, &mut st, t); }
+    s_key(&mut ui, &mut ids, &mut st, Key::Down, NONE);
+    s_key(&mut ui, &mut ids, &mut st, Key::Enter, NONE);
+    assert!(st.dark && ui.theme.is_dark());
+    assert_eq!(ui.focused, Some(ids.theme), "focus kept across the rebuild");
+    assert!(ui.toggle_on(ids.notify_desktop));
+    assert_eq!(ui.field_text(ids.name), "Alex Moreno Jr.");
+    // Ctrl+D flips it back.
+    s_key(&mut ui, &mut ids, &mut st, Key::Letter('D'), CTRL);
+    assert!(!ui.theme.is_dark());
+    // Reset, through its dialog. The button is below the fold: focusing scrolls to it.
+    let r = ui.nodes[ids.reset].vis;
+    assert!(r.h < 30.0, "below the fold at 760 px: {r:?}");
+    ui.focus(Some(ids.reset), true);
+    ui.layout();
+    assert_eq!(ui.nodes[ids.reset].vis.h, 34.0, "scrolled into view");
+    s_key(&mut ui, &mut ids, &mut st, Key::Enter, NONE);
+    assert!(ui.is_open(ids.dialog));
+    { let t = ids.dialog_reset; s_click(&mut ui, &mut ids, &mut st, t); }
+    assert_eq!(st, settings::State::default());
+    assert!(!ui.is_open(ids.dialog) && !ui.toggle_on(ids.notify_desktop));
+}

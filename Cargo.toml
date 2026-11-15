@@ -42,6 +42,10 @@ name = "hyperpane-bench"
 path = "examples/bench.rs"
 
 [[example]]
+name = "hyperpane-settings"
+path = "examples/settings.rs"
+
+[[example]]
 name = "chart-pdf"
 path = "examples/chart_pdf.rs"
 required-features = ["pdf"]
