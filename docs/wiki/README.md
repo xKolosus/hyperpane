@@ -26,6 +26,7 @@ F555L (Intel HD 5500) numbers are still to be taken.
 | [How it works](how-it-works.md) | The parts, the retained tree, layout, damage, a frame from key press to pixels, text and input. |
 | [CPU and GPU](cpu-and-gpu.md) | Why the CPU is the default, what the CPU path costs, how GPU layers plug in, and the exact rule that decides which draws what. |
 | [Compared with GPUI and Slint](compared.md) | Their architectures next to ours, with diagrams, numbers and where each one wins. |
+| [Demos and limits](demos.md) | Fourteen demo apps with different UIs, and the limits tests that find where Hyperpane stops. |
 | [Testing and measuring](testing-and-measuring.md) | Picture tests, behaviour tests, the partial-repaint test, the benchmarks, and how to read them. |
 | [Widgets](../widgets.md) | Every widget and its API, as it lands. |
 | [Roadmap](../roadmap.md) | GPU layers, animation, video, diagrams, 2D scenes, sample apps, each with its measured cost. |
