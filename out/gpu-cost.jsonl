@@ -1,0 +1,42 @@
+{"what":"none","ms":0.00,"private_mb":0.00,"working_set_mb":0.01,"private_after_mb":1.30,"detail":""}
+{"what":"d3d11","ms":5749.70,"private_mb":55.16,"working_set_mb":19.83,"private_after_mb":56.43,"detail":"feature level b000"}
+{"what":"d3d11-swapchain","ms":261.78,"private_mb":53.96,"working_set_mb":20.47,"private_after_mb":55.23,"detail":"1366x768 BGRA, 2 buffers"}
+{"what":"d2d","ms":746.33,"private_mb":54.90,"working_set_mb":20.45,"private_after_mb":56.21,"detail":""}
+{"what":"wgpu-dx12","ms":4507.46,"private_mb":322.25,"working_set_mb":140.89,"private_after_mb":323.55,"detail":"NVIDIA GeForce GTX 1070 Ti (Dx12)"}
+{"what":"wgpu-vulkan","ms":8175.03,"private_mb":274.23,"working_set_mb":67.02,"private_after_mb":275.55,"detail":"NVIDIA GeForce GTX 1070 Ti (Vulkan)"}
+{"what":"mf","ms":0.55,"private_mb":0.03,"working_set_mb":0.19,"private_after_mb":1.32,"detail":""}
+{"what":"none","ms":0.00,"private_mb":0.00,"working_set_mb":0.01,"private_after_mb":1.27,"detail":""}
+{"what":"d3d11","ms":353.51,"private_mb":54.69,"working_set_mb":19.74,"private_after_mb":55.99,"detail":"feature level b000"}
+{"what":"d3d11-swapchain","ms":188.85,"private_mb":54.95,"working_set_mb":20.42,"private_after_mb":56.30,"detail":"1366x768 BGRA, 2 buffers"}
+{"what":"d2d","ms":195.66,"private_mb":55.71,"working_set_mb":20.69,"private_after_mb":57.06,"detail":""}
+{"what":"wgpu-dx12","ms":331.15,"private_mb":322.67,"working_set_mb":133.15,"private_after_mb":324.01,"detail":"NVIDIA GeForce GTX 1070 Ti (Dx12)"}
+{"what":"wgpu-vulkan","ms":872.83,"private_mb":257.80,"working_set_mb":41.28,"private_after_mb":259.14,"detail":"NVIDIA GeForce GTX 1070 Ti (Vulkan)"}
+{"what":"mf","ms":0.50,"private_mb":0.03,"working_set_mb":0.19,"private_after_mb":1.37,"detail":""}
+{"what":"none","ms":0.00,"private_mb":0.00,"working_set_mb":0.01,"private_after_mb":1.34,"detail":""}
+{"what":"d3d11","ms":188.93,"private_mb":53.99,"working_set_mb":20.04,"private_after_mb":55.34,"detail":"feature level b000"}
+{"what":"d3d11-swapchain","ms":192.37,"private_mb":55.26,"working_set_mb":20.41,"private_after_mb":56.61,"detail":"1366x768 BGRA, 2 buffers"}
+{"what":"d2d","ms":188.77,"private_mb":55.01,"working_set_mb":20.76,"private_after_mb":56.36,"detail":""}
+{"what":"wgpu-dx12","ms":316.10,"private_mb":323.18,"working_set_mb":133.33,"private_after_mb":324.52,"detail":"NVIDIA GeForce GTX 1070 Ti (Dx12)"}
+{"what":"wgpu-vulkan","ms":271.16,"private_mb":258.62,"working_set_mb":41.11,"private_after_mb":259.98,"detail":"NVIDIA GeForce GTX 1070 Ti (Vulkan)"}
+{"what":"mf","ms":0.52,"private_mb":0.03,"working_set_mb":0.19,"private_after_mb":1.36,"detail":""}
+{"what":"none","ms":0.00,"private_mb":0.00,"working_set_mb":0.01,"private_after_mb":1.34,"detail":""}
+{"what":"d3d11","ms":201.28,"private_mb":54.34,"working_set_mb":19.79,"private_after_mb":55.70,"detail":"feature level b000"}
+{"what":"d3d11-swapchain","ms":593.79,"private_mb":53.69,"working_set_mb":20.18,"private_after_mb":55.02,"detail":"1366x768 BGRA, 2 buffers"}
+{"what":"d2d","ms":575.60,"private_mb":55.41,"working_set_mb":20.40,"private_after_mb":56.70,"detail":""}
+{"what":"wgpu-dx12","ms":1216.58,"private_mb":322.34,"working_set_mb":133.19,"private_after_mb":323.61,"detail":"NVIDIA GeForce GTX 1070 Ti (Dx12)"}
+{"what":"wgpu-vulkan","ms":696.09,"private_mb":258.03,"working_set_mb":40.63,"private_after_mb":259.30,"detail":"NVIDIA GeForce GTX 1070 Ti (Vulkan)"}
+{"what":"mf","ms":0.54,"private_mb":0.03,"working_set_mb":0.19,"private_after_mb":1.32,"detail":""}
+{"what":"none","ms":0.00,"private_mb":0.00,"working_set_mb":0.01,"private_after_mb":1.30,"detail":""}
+{"what":"d3d11","ms":1024.84,"private_mb":54.30,"working_set_mb":19.74,"private_after_mb":55.57,"detail":"feature level b000"}
+{"what":"d3d11-swapchain","ms":723.40,"private_mb":55.55,"working_set_mb":20.20,"private_after_mb":56.82,"detail":"1366x768 BGRA, 2 buffers"}
+{"what":"d2d","ms":546.78,"private_mb":54.80,"working_set_mb":20.41,"private_after_mb":56.07,"detail":""}
+{"what":"wgpu-dx12","ms":378.28,"private_mb":321.90,"working_set_mb":133.32,"private_after_mb":323.20,"detail":"NVIDIA GeForce GTX 1070 Ti (Dx12)"}
+{"what":"wgpu-vulkan","ms":295.43,"private_mb":257.97,"working_set_mb":40.54,"private_after_mb":259.27,"detail":"NVIDIA GeForce GTX 1070 Ti (Vulkan)"}
+{"what":"mf","ms":0.54,"private_mb":0.03,"working_set_mb":0.19,"private_after_mb":1.30,"detail":""}
+{"what":"none","ms":0.00,"private_mb":0.00,"working_set_mb":0.01,"private_after_mb":1.28,"detail":""}
+{"what":"d3d11","ms":192.83,"private_mb":54.34,"working_set_mb":19.79,"private_after_mb":55.69,"detail":"feature level b000"}
+{"what":"d3d11-swapchain","ms":210.45,"private_mb":54.55,"working_set_mb":20.40,"private_after_mb":55.85,"detail":"1366x768 BGRA, 2 buffers"}
+{"what":"d2d","ms":214.77,"private_mb":55.19,"working_set_mb":20.66,"private_after_mb":56.53,"detail":""}
+{"what":"wgpu-dx12","ms":318.46,"private_mb":321.63,"working_set_mb":133.09,"private_after_mb":322.98,"detail":"NVIDIA GeForce GTX 1070 Ti (Dx12)"}
+{"what":"wgpu-vulkan","ms":1787.55,"private_mb":257.50,"working_set_mb":41.20,"private_after_mb":258.78,"detail":"NVIDIA GeForce GTX 1070 Ti (Vulkan)"}
+{"what":"mf","ms":0.51,"private_mb":0.03,"working_set_mb":0.19,"private_after_mb":1.30,"detail":""}

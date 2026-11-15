@@ -15,3 +15,25 @@ and in a document.
 
 First measurements against Slint and a bare Win32 window: `docs/first-measurements.md`.
 Used by InvoiceApp (`D:\code\invoiceapp\tools\hyperpane-factura`).
+
+## Tests and measurements
+
+Release builds with the toolchain in `D:\tools` (`RUSTUP_HOME=D:\tools\rustup`,
+`CARGO_HOME=D:\tools\cargo`):
+
+```
+cargo test --release                          # unit, behaviour and picture tests
+UPDATE_GOLDEN=1 cargo test --release --test golden   # approve changed pictures (look first)
+powershell -File scripts\bench.ps1 -Runs 7 -Label "dev PC"   # medians of hyperpane-bench
+powershell -File probes\gpu-cost\run.ps1      # what a GPU device or Media Foundation costs
+```
+
+- `tests/golden.rs`: scenes rendered offscreen and compared with `tests/golden/*.png`; a
+  failure writes the actual picture and a diff to `target/golden/`.
+- `tests/behaviour.rs`: editing, selection, clipboard, undo, focus, Tab, buttons, scrolling
+  and damage, through `Ui`'s input methods; never the real mouse or keyboard.
+- `examples/bench.rs` (`hyperpane-bench`): first frame, memory, key to screen, full repaints
+  at 1366×768, 1080p and 4K, chart draw time, as one JSON line in `out/bench.jsonl`.
+- `examples/common/screen.rs`: the neutral sample screen all three use.
+
+What comes next and what it costs: `docs/roadmap.md`.

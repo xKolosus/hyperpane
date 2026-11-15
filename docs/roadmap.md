@@ -1,0 +1,175 @@
+# Roadmap: rich visuals without paying for them at start-up
+
+Hyperpane draws on the CPU by default, so a window starts like an empty Win32 window and
+stays at a few MB. Everything below is added **only when a view that needs it appears**, and
+each part says what it costs. "Measured" numbers come from this repository's tools on the
+dev PC (i5-8600K, GeForce GTX 1070 Ti, Windows 10 19045, 96 dpi); every one of them must
+also be taken on the ASUS F555L (Intel HD 5500) before a decision rests on it.
+
+## What we start from (measured)
+
+`scripts/bench.ps1`, median of 7 runs of `hyperpane-bench` (the sample screen, 24 lines):
+
+| | Dev PC |
+|---|---|
+| First frame on screen, from process creation | 86 ms |
+| Private memory / working set, idle | 7.0 MB / 14.2 MB |
+| .exe | 2.0 MB |
+| Key to screen (posted to our window → presented) | 0.58 ms (p95 0.74) |
+| Rendering a keystroke's damage (about 20,000 px) | 0.15 ms |
+| Full repaint 1366×768 / 1920×1080 / 3840×2160 at 200 % | 2.7 / 3.9 / 12.4 ms |
+| Bar chart 392×210 (first / warm) | 0.68 / 0.36 ms |
+| The same chart stretched over 4K at 200 % | 13.7 ms |
+
+`probes/gpu-cost` (`run.ps1`), one step per fresh process, median of 5 after a cold round:
+
+| Step | Time | Private memory | Working set |
+|---|---|---|---|
+| D3D11 hardware device | 201 ms | +54 MB | +20 MB |
+| D3D11 device + 1366×768 composition swap chain (2 buffers) | 210 ms | +55 MB | +20 MB |
+| D3D11 device + Direct2D factory, device and context | 215 ms | +55 MB | +21 MB |
+| wgpu 30 instance + adapter + device, DX12 | 331 ms | +322 MB | +133 MB |
+| wgpu 30, Vulkan | 696 ms (271 at best) | +258 MB | +41 MB |
+| `MFStartup` (Media Foundation) | 0.5 ms | +0 MB | +0.2 MB |
+
+What these say:
+
+- **The GPU device is the price**, not what is drawn with it. Direct2D and a swap chain add
+  almost nothing on top of the D3D11 device. On this NVIDIA driver a D3D11 device costs as
+  much time as two whole Hyperpane start-ups and seven times its memory.
+- **wgpu on DX12 costs six times the memory of a D3D11 device** (322 MB private) and half
+  as much again in time. Much of the private memory is the NVIDIA user-mode driver's heaps
+  (DX12 reserves more); the Intel HD 5500 driver will differ, so this must be measured there.
+  vello sits on wgpu, so it pays this plus compiling its compute pipelines (not measured: the
+  crate is not in the local cache yet).
+- **Media Foundation itself is free to start**; the cost of video is the decoder and,
+  for hardware decoding, the D3D device above.
+- **The CPU limit is large areas redrawn every frame**: 12–14 ms for a full 4K frame on this
+  PC is most of a 60 Hz budget; the F555L will be 2–2.5× slower. Anything that only changes
+  a part of the window stays on the CPU comfortably.
+
+## The rule for every feature below
+
+1. The CPU path first, through `Canvas`, so the same code also draws to PDF.
+2. A GPU path only for a view that redraws a large area every frame (smooth pan and zoom over
+   a big diagram, full-screen animation, video at 4K).
+3. The GPU device is created **when such a view is about to appear**, on a background
+   thread, while the CPU draws that view's first frames. It is dropped again a while after
+   the last such view closes. Screens without such a view never load a GPU driver.
+
+## 1. GPU layers
+
+**What:** a `Kind::Paint` node that asks for a GPU layer gets its own composition surface;
+the rest of the window stays CPU-drawn with dirty rectangles and `BitBlt`.
+
+**How (Windows):**
+
+1. Present the CPU window as today. For a GPU node, create a swap chain *for composition*
+   (`CreateSwapChainForComposition`, measured above) and place it over the node's rectangle
+   with DirectComposition (`IDCompositionVisual`), clipped by its scrolling ancestors. Input,
+   layout, focus and damage tracking stay in `Ui`; only that node's pixels come from the GPU.
+2. A second `Canvas` implementation records into the GPU renderer. Two candidates:
+   - **Direct2D** on the D3D11 device: part of Windows (nothing to ship, no licence
+     question), hardware accelerated on the HD 5500, and it maps one-to-one onto `Canvas`
+     (geometry, `DrawGlyphRun` with our glyph ids through a DirectWrite face made from the
+     same font bytes, bitmaps, layers, clips). Measured cost: the D3D11 device, 55 MB.
+   - **vello** on **wgpu** (both MIT OR Apache-2.0): the same code on Windows, macOS and
+     Linux, better for very many paths and gradients, but 322 MB and 331 ms here before vello's
+     own pipelines.
+3. Recommendation, pending the F555L numbers: **Direct2D first on Windows**, behind a
+   `gpu-d2d` feature, because it is 1/6 of wgpu's memory here and ships with the OS; **vello
+   on wgpu** when a second operating system arrives or a view needs what Direct2D lacks,
+   behind a `gpu-vello` feature. Both implement `Canvas`, so widgets never know.
+4. Fallback: if the device cannot be created (remote desktop, a broken driver), the node is
+   drawn on the CPU as today.
+
+**Cost:** start-up of screens without a GPU node: nothing. A screen that has one: the device
+(≈200 ms here, in the background) and ≈55 MB private (Direct2D) or ≈320 MB (wgpu DX12),
+plus 2 × width × height × 4 bytes of swap chain per GPU node (8 MB at 1366×768).
+**Size:** Direct2D adds a few hundred KB of bindings; wgpu + vello add several MB to the exe.
+**Work:** 2–3 weeks for Direct2D with mixed mode and tests; 2 more for vello.
+
+## 2. Animation timeline
+
+**What:** animate node properties (position offset, opacity, colour, scroll, a chart's
+values) with durations and easing, and drive `Kind::Paint` nodes that need a frame clock.
+
+**How:** a `Timeline` in `Ui` holding active tweens; the platform runs a frame loop only
+while one is active (the window is idle otherwise, as now). Pace frames with
+`DwmFlush` (or the swap chain's frame-latency waitable for GPU layers) so they meet the
+display's refresh. Each frame advances the tweens, marks only the animated nodes dirty and
+presents their damage, so an animated button costs its own pixels, not a frame. Opacity
+needs a layer in `Canvas` (`push_layer(alpha)`: an offscreen pixmap in tiny-skia, a layer in
+Direct2D and krilla). Respect "Show animations in Windows" (`SPI_GETCLIENTAREAANIMATION`).
+
+**Cost:** start-up nothing; memory a few KB per tween, plus a pixmap per active opacity layer
+(its area × 4 bytes). Per frame: the damaged area at about 0.15 ms per 20,000 px here, so a
+full 1080p cross-fade is ≈4 ms per frame on this PC and ≈10 ms on the F555L — fine at 60 Hz;
+a full 4K one needs a GPU layer. **Work:** 1–1.5 weeks.
+
+## 3. Video through Media Foundation
+
+**What:** a video node that plays a file or stream, with pause, seek and position.
+
+**How:** two paths, picked per video:
+
+- **CPU path** for small videos (thumbnails, short clips up to ~720p): `IMFSourceReader`
+  with `MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING` decoding to RGB32 in system memory; each
+  frame is copied into the node's `Image` and only that node is damaged. No GPU device.
+  Cost per frame: the decode (software H.264) plus a copy of width × height × 4 bytes.
+- **GPU path** for large videos: `IMFMediaEngine` with a DXGI device manager renders into a
+  texture of the node's composition surface (GPU layers above), hardware decoding.
+
+Codecs come with Windows (H.264, AAC, MP3, VP9 on recent builds); HEVC and AV1 need the
+Store extensions. Nothing to ship, no codec licences in our binary.
+**Cost:** `MFStartup` 0.5 ms and nothing measurable in memory (measured); the decoder and its
+frame buffers when a video opens (to measure with a sample clip: next step of the probe); the
+GPU path also pays the device (≈200 ms, +55 MB here). Other operating systems: AVFoundation
+on macOS; on Linux, GStreamer is LGPL, so it would need the user's decision under our
+permissive-only rule. **Work:** 1.5–2 weeks for both paths on Windows.
+
+## 4. Diagrams
+
+**What:** node-and-edge diagrams (site plans, project timelines, flow charts) with pan, zoom,
+selection, hit-testing on shapes, and the same drawing in PDF.
+
+**How:** a `Diagram` paint node holding a scene of shapes (paths, text runs, images) with a
+spatial index (a uniform grid or an R-tree; `rstar` is MIT OR Apache-2.0) for hit-testing and
+culling. Pan and zoom are a transform: on the CPU, cache the static scene in a pixmap at the
+current zoom and only re-render when the zoom settles; during a drag, blit the cache shifted
+and draw the newly exposed strips. Layout algorithms (layered graphs, timelines) are our own
+small code or a permissively licensed crate, checked when chosen.
+**Cost:** start-up nothing; memory the scene plus one cache pixmap the size of the node
+(1366×768 → 4.2 MB). The CPU path holds until smooth zoom over thousands of anti-aliased
+shapes at 1080p and above is needed; then the node takes a GPU layer. **Work:** 2–3 weeks.
+
+## 5. 2D scenes (maybe)
+
+**What:** sprites, tile maps and particles for game-like views.
+
+**How:** always a GPU layer (wgpu, or Direct2D sprite batches on Windows) with its own frame
+loop; the CPU path draws a still frame for PDF and thumbnails.
+**Cost:** the GPU device as measured above, textures for the sprite atlas. Decide when there is
+a use for it.
+
+## Gaps found by the test harness
+
+- **Font fallback.** A character missing from the app's fonts draws as an empty box: the
+  picture tests showed it for Japanese in an IME pre-edit and for Greek and some symbols in
+  the sans fonts. A fallback list is needed: the app's fonts first, then system fonts found
+  through DirectWrite's `IDWriteFontFallback` (shaped by rustybuzz with the bytes DirectWrite
+  returns). Required before a real IME is tested. About 1 week.
+- **A stray control character deleted the selection** (`TextEdit::insert`). Fixed, with a test.
+
+## Order
+
+1. The widgets InvoiceApp's document editor needs (handover, step 3): multi-line text with
+   wrapping, overlays and dialogs, choice, toggle and swatch controls, list virtualisation,
+   shortcuts, a dark theme, AccessKit. Font fallback with them.
+2. The animation timeline (small, and dialogs and overlays want it).
+3. Measure on the F555L: `scripts/bench.ps1` and `probes/gpu-cost/run.ps1`. Then decide
+   Direct2D or vello for the first GPU layer.
+4. GPU layers in mixed mode, then video, then diagrams; 2D scenes only for a real use.
+
+Every step lands with picture tests (`tests/golden`), behaviour tests where there is input,
+and its numbers in `hyperpane-bench`.
