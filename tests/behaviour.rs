@@ -1,0 +1,491 @@
+//! Behaviour tests: editing, selection, clipboard, undo, focus, Tab, buttons, scrolling and
+//! damage, driven in-process through `Ui`'s input methods (the same calls the window makes
+//! for WM_CHAR, WM_KEYDOWN and mouse messages). The real mouse and keyboard are never used.
+
+#[path = "../examples/common/screen.rs"]
+mod screen;
+
+use hyperpane::canvas::Rect;
+use hyperpane::widgets::{Button, Clipboard, Field, Id, Key, Len, Mods, Style, Ui, UiEvent};
+
+/// A clipboard that remembers what was copied.
+#[derive(Default)]
+struct Clip(Option<String>);
+impl Clipboard for Clip {
+    fn get(&mut self) -> Option<String> {
+        self.0.clone()
+    }
+    fn set(&mut self, s: &str) {
+        self.0 = Some(s.to_string());
+    }
+}
+
+const NONE: Mods = Mods { shift: false, ctrl: false };
+const SHIFT: Mods = Mods { shift: true, ctrl: false };
+const CTRL: Mods = Mods { shift: false, ctrl: true };
+const CTRL_SHIFT: Mods = Mods { shift: true, ctrl: true };
+
+/// A form: three fields, a hidden field, a caption button that takes no focus, two buttons.
+struct Form {
+    ui: Ui,
+    fields: [Id; 3],
+    hidden: Id,
+    caption: Id,
+    ok: Id,
+    cancel: Id,
+}
+
+fn form() -> Form {
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).pad_all(10.0).gap(8.0));
+    let caption = ui.button(col, Button { focusable: false, ..screen::button("x", f.sans, 13.0, screen::INK, screen::CHIP) }, Style::new().size(40.0, 30.0));
+    let field = |ui: &mut Ui, text: &str| ui.field(col, Field::new(text, f.sans, 14.0, screen::INK), Style::new().w(Len::Px(300.0)).h(Len::Px(32.0)).pad(8.0, 0.0, 8.0, 0.0));
+    let a = field(&mut ui, "Northwind");
+    let hidden = field(&mut ui, "hidden");
+    let b = field(&mut ui, "Añadir línea");
+    let c = field(&mut ui, "");
+    ui.set_visible(hidden, false);
+    let row = ui.row(col, Style::new().gap(8.0));
+    let ok = ui.button(row, screen::button("OK", f.sans, 13.0, screen::INK, screen::CHIP), Style::new().size(80.0, 30.0));
+    let cancel = ui.button(row, screen::button("Cancel", f.sans, 13.0, screen::INK, screen::CHIP), Style::new().size(80.0, 30.0));
+    ui.size = (400.0, 300.0);
+    ui.layout();
+    ui.take_damage();
+    Form { ui, fields: [a, b, c], hidden, caption, ok, cancel }
+}
+
+fn center(ui: &Ui, id: Id) -> (f32, f32) {
+    let r = ui.nodes[id].rect;
+    (r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+fn selection(ui: &Ui, id: Id) -> (usize, usize) {
+    ui.field_ref(id).unwrap().edit.selection()
+}
+
+fn selected(ui: &Ui, id: Id) -> String {
+    ui.field_ref(id).unwrap().edit.selected_text().to_string()
+}
+
+/// Puts the caret at the end of a field by clicking it and pressing End.
+fn click_end(ui: &mut Ui, id: Id) {
+    let (x, y) = center(ui, id);
+    ui.mouse_down(x, y, false, false);
+    ui.mouse_up(x, y);
+    ui.key(Key::End, NONE, &mut Clip::default());
+}
+
+// ---- Tab and focus ----------------------------------------------------------------------
+
+#[test]
+fn tab_follows_tree_order_skips_hidden_and_unfocusable_and_wraps() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        f.ui.key(Key::Tab, NONE, &mut clip);
+        seen.push(f.ui.focused.unwrap());
+    }
+    let [a, b, c] = f.fields;
+    assert_eq!(seen, vec![a, b, c, f.ok, f.cancel, a], "tree order, hidden field and caption button skipped, wraps");
+    assert!(!seen.contains(&f.hidden) && !seen.contains(&f.caption));
+    assert!(f.ui.focus_visible, "keyboard focus shows the ring");
+}
+
+#[test]
+fn shift_tab_goes_backwards_and_starts_from_the_last() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    f.ui.key(Key::Tab, SHIFT, &mut clip);
+    assert_eq!(f.ui.focused, Some(f.cancel), "from nothing, Shift+Tab focuses the last");
+    f.ui.key(Key::Tab, SHIFT, &mut clip);
+    assert_eq!(f.ui.focused, Some(f.ok));
+    f.ui.key(Key::Tab, SHIFT, &mut clip);
+    assert_eq!(f.ui.focused, Some(f.fields[2]));
+}
+
+#[test]
+fn keyboard_focus_selects_all_but_a_click_places_the_caret() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    let a = f.fields[0];
+    f.ui.key(Key::Tab, NONE, &mut clip);
+    assert_eq!(selected(&f.ui, a), "Northwind", "Tab into a field selects its text");
+    // A click on another field focuses it without selecting, and hides the ring.
+    let b = f.fields[1];
+    let r = f.ui.nodes[b].rect;
+    f.ui.mouse_down(r.x + 9.0, r.y + 10.0, false, false);
+    f.ui.mouse_up(r.x + 9.0, r.y + 10.0);
+    assert_eq!(f.ui.focused, Some(b));
+    assert!(!f.ui.focus_visible);
+    assert_eq!(selection(&f.ui, b), (0, 0), "clicked at the left edge");
+}
+
+#[test]
+fn unfocusable_buttons_click_without_taking_focus() {
+    let mut f = form();
+    click_end(&mut f.ui, f.fields[0]);
+    let (x, y) = center(&f.ui, f.caption);
+    f.ui.mouse_down(x, y, false, false);
+    assert_eq!(f.ui.mouse_up(x, y), Some(UiEvent::Clicked(f.caption)));
+    assert_eq!(f.ui.focused, Some(f.fields[0]), "the caption button leaves focus where it was");
+}
+
+#[test]
+fn hiding_the_focused_node_drops_it_from_the_tab_order() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    f.ui.key(Key::Tab, NONE, &mut clip);
+    f.ui.key(Key::Tab, NONE, &mut clip);
+    assert_eq!(f.ui.focused, Some(f.fields[1]));
+    f.ui.set_visible(f.fields[1], false);
+    f.ui.layout();
+    f.ui.key(Key::Tab, NONE, &mut clip);
+    assert_eq!(f.ui.focused, Some(f.fields[0]), "the hidden field is no longer in the order; Tab starts again");
+}
+
+// ---- Buttons ----------------------------------------------------------------------------
+
+#[test]
+fn buttons_click_by_mouse_enter_and_space() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    let (x, y) = center(&f.ui, f.ok);
+    f.ui.mouse_down(x, y, false, false);
+    assert_eq!(f.ui.pressed, Some(f.ok));
+    assert_eq!(f.ui.mouse_up(x, y), Some(UiEvent::Clicked(f.ok)));
+    assert_eq!(f.ui.focused, Some(f.ok));
+    assert_eq!(f.ui.key(Key::Enter, NONE, &mut clip), vec![UiEvent::Clicked(f.ok)]);
+    assert_eq!(f.ui.key(Key::Space, NONE, &mut clip), vec![UiEvent::Clicked(f.ok)]);
+    assert!(f.ui.key(Key::A, NONE, &mut clip).is_empty());
+}
+
+#[test]
+fn releasing_outside_the_button_cancels_the_click() {
+    let mut f = form();
+    let (x, y) = center(&f.ui, f.ok);
+    f.ui.mouse_down(x, y, false, false);
+    let (cx, cy) = center(&f.ui, f.cancel);
+    f.ui.mouse_move(cx, cy);
+    assert_eq!(f.ui.mouse_up(cx, cy), None);
+    assert_eq!(f.ui.pressed, None);
+}
+
+#[test]
+fn hover_follows_the_pointer_and_leaves() {
+    let mut f = form();
+    let (x, y) = center(&f.ui, f.ok);
+    f.ui.mouse_move(x, y);
+    assert_eq!(f.ui.hovered, Some(f.ok));
+    let (fx, fy) = center(&f.ui, f.fields[0]);
+    assert_eq!(f.ui.mouse_move(fx, fy), hyperpane::widgets::Cursor::IBeam);
+    assert_eq!(f.ui.hovered, Some(f.fields[0]));
+    f.ui.mouse_leave();
+    assert_eq!(f.ui.hovered, None);
+}
+
+// ---- Editing ----------------------------------------------------------------------------
+
+#[test]
+fn typing_backspace_delete_and_accents() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    let b = f.fields[1];
+    click_end(&mut f.ui, b);
+    assert_eq!(f.ui.insert_text("s"), vec![UiEvent::Changed(b)]);
+    assert_eq!(f.ui.field_text(b), "Añadir líneas");
+    // Backspace and Delete step over whole characters, not bytes.
+    f.ui.key(Key::Home, NONE, &mut clip);
+    f.ui.key(Key::Right, NONE, &mut clip);
+    assert_eq!(f.ui.key(Key::Delete, NONE, &mut clip), vec![UiEvent::Changed(b)]);
+    assert_eq!(f.ui.field_text(b), "Aadir líneas");
+    f.ui.insert_text("ñ");
+    assert_eq!(f.ui.field_text(b), "Añadir líneas");
+    f.ui.key(Key::Backspace, NONE, &mut clip);
+    assert_eq!(f.ui.field_text(b), "Aadir líneas");
+    // Nothing to delete: no change, no event.
+    f.ui.key(Key::Home, NONE, &mut clip);
+    assert!(f.ui.key(Key::Backspace, NONE, &mut clip).is_empty());
+    f.ui.key(Key::End, NONE, &mut clip);
+    assert!(f.ui.key(Key::Delete, NONE, &mut clip).is_empty());
+    // Ctrl+Backspace removes a word.
+    f.ui.key(Key::Backspace, CTRL, &mut clip);
+    assert_eq!(f.ui.field_text(b), "Aadir ");
+}
+
+#[test]
+fn control_characters_never_change_the_text() {
+    let mut f = form();
+    let a = f.fields[0];
+    f.ui.key(Key::Tab, NONE, &mut Clip::default());
+    assert_eq!(selected(&f.ui, a), "Northwind");
+    assert!(f.ui.insert_text("\u{1}").is_empty(), "a stray control character does not replace the selection");
+    assert_eq!(f.ui.field_text(a), "Northwind");
+    f.ui.insert_text("a\tb\u{7f}");
+    assert_eq!(f.ui.field_text(a), "ab");
+}
+
+#[test]
+fn enter_and_escape_in_a_field_submit_and_cancel() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    let a = f.fields[0];
+    click_end(&mut f.ui, a);
+    assert_eq!(f.ui.key(Key::Enter, NONE, &mut clip), vec![UiEvent::Submit(a)]);
+    assert_eq!(f.ui.key(Key::Escape, NONE, &mut clip), vec![UiEvent::Cancel(a)]);
+    assert_eq!(f.ui.field_text(a), "Northwind");
+}
+
+#[test]
+fn ime_preedit_is_shown_but_not_committed_until_the_result() {
+    let mut f = form();
+    let c = f.fields[2];
+    click_end(&mut f.ui, c);
+    f.ui.insert_text("Espa");
+    f.ui.set_preedit("ñ");
+    assert_eq!(f.ui.field_text(c), "Espa", "the pre-edit is not part of the text");
+    let ev = f.ui.insert_text("ña");
+    assert_eq!(ev, vec![UiEvent::Changed(c)]);
+    assert_eq!(f.ui.field_text(c), "España");
+    assert!(f.ui.field_ref(c).unwrap().edit.preedit.is_empty(), "the result clears the pre-edit");
+}
+
+// ---- Selection --------------------------------------------------------------------------
+
+#[test]
+fn shift_and_ctrl_arrows_select_characters_and_words() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    let b = f.fields[1];
+    click_end(&mut f.ui, b);
+    f.ui.key(Key::Left, SHIFT, &mut clip);
+    f.ui.key(Key::Left, SHIFT, &mut clip);
+    assert_eq!(selected(&f.ui, b), "ea");
+    f.ui.key(Key::Left, CTRL_SHIFT, &mut clip);
+    assert_eq!(selected(&f.ui, b), "línea");
+    f.ui.key(Key::Home, SHIFT, &mut clip);
+    assert_eq!(selected(&f.ui, b), "Añadir línea");
+    // An arrow without Shift collapses to that side of the selection.
+    f.ui.key(Key::Right, NONE, &mut clip);
+    assert_eq!(selection(&f.ui, b), (14, 14));
+    f.ui.key(Key::Home, NONE, &mut clip);
+    f.ui.key(Key::Right, CTRL_SHIFT, &mut clip);
+    assert_eq!(selected(&f.ui, b), "Añadir ");
+    f.ui.key(Key::A, CTRL, &mut clip);
+    assert_eq!(selected(&f.ui, b), "Añadir línea");
+}
+
+#[test]
+fn mouse_drag_double_click_and_shift_click_select() {
+    let mut f = form();
+    let b = f.fields[1];
+    let r = f.ui.nodes[b].rect;
+    let y = r.y + r.h / 2.0;
+    // Drag from the left edge to the right edge.
+    f.ui.mouse_down(r.x + 8.5, y, false, false);
+    f.ui.mouse_move(r.right() - 2.0, y);
+    f.ui.mouse_up(r.right() - 2.0, y);
+    assert_eq!(selected(&f.ui, b), "Añadir línea");
+    // Moving after the release does not select any more.
+    f.ui.mouse_down(r.x + 8.5, y, false, false);
+    f.ui.mouse_up(r.x + 8.5, y);
+    f.ui.mouse_move(r.right() - 2.0, y);
+    assert_eq!(selection(&f.ui, b), (0, 0));
+    // A double click selects the word under the pointer.
+    f.ui.mouse_down(r.x + 20.0, y, false, true);
+    f.ui.mouse_up(r.x + 20.0, y);
+    assert_eq!(selected(&f.ui, b), "Añadir");
+    // Shift+click extends from the anchor.
+    f.ui.mouse_down(r.x + 8.5, y, false, false);
+    f.ui.mouse_up(r.x + 8.5, y);
+    f.ui.mouse_down(r.right() - 2.0, y, true, false);
+    f.ui.mouse_up(r.right() - 2.0, y);
+    assert_eq!(selected(&f.ui, b), "Añadir línea");
+}
+
+// ---- Clipboard --------------------------------------------------------------------------
+
+#[test]
+fn copy_cut_and_paste_through_the_clipboard() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    let [a, _, c] = f.fields;
+    click_end(&mut f.ui, a);
+    // Copy without a selection leaves the clipboard alone.
+    f.ui.key(Key::C, CTRL, &mut clip);
+    assert_eq!(clip.0, None);
+    f.ui.key(Key::Left, CTRL_SHIFT, &mut clip);
+    f.ui.key(Key::C, CTRL, &mut clip);
+    assert_eq!(clip.0.as_deref(), Some("Northwind"));
+    assert_eq!(f.ui.key(Key::X, CTRL, &mut clip), vec![UiEvent::Changed(a)]);
+    assert_eq!(f.ui.field_text(a), "");
+    // Paste into another field; newlines and tabs become spaces in a single-line field.
+    click_end(&mut f.ui, c);
+    clip.0 = Some("North\r\nwind\tLtd.".into());
+    assert_eq!(f.ui.key(Key::V, CTRL, &mut clip), vec![UiEvent::Changed(c)]);
+    assert_eq!(f.ui.field_text(c), "North wind Ltd.");
+    // Paste replaces a selection.
+    f.ui.key(Key::A, CTRL, &mut clip);
+    clip.0 = Some("X".into());
+    f.ui.key(Key::V, CTRL, &mut clip);
+    assert_eq!(f.ui.field_text(c), "X");
+}
+
+// ---- Undo -------------------------------------------------------------------------------
+
+#[test]
+fn undo_groups_typing_runs_and_redo_restores() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    let c = f.fields[2];
+    click_end(&mut f.ui, c);
+    for ch in ["1", "2", "3"] {
+        f.ui.insert_text(ch);
+    }
+    f.ui.insert_text(" ");
+    for ch in ["a", "b"] {
+        f.ui.insert_text(ch);
+    }
+    assert_eq!(f.ui.field_text(c), "123 ab");
+    assert_eq!(f.ui.key(Key::Z, CTRL, &mut clip), vec![UiEvent::Changed(c)]);
+    assert_eq!(f.ui.field_text(c), "123 ", "one undo removes the last typed word");
+    f.ui.key(Key::Z, CTRL, &mut clip);
+    assert_eq!(f.ui.field_text(c), "123");
+    f.ui.key(Key::Z, CTRL, &mut clip);
+    assert_eq!(f.ui.field_text(c), "");
+    assert!(f.ui.key(Key::Z, CTRL, &mut clip).is_empty(), "nothing left to undo: no event");
+    f.ui.key(Key::Y, CTRL, &mut clip);
+    assert_eq!(f.ui.field_text(c), "123");
+    f.ui.key(Key::Z, CTRL_SHIFT, &mut clip);
+    assert_eq!(f.ui.field_text(c), "123 ");
+    // New typing clears the redo history.
+    f.ui.insert_text("x");
+    assert!(f.ui.key(Key::Y, CTRL, &mut clip).is_empty());
+    assert_eq!(f.ui.field_text(c), "123 x");
+}
+
+#[test]
+fn deleting_runs_undo_in_one_step_and_moving_the_caret_breaks_a_run() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    let a = f.fields[0];
+    click_end(&mut f.ui, a);
+    for _ in 0..4 {
+        f.ui.key(Key::Backspace, NONE, &mut clip);
+    }
+    assert_eq!(f.ui.field_text(a), "North");
+    f.ui.key(Key::Home, NONE, &mut clip);
+    f.ui.key(Key::Delete, NONE, &mut clip);
+    assert_eq!(f.ui.field_text(a), "orth");
+    f.ui.key(Key::Z, CTRL, &mut clip);
+    assert_eq!(f.ui.field_text(a), "North");
+    f.ui.key(Key::Z, CTRL, &mut clip);
+    assert_eq!(f.ui.field_text(a), "Northwind");
+}
+
+#[test]
+fn text_set_by_the_app_is_not_undoable() {
+    let mut f = form();
+    let mut clip = Clip::default();
+    let a = f.fields[0];
+    click_end(&mut f.ui, a);
+    f.ui.insert_text("!");
+    f.ui.set_field_text(a, "Contoso");
+    assert!(f.ui.key(Key::Z, CTRL, &mut clip).is_empty());
+    assert_eq!(f.ui.field_text(a), "Contoso");
+}
+
+// ---- Damage and scrolling ---------------------------------------------------------------
+
+#[test]
+fn a_keystroke_damages_only_what_changed() {
+    let (mut ui, ids, mut data) = screen::build(24);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    ui.take_damage();
+    click_end(&mut ui, ids.qty);
+    ui.layout();
+    ui.take_damage();
+    let total_before = ui.nodes[ids.total].text().to_string();
+    ui.insert_text("2");
+    assert!(screen::apply_qty(&mut ui, &ids, &mut data));
+    ui.layout();
+    let damage = ui.take_damage();
+    assert_eq!(ui.field_text(ids.qty), "12");
+    assert_ne!(ui.nodes[ids.total].text(), total_before, "the total follows the field");
+    let area: f32 = damage.iter().map(Rect::area).sum();
+    assert!(area > 0.0 && area < 1366.0 * 768.0 * 0.05, "{} rects, {area} px² of 1,049,088", damage.len());
+    for id in [ids.qty, ids.first_amount, ids.total] {
+        let r = ui.nodes[id].rect;
+        assert!(damage.iter().any(|d| d.intersect(&r).is_some()), "node {id} repainted");
+    }
+}
+
+#[test]
+fn invalid_input_marks_the_field_and_keeps_the_totals() {
+    let (mut ui, ids, mut data) = screen::build(4);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    click_end(&mut ui, ids.qty);
+    let total = ui.nodes[ids.total].text().to_string();
+    ui.insert_text("x");
+    assert!(!screen::apply_qty(&mut ui, &ids, &mut data));
+    assert!(ui.field_ref(ids.qty).unwrap().invalid);
+    assert_eq!(ui.nodes[ids.total].text(), total);
+    ui.key(Key::Backspace, NONE, &mut Clip::default());
+    assert!(screen::apply_qty(&mut ui, &ids, &mut data));
+    assert!(!ui.field_ref(ids.qty).unwrap().invalid);
+}
+
+fn list_scroll(ui: &Ui, id: Id) -> f32 {
+    match ui.nodes[id].kind {
+        hyperpane::widgets::Kind::List { scroll, .. } => scroll,
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn the_wheel_scrolls_lists_within_their_content() {
+    let (mut ui, ids, _) = screen::build(60);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    let r = ui.nodes[ids.list].rect;
+    let (x, y) = (r.x + 50.0, r.y + 50.0);
+    assert!(ui.wheel(x, y, 1.0));
+    ui.layout();
+    assert_eq!(list_scroll(&ui, ids.list), 0.0, "already at the top");
+    for _ in 0..200 {
+        ui.wheel(x, y, -1.0);
+    }
+    ui.layout();
+    let max = list_scroll(&ui, ids.list);
+    assert!(max > 0.0);
+    let last_row = ui.nodes[ids.list].children[59];
+    assert!(ui.nodes[last_row].vis.h > 30.0, "the last row is fully in view at the bottom");
+    assert!(!ui.wheel(5.0, 5.0, -1.0), "the wheel outside any list does nothing");
+}
+
+#[test]
+fn tab_into_a_scrolled_away_field_brings_it_into_view() {
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    ui.size = (300.0, 200.0);
+    let list = ui.list(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+    let fields: Vec<Id> = (0..20).map(|i| ui.field(list, Field::new(&format!("row {i}"), f.sans, 13.0, screen::INK), Style::new().w(Len::Fill(1.0)).h(Len::Px(30.0)))).collect();
+    ui.layout();
+    let mut clip = Clip::default();
+    for _ in 0..15 {
+        ui.key(Key::Tab, NONE, &mut clip);
+        ui.layout();
+    }
+    assert_eq!(ui.focused, Some(fields[14]));
+    assert_eq!(ui.nodes[fields[14]].vis.h, 30.0, "fully visible");
+    // Shift+Tab back to the first scrolls up again.
+    for _ in 0..14 {
+        ui.key(Key::Tab, SHIFT, &mut clip);
+        ui.layout();
+    }
+    assert_eq!(ui.focused, Some(fields[0]));
+    assert_eq!(list_scroll(&ui, list), 0.0);
+}
