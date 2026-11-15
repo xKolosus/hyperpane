@@ -1,0 +1,219 @@
+//! Picture tests: each scene is rendered offscreen with the CPU backend and compared with an
+//! approved PNG in `tests/golden`.
+//!
+//! - A pixel differs when any channel differs by more than `CHANNEL_TOLERANCE`; a scene
+//!   fails when more than `MAX_DIFFERENT` of its pixels differ (rounding in anti-aliased
+//!   edges may vary between CPUs; layout, colour or text changes do not stay under it).
+//! - On failure the actual picture and a diff (changed pixels in red over a faded copy) are
+//!   written to `target/golden/`, and the message names them.
+//! - `UPDATE_GOLDEN=1 cargo test --release --test golden` approves the current pictures:
+//!   look at every changed PNG before committing it.
+
+#[path = "../examples/common/screen.rs"]
+mod screen;
+
+use hyperpane::canvas::{Canvas, Color, Rect, Transform};
+use hyperpane::chart;
+use hyperpane::skia::{render_offscreen, SkiaCanvas};
+use hyperpane::text::shape;
+use hyperpane::widgets::{Align, Field, Key, Label, Len, Mods, Style, Ui};
+use std::path::PathBuf;
+
+const CHANNEL_TOLERANCE: u8 = 2;
+const MAX_DIFFERENT: f64 = 0.0005;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let file = std::fs::File::create(path).unwrap();
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.set_compression(png::Compression::High);
+    enc.write_header().unwrap().write_image_data(rgba).unwrap();
+}
+
+fn read_png(path: &std::path::Path) -> Option<(u32, u32, Vec<u8>)> {
+    let img = hyperpane::image::decode_png(&std::fs::read(path).ok()?).ok()?;
+    Some((img.width, img.height, img.rgba))
+}
+
+/// tiny-skia keeps premultiplied pixels; PNGs are straight alpha. Every scene is opaque, so
+/// this only checks that.
+fn rgba(pm: &tiny_skia::Pixmap) -> Vec<u8> {
+    debug_assert!(pm.data().chunks(4).all(|p| p[3] == 255), "scenes must be opaque");
+    pm.data().to_vec()
+}
+
+fn check(name: &str, pm: &tiny_skia::Pixmap) {
+    let (w, h, actual) = (pm.width(), pm.height(), rgba(pm));
+    let golden = root().join("tests/golden").join(format!("{name}.png"));
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        write_png(&golden, w, h, &actual);
+        return;
+    }
+    let out = root().join("target/golden");
+    let Some((gw, gh, expected)) = read_png(&golden) else {
+        write_png(&out.join(format!("{name}.actual.png")), w, h, &actual);
+        panic!("{name}: no approved picture at {}; the rendering is in target/golden/{name}.actual.png (approve with UPDATE_GOLDEN=1)", golden.display());
+    };
+    assert_eq!((gw, gh), (w, h), "{name}: size changed");
+    let mut diff = vec![0u8; actual.len()];
+    let mut different = 0usize;
+    for (i, (a, e)) in actual.chunks(4).zip(expected.chunks(4)).enumerate() {
+        let bad = a.iter().zip(e).any(|(x, y)| x.abs_diff(*y) > CHANNEL_TOLERANCE);
+        let px = &mut diff[i * 4..i * 4 + 4];
+        if bad {
+            different += 1;
+            px.copy_from_slice(&[230, 0, 0, 255]);
+        } else {
+            let g = (e[0] as u16 + e[1] as u16 + e[2] as u16) / 3;
+            let v = (180 + g / 4) as u8;
+            px.copy_from_slice(&[v, v, v, 255]);
+        }
+    }
+    let share = different as f64 / (w * h) as f64;
+    if share > MAX_DIFFERENT {
+        write_png(&out.join(format!("{name}.actual.png")), w, h, &actual);
+        write_png(&out.join(format!("{name}.diff.png")), w, h, &diff);
+        panic!("{name}: {different} pixels ({:.3} %) differ from tests/golden/{name}.png; see target/golden/{name}.actual.png and .diff.png", share * 100.0);
+    }
+}
+
+#[test]
+fn sample_screen_1366x768() {
+    let (mut ui, _, _) = screen::build(24);
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    check("screen_1366x768", &pm);
+}
+
+#[test]
+fn sample_screen_at_150_percent() {
+    // 1280×720 logical at 150 %: the fonts, lines and images at a fractional scale.
+    let (mut ui, _, _) = screen::build(24);
+    let (_, pm) = render_offscreen(&mut ui, 1920, 1080, 1.5);
+    check("screen_1280x720_150pct", &pm);
+}
+
+#[test]
+fn sample_screen_scrolled_with_focus() {
+    // Keyboard focus on the quantity field (all selected), the list scrolled by the wheel,
+    // the save button hovered.
+    let (mut ui, ids, _) = screen::build(60);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    let order = [ids.customer, ids.reference, ids.qty];
+    while ui.focused != Some(ids.qty) {
+        ui.key(Key::Tab, Mods::default(), &mut NoClip);
+        assert!(ui.focused.is_some_and(|f| order.contains(&f) || ui.nodes[f].text() != ""), "tab stays on focusable nodes");
+    }
+    let r = ui.nodes[ids.list].rect;
+    assert!(ui.wheel(r.x + 40.0, r.y + 40.0, -3.0));
+    let s = ui.nodes[ids.save].rect;
+    ui.mouse_move(s.x + 4.0, s.y + 4.0);
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    check("screen_focus_scroll_hover", &pm);
+}
+
+struct NoClip;
+impl hyperpane::widgets::Clipboard for NoClip {
+    fn get(&mut self) -> Option<String> {
+        None
+    }
+    fn set(&mut self, _: &str) {}
+}
+
+/// The states of a field: plain, focused with a selection, invalid, a pre-edit, a long text
+/// scrolled to its caret, right-aligned numbers.
+fn field_states() -> Ui {
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).pad_all(16.0).gap(10.0));
+    let style = || Style::new().w(Len::Px(260.0)).h(Len::Px(34.0)).pad(10.0, 0.0, 10.0, 0.0).radius(7.0).border(1.0, screen::LINE);
+    let add = |ui: &mut Ui, label: &str, text: &str, right: bool| {
+        let row = ui.row(col, Style::new().gap(12.0).cross(Align::Center));
+        ui.text(row, Label::new(label, f.sans_med, 12.0, screen::MUTED), Style::new().w(Len::Px(110.0)));
+        let mut fld = Field::new(text, if right { f.tab } else { f.sans }, 14.0, screen::INK);
+        if right {
+            fld.align = Align::End;
+        }
+        ui.field(row, fld, style())
+    };
+    let _plain = add(&mut ui, "Plain", "Añadir línea · 1.234,56 €", false);
+    let selected = add(&mut ui, "Focused, selection", "Kitchen, 2nd floor", false);
+    let invalid = add(&mut ui, "Invalid", "12,5x", true);
+    let preedit = add(&mut ui, "Pre-edit", "Espa", false);
+    let long = add(&mut ui, "Long, scrolled", "A very long description that does not fit in the field at all", false);
+    let _numbers = add(&mut ui, "Numbers", "1,234.50", true);
+    ui.size = (420.0, 300.0);
+    ui.layout();
+    ui.set_invalid(invalid, true);
+    // A pre-edit (dead key or IME composition) is drawn underlined at the caret; it stays
+    // after focus leaves, as Windows keeps the composition string.
+    ui.focus(Some(preedit), false);
+    ui.key(Key::End, Mods::default(), &mut NoClip);
+    ui.set_preedit("ña");
+    // A long text keeps its caret in view.
+    ui.focus(Some(long), false);
+    ui.key(Key::End, Mods::default(), &mut NoClip);
+    // Focused last: a mouse click, then Ctrl+Shift+Right selects a word.
+    let r = ui.nodes[selected].rect;
+    ui.mouse_down(r.x + 11.0, r.y + 10.0, false, false);
+    ui.mouse_up(r.x + 11.0, r.y + 10.0);
+    ui.key(Key::Right, Mods { shift: true, ctrl: true }, &mut NoClip);
+    ui
+}
+
+#[test]
+fn field_states_1x_and_2x() {
+    let mut ui = field_states();
+    let (_, pm) = render_offscreen(&mut ui, 420, 300, 1.0);
+    check("fields_1x", &pm);
+    let (_, pm) = render_offscreen(&mut ui, 840, 600, 2.0);
+    check("fields_2x", &pm);
+}
+
+#[test]
+fn text_sizes_and_alignment() {
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).pad_all(16.0).gap(6.0));
+    for (font, size) in [(f.sans, 11.0), (f.sans, 13.5), (f.sans_med, 16.0), (f.sans_semi, 20.0), (f.serif, 28.0), (f.tab_bold, 22.0)] {
+        ui.text(col, Label::new("Añadir línea — 1.234,56 € · ½ · ¿Qué? «sí»", font, size, screen::INK), Style::new());
+    }
+    for a in [Align::Start, Align::Center, Align::End] {
+        ui.text(col, Label::new("Aligned", f.sans, 13.0, screen::BODY).align(a), Style::new().w(Len::Fill(1.0)).h(Len::Px(22.0)).fill(screen::CHIP));
+    }
+    let (_, pm) = render_offscreen(&mut ui, 520, 330, 1.0);
+    check("text", &pm);
+}
+
+#[test]
+fn chart_and_canvas_shapes_at_2x() {
+    let th = screen::theme();
+    let data = screen::chart_data();
+    let mut pm = tiny_skia::Pixmap::new(784, 640).unwrap();
+    {
+        let mut c = SkiaCanvas::new(pm.as_mut(), Transform::scale(2.0, 2.0), false);
+        c.clear(Color::WHITE);
+        chart::draw(&mut c, Rect::new(0.0, 0.0, 392.0, 210.0), &data, &th);
+        // Shapes, a clip and a rotated label below the chart.
+        c.fill_round_rect(Rect::new(10.0, 220.0, 80.0, 30.0), 8.0, screen::ACCENT);
+        c.stroke_round_rect(Rect::new(100.5, 220.5, 80.0, 30.0), 8.0, screen::INK, 1.0);
+        c.save();
+        c.clip_rect(Rect::new(190.0, 220.0, 40.0, 30.0));
+        c.fill_round_rect(Rect::new(190.0, 220.0, 80.0, 30.0), 15.0, screen::BAR);
+        c.restore();
+        c.line(240.0, 220.0, 300.0, 250.0, screen::MUTED, 1.5);
+        c.save();
+        c.concat(&Transform::translate(330.0, 240.0).then(&Transform::rotate(-0.4)));
+        let run = shape(th.font, 12.0, "rotated");
+        c.draw_text(&run, 0.0, 0.0, screen::INK);
+        c.restore();
+        c.draw_image(&screen::thumb(), Rect::new(10.0, 260.0, 120.0, 52.0));
+    }
+    check("chart_shapes_2x", &pm);
+}
