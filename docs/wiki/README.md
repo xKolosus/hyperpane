@@ -55,8 +55,11 @@ flowchart LR
 - **Done:** window with its own title bar (Snap Layouts, DWM shadow, per-monitor DPI), text
   shaping, fields with selection, clipboard, IME and undo, lists, rows and columns, buttons,
   choice (drop-down), toggle, swatch, dialogs and popups, shortcuts, light and dark themes,
-  bar, line and sparkline charts, images, PDF output, damage-only repainting.
-- **Tested:** 13 approved pictures, 36 behaviour tests, a partial-repaint test, benchmarks.
+  bar, line and sparkline charts, images, PDF output, damage-only repainting; from InvoiceApp's
+  editor: tables with cell navigation, placeholders, clickable rows, inserting and removing
+  nodes, app-level keys.
+- **Tested:** 70 tests: 13 approved pictures (with the partial-repaint test), 36 behaviour
+  tests, 21 unit tests; benchmarks.
 - **Samples:** an order form, a settings page and a live dashboard (`examples/`).
 - **Next:** multi-line text, long-list virtualisation, a frame clock for animation, font
   fallback, AccessKit, then GPU layers. See the [roadmap](../roadmap.md).
