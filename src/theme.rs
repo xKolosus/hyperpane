@@ -47,4 +47,29 @@ impl Theme {
             font_numeric_strong: font,
         }
     }
+
+    /// Light text on near-black, for dark mode. The same roles as [`Theme::neutral`]; apps
+    /// pick their own colours for their widgets to match.
+    pub fn dark(font: Font) -> Theme {
+        Theme {
+            bg: Color::hex(0x17191D),
+            ink: Color::hex(0xE8EAED),
+            muted: Color::hex(0x9AA0A8),
+            accent: Color::hex(0x7AA2FF),
+            selection: Color::hex(0x2C4170),
+            error: Color::hex(0xF2726B),
+            scrollbar: Color::hex(0x9AA0A8).alpha(110),
+            grid: Color::hex(0x2B2F36),
+            axis: Color::hex(0x3B4049),
+            font,
+            font_numeric: font,
+            font_numeric_strong: font,
+        }
+    }
+
+    /// Whether the background is dark (by its luminance), for drawing that must contrast.
+    pub fn is_dark(&self) -> bool {
+        let Color { r, g, b, .. } = self.bg;
+        (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) < 128.0
+    }
 }

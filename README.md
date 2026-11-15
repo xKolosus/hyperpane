@@ -14,10 +14,11 @@ and in a document.
   scrolling list, rows and columns (clickable rows for tables), a bar chart, images. Nodes can
   be inserted at a position, moved and removed while the app runs (slots are reused), so
   tables of editable rows can change; labels are clipped to their box.
-- Keyboard for apps: `App::key` sees every key before the focused widget (F1–F24, Insert,
-  Ctrl or Alt with any letter or digit as `Key::Char`, F10 and Alt keys; AltGr stays typed
-  text), and `App::text` gets typed text while no input has focus. `Ctx::post_key_with` and
-  `post_text` script a window from inside the process.
+- Keyboard for apps: shortcuts (`Ui::add_shortcut`, from main), and on this branch
+  `App::key`, which sees every key before shortcuts and the focused widget (moving between
+  table cells; AltGr stays typed text, Alt+F4 stays with Windows), `App::text` for typed text
+  while no input has focus, `Key::Insert`, and `Ctx::post_key_with` / `post_text` to script a
+  window from inside the process. `table`: columns, header and moving between cells.
 - Licences of dependencies: BSD-3-Clause, MIT, Apache-2.0 only.
 
 First measurements against Slint and a bare Win32 window: `docs/first-measurements.md`.
@@ -42,6 +43,9 @@ powershell -File probes\gpu-cost\run.ps1      # what a GPU device or Media Found
   and damage, through `Ui`'s input methods; never the real mouse or keyboard.
 - `examples/bench.rs` (`hyperpane-bench`): first frame, memory, key to screen, full repaints
   at 1366×768, 1080p and 4K, chart draw time, as one JSON line in `out/bench.jsonl`.
-- `examples/common/screen.rs`: the neutral sample screen all three use.
+- `examples/common/screen.rs`: the order-form sample all three use, light and dark.
+- `examples/common/settings.rs` (`hyperpane-settings`): every control on one page.
+- `examples/common/dashboard.rs` (`hyperpane-dashboard`): live charts 30 times a second;
+  `--bench 10` writes per-frame costs to `out/dashboard.jsonl`.
 
 What comes next and what it costs: `docs/roadmap.md`.

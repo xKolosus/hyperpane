@@ -11,6 +11,10 @@
 
 #[path = "../examples/common/screen.rs"]
 mod screen;
+#[path = "../examples/common/settings.rs"]
+mod settings;
+#[path = "../examples/common/dashboard.rs"]
+mod dashboard;
 
 use hyperpane::canvas::{Canvas, Color, Rect, Transform};
 use hyperpane::chart;
@@ -163,7 +167,7 @@ fn field_states() -> Ui {
     let r = ui.nodes[selected].rect;
     ui.mouse_down(r.x + 11.0, r.y + 10.0, false, false);
     ui.mouse_up(r.x + 11.0, r.y + 10.0);
-    ui.key(Key::Right, Mods { shift: true, ctrl: true, alt: false }, &mut NoClip);
+    ui.key(Key::Right, Mods::CTRL_SHIFT, &mut NoClip);
     ui
 }
 
@@ -247,4 +251,132 @@ fn choice_popup_open_with_keyboard_focus() {
     )
     .unwrap();
     check("choice_popup", &crop);
+}
+
+#[test]
+fn dark_screen_dialog_and_popup() {
+    let (mut ui, ids, _) = screen::build_with(24, &screen::DARK);
+    assert!(ui.theme.is_dark());
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    check("dark_screen_1366x768", &pm);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    ui.open(ids.dialog);
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    check("dark_screen_dialog", &pm);
+    ui.close(ids.dialog);
+    while ui.focused != Some(ids.tax) {
+        ui.key(Key::Tab, Mods::default(), &mut NoClip);
+    }
+    ui.key(Key::Space, Mods::default(), &mut NoClip);
+    ui.key(Key::Down, Mods::default(), &mut NoClip);
+    let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    let crop = tiny_skia::Pixmap::from_vec(
+        full.data().chunks(1366 * 4).skip(60).take(240).flat_map(|row| row[880 * 4..1366 * 4].to_vec()).collect(),
+        tiny_skia::IntSize::from_wh(486, 240).unwrap(),
+    )
+    .unwrap();
+    check("dark_choice_popup", &crop);
+}
+
+/// Repaints only the damaged regions into `pm`, as the window does.
+fn repaint_damage(ui: &mut Ui, pm: &mut tiny_skia::Pixmap) -> usize {
+    ui.layout();
+    let damage = ui.take_damage();
+    let mut c = SkiaCanvas::new(pm.as_mut(), Transform::IDENTITY, false);
+    for r in &damage {
+        // The window rounds damage out to whole device pixels.
+        let (x0, y0) = (r.x.floor(), r.y.floor());
+        let reg = Rect::new(x0, y0, r.right().ceil() - x0, r.bottom().ceil() - y0);
+        ui.paint(&mut c, reg);
+    }
+    damage.len()
+}
+
+/// After every step, the partly repainted picture must equal a full repaint: anything drawn
+/// outside a node's damaged rectangle (focus rings, shadows) would be left behind on screen.
+/// Up to 4 levels per channel are rounding: tiny-skia blends a few edge pixels slightly
+/// differently under a partial clip than under none.
+#[test]
+fn partial_repaints_match_full_repaints() {
+    let (mut ui, ids, mut data) = screen::build(24);
+    ui.size = (1366.0, 768.0);
+    let (_, mut pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    ui.layout();
+    ui.take_damage();
+    let mut clip = NoClip;
+    type Step = Box<dyn Fn(&mut Ui, &screen::Ids, &mut Vec<screen::Line>, &mut NoClip)>;
+    let steps: Vec<(&str, Step)> = vec![
+        ("tab to a field", Box::new(|ui, _, _, c| { ui.key(Key::Tab, Mods::NONE, c); })),
+        ("tab on", Box::new(|ui, _, _, c| { for _ in 0..3 { ui.key(Key::Tab, Mods::NONE, c); } })),
+        ("tab to a button", Box::new(|ui, ids, _, c| { while ui.focused != Some(ids.cancel) { ui.key(Key::Tab, Mods::NONE, c); } })),
+        ("tab off the button", Box::new(|ui, _, _, c| { ui.key(Key::Tab, Mods::NONE, c); })),
+        ("open the dialog", Box::new(|ui, ids, _, _| ui.open(ids.dialog))),
+        ("close the dialog", Box::new(|ui, ids, _, _| ui.close(ids.dialog))),
+        ("open the choice", Box::new(|ui, ids, _, c| { ui.focus(Some(ids.tax), true); ui.key(Key::Space, Mods::NONE, c); })),
+        ("move in the popup", Box::new(|ui, _, _, c| { ui.key(Key::Down, Mods::NONE, c); })),
+        ("pick", Box::new(|ui, ids, data, c| { for e in ui.key(Key::Enter, Mods::NONE, c) { screen::handle(ui, ids, data, e); } })),
+        ("type", Box::new(|ui, ids, data, _| { ui.focus(Some(ids.qty), false); for e in ui.insert_text("5") { screen::handle(ui, ids, data, e); } })),
+        ("scroll", Box::new(|ui, ids, _, _| { let r = ui.nodes[ids.list].rect; ui.wheel(r.x + 20.0, r.y + 20.0, -2.0); })),
+    ];
+    for (name, step) in steps {
+        step(&mut ui, &ids, &mut data, &mut clip);
+        repaint_damage(&mut ui, &mut pm);
+        let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
+        let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 4)).count();
+        if bad > 0 {
+            write_png(&root().join("target/golden/partial.actual.png"), 1366, 768, pm.data());
+            write_png(&root().join("target/golden/partial.full.png"), 1366, 768, full.data());
+        }
+        assert_eq!(bad, 0, "after '{name}', {bad} pixels differ from a full repaint (target/golden/partial.*.png)");
+    }
+}
+
+#[test]
+fn settings_light_and_dark() {
+    for (name, dark) in [("settings_light", false), ("settings_dark", true)] {
+        let st = settings::State { dark, ..Default::default() };
+        let (mut ui, ids) = settings::build(&st);
+        ui.size = (900.0, 760.0);
+        ui.layout();
+        // Keyboard focus on the third swatch, so the ring shows; one toggle hovered.
+        ui.focus(Some(ids.swatches[2]), true);
+        let t = ui.nodes[ids.notify_desktop].rect;
+        ui.mouse_move(t.x + 4.0, t.y + 4.0);
+        let (_, pm) = render_offscreen(&mut ui, 900, 760, 1.0);
+        check(name, &pm);
+    }
+}
+
+#[test]
+fn dashboard_light_and_dark_after_live_ticks() {
+    for (name, pal) in [("dashboard_light", &screen::LIGHT), ("dashboard_dark", &screen::DARK)] {
+        let (mut ui, ids, data) = dashboard::build(pal);
+        for _ in 0..45 {
+            dashboard::tick(&mut ui, &ids, &data);
+        }
+        let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+        check(name, &pm);
+    }
+}
+
+#[test]
+fn dashboard_ticks_repaint_only_numbers_and_charts_and_match_a_full_repaint() {
+    let (mut ui, ids, data) = dashboard::build(&screen::LIGHT);
+    ui.size = (1366.0, 768.0);
+    let (_, mut pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    ui.layout();
+    ui.take_damage();
+    for _ in 0..5 {
+        dashboard::tick(&mut ui, &ids, &data);
+        repaint_damage(&mut ui, &mut pm);
+    }
+    let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 4)).count();
+    assert_eq!(bad, 0, "partial repaints left {bad} pixels behind");
+    dashboard::tick(&mut ui, &ids, &data);
+    ui.layout();
+    let area: f32 = ui.take_damage().iter().map(Rect::area).sum();
+    let share = area / (1366.0 * 768.0);
+    assert!(share > 0.2 && share < 0.75, "a tick repaints the charts and numbers, not the window: {:.0} %", share * 100.0);
 }

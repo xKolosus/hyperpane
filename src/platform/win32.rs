@@ -89,6 +89,9 @@ fn vk_of(key: Key) -> u16 {
             Key::Escape => VK_ESCAPE,
             Key::Space => VK_SPACE,
             Key::Insert => VK_INSERT,
+            Key::F4 => VK_F4,
+            Key::Letter(c) => c.to_ascii_uppercase() as u16,
+            Key::Digit(d) => 0x30 + d as u16,
             Key::A => 0x41,
             Key::C => 0x43,
             Key::V => 0x56,
@@ -96,7 +99,6 @@ fn vk_of(key: Key) -> u16 {
             Key::Y => 0x59,
             Key::Z => 0x5A,
             Key::F(n) => VK_F1 + (n.clamp(1, 24) as u16 - 1),
-            Key::Char(c) => c.to_ascii_uppercase() as u16,
         }
     }
 }
@@ -122,10 +124,8 @@ struct Win {
     ime_on: bool,
     tracking: bool,
     cursor: Cursor,
-    /// The `WM_CHAR` that follows a handled Ctrl/Alt shortcut is not typed text.
-    swallow_char: bool,
-    /// Set while a system key is offered to the app alone.
-    app_only: bool,
+    /// An Alt shortcut was handled: drop the WM_SYSCHAR that follows (it would beep).
+    ate_syskey: bool,
 }
 
 const BLINK: usize = 1;
@@ -368,19 +368,13 @@ impl Win {
         self.key_with(vk, Mods { shift, ctrl, alt })
     }
 
-    /// F10 and Alt combinations: only the app's shortcuts take them; anything else goes on
-    /// to Windows (Alt+F4 closes, Alt+Space opens the window menu).
-    fn sys_key_down(&mut self, vk: u16) -> bool {
-        self.app_only = true;
-        let handled = self.key_down(vk);
-        self.app_only = false;
-        handled
-    }
-
+    /// A key press with its modifiers (from the keyboard, or posted by `Ctx::post_key_with`).
+    /// The app sees it first (`App::key`: moving between table cells), then shortcuts and
+    /// the focused widget (`Ui::key`).
     fn key_with(&mut self, vk: u16, mods: Mods) -> bool {
         let Mods { ctrl, alt, .. } = mods;
         // AltGr is Ctrl+Alt on Windows: AltGr+2 is `@` on a Spanish keyboard, typed text.
-        let shortcut = (ctrl || alt) && !(ctrl && alt);
+        let altgr = ctrl && alt;
         let key = match vk {
             VK_LEFT => Key::Left,
             VK_RIGHT => Key::Right,
@@ -397,28 +391,32 @@ impl Win {
             VK_ESCAPE => Key::Escape,
             VK_SPACE => Key::Space,
             VK_INSERT => Key::Insert,
-            0x41 if ctrl && shortcut => Key::A,
-            0x43 if ctrl && shortcut => Key::C,
-            0x56 if ctrl && shortcut => Key::V,
-            0x58 if ctrl && shortcut => Key::X,
-            0x59 if ctrl && shortcut => Key::Y,
-            0x5A if ctrl && shortcut => Key::Z,
-            0x30..=0x39 | 0x41..=0x5A if shortcut => Key::Char(vk as u8 as char),
+            VK_F4 => Key::F4,
+            0x41 if ctrl && !altgr => Key::A,
+            0x43 if ctrl && !altgr => Key::C,
+            0x56 if ctrl && !altgr => Key::V,
+            0x58 if ctrl && !altgr => Key::X,
+            0x59 if ctrl && !altgr => Key::Y,
+            0x5A if ctrl && !altgr => Key::Z,
+            0x41..=0x5A if (ctrl || alt) && !altgr => Key::Letter(vk as u8 as char),
+            0x30..=0x39 if (ctrl || alt) && !altgr => Key::Digit(vk as u8 - b'0'),
             VK_F1..=VK_F24 => Key::F((vk - VK_F1 + 1) as u8),
             _ => return false,
         };
         self.input_at.get_or_insert_with(Instant::now);
         let ctx = self.ctx();
         if self.app.key(&mut self.ui, key, mods, &ctx) {
-            // A shortcut with Ctrl or Alt must not also type its character.
-            self.swallow_char = shortcut;
+            self.ate_syskey = alt;
             self.restart_blink();
             self.update();
             return true;
         }
-        if self.app_only {
+        // Alt keys and F10 come as WM_SYSKEYDOWN: take them only for our shortcuts, so
+        // Alt+F4, Alt+Space and menu access keep working.
+        if (alt || key == Key::F(10)) && !self.ui.has_shortcut(key, mods) {
             return false;
         }
+        self.ate_syskey = alt;
         let ev = self.ui.key(key, mods, &mut WinClipboard(self.hwnd));
         self.dispatch(ev);
         self.restart_blink();
@@ -639,21 +637,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             return 0;
         }
-        WM_KEYDOWN => {
-            st.swallow_char = false;
+        WM_SYSCHAR if std::mem::take(&mut st.ate_syskey) => return 0,
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
             if st.key_down(wp as u16) {
                 return 0;
             }
         }
-        // F10 and Alt combinations arrive as system keys; a handled one never opens the
-        // window menu.
-        WM_SYSKEYDOWN => {
-            st.swallow_char = false;
-            if st.sys_key_down(wp as u16) {
-                return 0;
-            }
-        }
-        WM_SYSCHAR if std::mem::take(&mut st.swallow_char) => return 0,
         WM_HP_KEY => {
             let m = Mods { shift: lp & 1 != 0, ctrl: lp & 2 != 0, alt: lp & 4 != 0 };
             st.key_with(wp as u16, m);
@@ -798,8 +787,7 @@ pub fn run(opts: Options, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
             ime_on: true,
             tracking: false,
             cursor: Cursor::Arrow,
-            swallow_char: false,
-            app_only: false,
+            ate_syskey: false,
         });
         let ptr = Box::into_raw(st);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);

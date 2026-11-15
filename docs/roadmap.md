@@ -221,6 +221,28 @@ numbers in `hyperpane-bench`. Each stresses something the order form does not:
 They are added as their widgets land: the table with virtualisation, the dashboard with the
 timeline, the reader with wrapping, the settings page with the dark theme.
 
+## What the dashboard sample measured (2026-11-15, dev PC)
+
+`hyperpane-dashboard --bench 10`, live data 30 times a second, median of two runs:
+
+| | 1366×768 | 1920×1040 |
+|---|---|---|
+| CPU time to render one update's damage | 7.1–7.4 ms (p95 ≈10) | 9.6–9.8 ms |
+| Pixels repainted per update | 841,064 (80 % of the window) | 1,703,850 |
+| Update to pixels presented | 7.8–8.1 ms | 10.7–10.9 ms |
+| Full frame offscreen | 10.3 ms at 1080p | 31 ms at 4K, 200 % |
+
+What it teaches:
+- **This is the case the CPU/GPU rule is for.** The chart layers redraw on every frame and
+  cost more than a quarter of a 60 Hz frame, so they would be promoted on this PC. The
+  F555L will be 2–2.5× slower: 15–25 ms per update, over budget on the CPU.
+- **Damage merging is too coarse.** More than eight damaged rectangles are merged into their
+  union, so twenty small updated nodes repaint 80 % of the window. Merging into a few
+  bands, or presenting more rectangles, would cut the CPU cost before any GPU is involved.
+- **`SetTimer` is not a frame clock.** A 33 ms timer fires on the 15.6 ms system tick (about
+  every 47 ms): only about 21 updates a second arrived. The animation timeline must pace
+  frames with `DwmFlush` or a waitable timer.
+
 ## Gaps found by the test harness
 
 - **Font fallback.** A character missing from the app's fonts draws as an empty box: the
@@ -229,6 +251,10 @@ timeline, the reader with wrapping, the settings page with the dark theme.
   through DirectWrite's `IDWriteFontFallback` (shaped by rustybuzz with the bytes DirectWrite
   returns). Required before a real IME is tested. About 1 week.
 - **A stray control character deleted the selection** (`TextEdit::insert`). Fixed, with a test.
+- **Partial repaints left pixels behind**: borders stroked across a node's edge and focus
+  rings outside it were not in its damage, and a scroll left the old scrollbar thumb. Found
+  by comparing partial repaints with a full repaint after each step; fixed, and that
+  comparison is now a test (it also runs over dashboard updates).
 
 ## Order
 

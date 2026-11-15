@@ -224,11 +224,12 @@ pub struct Choice {
     pub font: Font,
     pub size: f32,
     pub color: Color,
-    /// Fill of the hovered choice and of hovered options in the popup.
-    pub hover_fill: Color,
-    /// The popup's background and border.
-    pub popup_fill: Color,
-    pub popup_border: Color,
+    /// Fill of the hovered choice and of hovered options in the popup; `None`: the theme's
+    /// grid colour.
+    pub hover_fill: Option<Color>,
+    /// The popup's background and border; `None`: the theme's background and axis colours.
+    pub popup_fill: Option<Color>,
+    pub popup_border: Option<Color>,
     label: TextRun,
     popup: Option<Id>,
     items: Vec<Id>,
@@ -243,9 +244,9 @@ impl Choice {
             font,
             size,
             color,
-            hover_fill: Color::hex(0xEEF0F3),
-            popup_fill: Color::WHITE,
-            popup_border: Color::hex(0xD5D8DD),
+            hover_fill: None,
+            popup_fill: None,
+            popup_border: None,
             label: shape(font, size, options.get(selected).copied().unwrap_or("")),
             popup: None,
             items: Vec::new(),
@@ -263,6 +264,37 @@ impl Choice {
             return None;
         }
         (1..=n).map(|k| (self.selected + k) % n).find(|&i| self.options[i].to_lowercase().starts_with(&t))
+    }
+}
+
+/// An on/off switch. A click, Space or Enter flips it and sends `UiEvent::Changed`.
+#[derive(Clone, Copy, Debug)]
+pub struct Toggle {
+    pub on: bool,
+    /// Track colours; `None`: the theme's accent (on) and axis (off).
+    pub on_color: Option<Color>,
+    pub off_color: Option<Color>,
+}
+
+impl Toggle {
+    pub fn new(on: bool) -> Toggle {
+        Toggle { on, on_color: None, off_color: None }
+    }
+}
+
+/// A colour to pick. Swatches with the same `group` act like radio buttons: picking one
+/// (click, Space, Enter, or an arrow key from a neighbour) unselects the others and sends
+/// `UiEvent::Changed(picked)`.
+#[derive(Clone, Copy, Debug)]
+pub struct Swatch {
+    pub color: Color,
+    pub group: u32,
+    pub selected: bool,
+}
+
+impl Swatch {
+    pub fn new(color: Color, group: u32, selected: bool) -> Swatch {
+        Swatch { color, group, selected }
     }
 }
 
@@ -323,6 +355,9 @@ pub enum Kind {
     List {
         scroll: f32,
         content: f32,
+        /// Where the scrollbar thumb was drawn (empty when the content fits), so a scroll
+        /// repaints its old place too.
+        thumb: Rect,
     },
     Text(Label),
     Button(Button),
@@ -330,6 +365,8 @@ pub enum Kind {
     /// Custom drawing through the canvas: charts, images, diagrams.
     Paint(PaintFn),
     Choice(Box<Choice>),
+    Toggle(Toggle),
+    Swatch(Swatch),
 }
 
 pub struct Node {
@@ -353,6 +390,7 @@ impl Node {
             Kind::Button(b) => b.label.text(),
             Kind::Field(f) => f.text(),
             Kind::Choice(c) => c.selected_text(),
+            Kind::Toggle(_) | Kind::Swatch(_) => "",
             _ => "",
         }
     }
@@ -367,6 +405,8 @@ pub enum UiEvent {
     Cancel(Id),
     /// An overlay closed itself (Esc, or a press outside it); not sent for [`Ui::close`].
     Closed(Id),
+    /// A shortcut bound to `ShortcutTarget::Action(n)` was pressed.
+    Action(u32),
 }
 
 pub trait Clipboard {
@@ -391,6 +431,7 @@ pub enum Key {
     Escape,
     Space,
     Insert,
+    F4,
     /// Ctrl with A, C, V, X, Y or Z (the editing shortcuts fields handle themselves).
     A,
     C,
@@ -398,11 +439,79 @@ pub enum Key {
     X,
     Y,
     Z,
-    /// A function key, F1 to F24.
+    /// Another letter, upper case, pressed with Ctrl or Alt (shortcuts). Ctrl+A/C/V/X/Y/Z
+    /// keep their own variants above.
+    Letter(char),
+    /// A digit key, pressed with Ctrl or Alt.
+    Digit(u8),
+    /// F1 to F24 (F4 is `Key::F4`).
     F(u8),
-    /// Any other letter (upper case) or digit pressed with Ctrl or Alt: Ctrl K, Ctrl 1.
-    /// Without a modifier, letters and digits arrive as typed text instead.
-    Char(char),
+}
+
+/// A key with modifiers, to bind to a button or an action: `Shortcut::parse("Ctrl+Shift+K")`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shortcut {
+    pub key: Key,
+    pub mods: Mods,
+}
+
+impl Shortcut {
+    /// Parses `Ctrl+S`, `Ctrl+Shift+Z`, `Alt+1`, `F5`, `Ctrl+Enter`, `Esc` (case-insensitive).
+    pub fn parse(s: &str) -> Option<Shortcut> {
+        let mut mods = Mods::default();
+        let mut key = None;
+        for part in s.split('+').map(str::trim) {
+            match part.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => mods.ctrl = true,
+                "shift" => mods.shift = true,
+                "alt" => mods.alt = true,
+                p => key = Some(Shortcut::key_named(p)?),
+            }
+        }
+        Some(Shortcut { key: key?, mods })
+    }
+
+    fn key_named(p: &str) -> Option<Key> {
+        Some(match p {
+            "left" => Key::Left,
+            "right" => Key::Right,
+            "up" => Key::Up,
+            "down" => Key::Down,
+            "home" => Key::Home,
+            "end" => Key::End,
+            "pageup" | "pgup" => Key::PageUp,
+            "pagedown" | "pgdn" => Key::PageDown,
+            "backspace" => Key::Backspace,
+            "delete" | "del" => Key::Delete,
+            "tab" => Key::Tab,
+            "enter" | "return" => Key::Enter,
+            "escape" | "esc" => Key::Escape,
+            "space" => Key::Space,
+            "a" => Key::A,
+            "c" => Key::C,
+            "v" => Key::V,
+            "x" => Key::X,
+            "y" => Key::Y,
+            "z" => Key::Z,
+            p if p.len() == 1 && p.as_bytes()[0].is_ascii_alphabetic() => Key::Letter(p.as_bytes()[0].to_ascii_uppercase() as char),
+            p if p.len() == 1 && p.as_bytes()[0].is_ascii_digit() => Key::Digit(p.as_bytes()[0] - b'0'),
+            p if p.starts_with('f') && p.len() > 1 => match p[1..].parse::<u8>().ok()? {
+                4 => Key::F4,
+                n @ 1..=24 => Key::F(n),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// What a shortcut does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShortcutTarget {
+    /// Clicks a button (it must be shown and in the top layer): `UiEvent::Clicked(id)`.
+    Click(Id),
+    /// An app action, `UiEvent::Action(n)`, while no modal overlay is open.
+    Action(u32),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -414,8 +523,10 @@ pub struct Mods {
 
 impl Mods {
     pub const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-    pub const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
     pub const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
+    pub const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
+    pub const CTRL_SHIFT: Mods = Mods { shift: true, ctrl: true, alt: false };
+    pub const ALT: Mods = Mods { shift: false, ctrl: false, alt: true };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -447,12 +558,13 @@ pub struct Ui {
     /// Events raised while handling input that returns none (a press that closed a popup),
     /// for the platform to collect with [`Ui::take_events`].
     events: Vec<UiEvent>,
+    shortcuts: Vec<(Shortcut, ShortcutTarget)>,
 }
 
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new() }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new() }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -544,7 +656,7 @@ impl Ui {
         self.add(parent, Kind::Column, style)
     }
     pub fn list(&mut self, parent: Id, style: Style) -> Id {
-        self.add(parent, Kind::List { scroll: 0.0, content: 0.0 }, style)
+        self.add(parent, Kind::List { scroll: 0.0, content: 0.0, thumb: Rect::default() }, style)
     }
     pub fn text(&mut self, parent: Id, label: Label, style: Style) -> Id {
         self.add(parent, Kind::Text(label), style)
@@ -560,6 +672,56 @@ impl Ui {
     }
     pub fn choice(&mut self, parent: Id, c: Choice, style: Style) -> Id {
         self.add(parent, Kind::Choice(Box::new(c)), style)
+    }
+    /// An on/off switch; its natural size is 36×20.
+    pub fn toggle(&mut self, parent: Id, t: Toggle, style: Style) -> Id {
+        self.add(parent, Kind::Toggle(t), style)
+    }
+    /// A colour swatch; its natural size is 24×24.
+    pub fn swatch(&mut self, parent: Id, sw: Swatch, style: Style) -> Id {
+        self.add(parent, Kind::Swatch(sw), style)
+    }
+
+    pub fn toggle_on(&self, id: Id) -> bool {
+        matches!(self.nodes[id].kind, Kind::Toggle(Toggle { on: true, .. }))
+    }
+
+    /// Sets a toggle from the app (no event).
+    pub fn set_toggle(&mut self, id: Id, on: bool) {
+        if let Kind::Toggle(t) = &mut self.nodes[id].kind {
+            if t.on != on {
+                t.on = on;
+                self.nodes[id].dirty = true;
+            }
+        }
+    }
+
+    /// The swatches of a group, in tree order of creation.
+    pub fn swatch_group(&self, group: u32) -> Vec<Id> {
+        (0..self.nodes.len()).filter(|&i| matches!(self.nodes[i].kind, Kind::Swatch(Swatch { group: g, .. }) if g == group)).collect()
+    }
+
+    /// The selected swatch of a group.
+    pub fn swatch_selected(&self, group: u32) -> Option<Id> {
+        self.swatch_group(group).into_iter().find(|&i| matches!(self.nodes[i].kind, Kind::Swatch(Swatch { selected: true, .. })))
+    }
+
+    /// Selects a swatch and unselects the rest of its group (no event). Returns whether
+    /// the selection changed.
+    pub fn select_swatch(&mut self, id: Id) -> bool {
+        let Kind::Swatch(sw) = self.nodes[id].kind else { return false };
+        if sw.selected {
+            return false;
+        }
+        for other in self.swatch_group(sw.group) {
+            if let Kind::Swatch(o) = &mut self.nodes[other].kind {
+                if o.selected != (other == id) {
+                    o.selected = other == id;
+                    self.nodes[other].dirty = true;
+                }
+            }
+        }
+        true
     }
 
     pub fn choice_ref(&self, id: Id) -> Option<&Choice> {
@@ -609,6 +771,54 @@ impl Ui {
             self.nodes[id].dirty = true;
         }
     }
+    // ---- shortcuts ------------------------------------------------------------------
+
+    /// Binds a shortcut (`"Ctrl+S"`, `"F5"`, `"Alt+1"`). Returns false if it does not parse.
+    /// A later binding of the same keys replaces the earlier one.
+    pub fn add_shortcut(&mut self, keys: &str, target: ShortcutTarget) -> bool {
+        let Some(sc) = Shortcut::parse(keys) else { return false };
+        self.shortcuts.retain(|(s, _)| *s != sc);
+        self.shortcuts.push((sc, target));
+        true
+    }
+
+    pub fn remove_shortcut(&mut self, keys: &str) {
+        if let Some(sc) = Shortcut::parse(keys) {
+            self.shortcuts.retain(|(s, _)| *s != sc);
+        }
+    }
+
+    /// Whether a key would trigger a shortcut now (the window asks before taking an Alt key
+    /// from Windows, so Alt+F4 and the system menu keep working).
+    pub fn has_shortcut(&self, key: Key, m: Mods) -> bool {
+        self.shortcut_for(key, m).is_some()
+    }
+
+    fn shortcut_for(&self, key: Key, m: Mods) -> Option<UiEvent> {
+        let sc = Shortcut { key, mods: m };
+        let (_, target) = self.shortcuts.iter().find(|(s, _)| *s == sc)?;
+        let top = self.top_overlay().unwrap_or(self.root);
+        let modal = self.open.iter().any(|l| l.o.modal);
+        match *target {
+            ShortcutTarget::Click(id) => (self.is_shown(id) && self.layer_of(id) == top).then_some(UiEvent::Clicked(id)),
+            ShortcutTarget::Action(n) => (!modal).then_some(UiEvent::Action(n)),
+        }
+    }
+
+    /// Keys a focused text field uses itself; they reach the field before any shortcut.
+    fn field_uses(key: Key, m: Mods) -> bool {
+        if m.alt {
+            return false;
+        }
+        match key {
+            Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End | Key::Backspace | Key::Delete => true,
+            Key::A | Key::C | Key::V | Key::X | Key::Y | Key::Z => m.ctrl,
+            Key::Space | Key::Letter(_) | Key::Digit(_) => !m.ctrl,
+            Key::Enter | Key::Escape => !m.ctrl && !m.shift,
+            _ => false,
+        }
+    }
+
     // ---- overlays -------------------------------------------------------------------
 
     /// Creates a hidden overlay; its root is a column styled by `style` (fill, radius,
@@ -707,7 +917,9 @@ impl Ui {
 
     fn open_choice(&mut self, id: Id) {
         let Kind::Choice(c) = &self.nodes[id].kind else { return };
-        let (n, sel, font, size, color, hover, fill, border) = (c.options.len(), c.selected, c.font, c.size, c.color, c.hover_fill, c.popup_fill, c.popup_border);
+        let th = &self.theme;
+        let (n, sel, font, size, color) = (c.options.len(), c.selected, c.font, c.size, c.color);
+        let (hover, fill, border) = (c.hover_fill.unwrap_or(th.grid), c.popup_fill.unwrap_or(th.bg), c.popup_border.unwrap_or(th.axis));
         if n == 0 {
             return;
         }
@@ -748,6 +960,19 @@ impl Ui {
         if let Some(&it) = items.get(sel) {
             let kb = self.focus_visible;
             self.focus(Some(it), kb);
+        }
+    }
+
+    /// A toggle flips; a swatch is picked. `Changed` when something changed.
+    fn flip(&mut self, id: Id) -> Option<UiEvent> {
+        match &mut self.nodes[id].kind {
+            Kind::Toggle(t) => {
+                t.on = !t.on;
+                self.nodes[id].dirty = true;
+                Some(UiEvent::Changed(id))
+            }
+            Kind::Swatch(_) => self.select_swatch(id).then_some(UiEvent::Changed(id)),
+            _ => None,
         }
     }
 
@@ -889,6 +1114,8 @@ impl Ui {
             },
             Kind::Field(f) => (80.0, f.font.line_height(f.size)),
             Kind::Choice(c) => (c.label.width + 22.0, c.font.line_height(c.size)),
+            Kind::Toggle(_) => (36.0, 20.0),
+            Kind::Swatch(_) => (24.0, 24.0),
             _ => (0.0, 0.0),
         };
         w += s.pad[0] + s.pad[2];
@@ -939,13 +1166,23 @@ impl Ui {
     fn arrange(&mut self, id: Id, r: Rect, clip: Rect) {
         let vis = r.intersect(&clip).unwrap_or(Rect::new(r.x, r.y, 0.0, 0.0));
         {
+            // How far this node draws outside its rectangle: a border is stroked across the
+            // edge, a focus ring sits outside it (swatches: 6.5 px plus the stroke).
             let n = &mut self.nodes[id];
+            let reach = match n.kind {
+                Kind::Button(_) | Kind::Choice(_) | Kind::Toggle(_) => 5.0,
+                Kind::Swatch(_) => 8.0,
+                Kind::Field(_) => 2.0,
+                _ if n.style.border.is_some() => 1.0,
+                _ => 0.0,
+            };
+            let grow = |v: Rect| if reach > 0.0 { v.inset(-reach, -reach, -reach, -reach) } else { v };
             if n.rect != r || n.dirty {
                 if !n.vis.is_empty() && n.vis != vis {
-                    self.damage.push(n.vis);
+                    self.damage.push(grow(n.vis));
                 }
                 if !vis.is_empty() && n.visible {
-                    self.damage.push(vis);
+                    self.damage.push(grow(vis));
                 }
                 n.dirty = false;
             }
@@ -961,9 +1198,18 @@ impl Ui {
                 let total = self.flow_extent(id);
                 let max = (total - content.h).max(0.0);
                 let scroll = scroll.clamp(0.0, max);
-                if let Kind::List { scroll: s, content: c } = &mut self.nodes[id].kind {
+                let thumb = list_thumb(r, content, scroll, total);
+                if let Kind::List { scroll: s, content: c, thumb: t } = &mut self.nodes[id].kind {
                     *s = scroll;
                     *c = total;
+                    if *t != thumb {
+                        for d in [*t, thumb] {
+                            if let Some(d) = d.inset(-1.0, -1.0, -1.0, -1.0).intersect(&clip) {
+                                self.damage.push(d);
+                            }
+                        }
+                        *t = thumb;
+                    }
                 }
                 let inner = clip.intersect(&content).unwrap_or(Rect::new(content.x, content.y, 0.0, 0.0));
                 self.flow(id, Rect::new(content.x, content.y, content.w, total.max(content.h)), inner, false, -scroll);
@@ -1131,9 +1377,37 @@ impl Ui {
                 }
             }
             Kind::Field(f) => self.paint_field(c, f, content, focused),
+            Kind::Toggle(t) => {
+                let th = &self.theme;
+                let track = Rect::new(content.x, content.y + (content.h - 20.0) / 2.0, 36.0f32.min(content.w), 20.0);
+                let col = if t.on { t.on_color.unwrap_or(th.accent) } else { t.off_color.unwrap_or(th.axis) };
+                c.fill_round_rect(track, 10.0, col);
+                if self.hovered == Some(id) {
+                    c.fill_round_rect(track, 10.0, th.ink.alpha(18));
+                }
+                let kx = if t.on { track.right() - 18.0 } else { track.x + 2.0 };
+                c.fill_round_rect(Rect::new(kx, track.y + 2.0, 16.0, 16.0), 8.0, Color::WHITE);
+                if focused && self.focus_visible {
+                    c.stroke_round_rect(track.inset(-3.0, -3.0, -3.0, -3.0), 13.0, th.ink, 2.0);
+                }
+            }
+            Kind::Swatch(sw) => {
+                let th = &self.theme;
+                let d = content.w.min(content.h);
+                let dot = Rect::new(content.x + (content.w - d) / 2.0, content.y + (content.h - d) / 2.0, d, d);
+                if sw.selected {
+                    c.stroke_round_rect(dot.inset(-3.5, -3.5, -3.5, -3.5), d / 2.0 + 3.5, th.ink, 2.0);
+                }
+                c.fill_round_rect(dot, d / 2.0, sw.color);
+                // A hairline so white on white (or black on black) still shows.
+                c.stroke_round_rect(dot.inset(0.5, 0.5, 0.5, 0.5), d / 2.0 - 0.5, th.ink.alpha(40), 1.0);
+                if focused && self.focus_visible {
+                    c.stroke_round_rect(dot.inset(-6.5, -6.5, -6.5, -6.5), d / 2.0 + 6.5, th.accent, 2.0);
+                }
+            }
             Kind::Choice(ch) => {
                 if self.hovered == Some(id) {
-                    c.fill_round_rect(r, s.radius, ch.hover_fill);
+                    c.fill_round_rect(r, s.radius, ch.hover_fill.unwrap_or(self.theme.grid));
                     if let Some((w, col)) = border {
                         c.stroke_round_rect(r, s.radius, col, w);
                     }
@@ -1159,7 +1433,7 @@ impl Ui {
                 p(c, content);
                 c.restore();
             }
-            Kind::List { scroll, content: total } => {
+            Kind::List { thumb, .. } => {
                 c.save();
                 c.clip_rect(content);
                 let inner = region.intersect(&content).unwrap_or_default();
@@ -1167,11 +1441,8 @@ impl Ui {
                     self.paint_node(k, c, inner);
                 }
                 c.restore();
-                if *total > content.h + 0.5 {
-                    // A thin scrollbar in the last pixels of the padding.
-                    let h = (content.h * content.h / total).max(24.0);
-                    let y = content.y + (content.h - h) * (scroll / (total - content.h));
-                    c.fill_round_rect(Rect::new(r.right() - 6.0, y, 4.0, h), 2.0, self.theme.scrollbar);
+                if !thumb.is_empty() {
+                    c.fill_round_rect(*thumb, 2.0, self.theme.scrollbar);
                 }
                 return;
             }
@@ -1239,7 +1510,7 @@ impl Ui {
     pub fn interactive_at(&self, x: f32, y: f32) -> Option<Id> {
         let mut at = self.hit(x, y);
         while let Some(id) = at {
-            if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Field(_) | Kind::Choice(_)) || self.nodes[id].style.click {
+            if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Field(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_)) || self.nodes[id].style.click {
                 return Some(id);
             }
             at = self.nodes[id].parent;
@@ -1260,7 +1531,7 @@ impl Ui {
 
     fn is_focusable(&self, id: Id) -> bool {
         match &self.nodes[id].kind {
-            Kind::Field(_) | Kind::Choice(_) => true,
+            Kind::Field(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_) => true,
             Kind::Button(b) => b.focusable,
             _ => false,
         }
@@ -1458,7 +1729,7 @@ impl Ui {
                 self.reshape_field(id);
             }
             Kind::Button(b) if b.focusable => self.focus(Some(id), false),
-            Kind::Choice(_) => self.focus(Some(id), false),
+            Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_) => self.focus(Some(id), false),
             _ => {}
         }
     }
@@ -1476,6 +1747,7 @@ impl Ui {
                 self.open_choice(pressed);
                 None
             }
+            Kind::Toggle(_) | Kind::Swatch(_) => self.flip(pressed),
             _ if self.nodes[pressed].style.click => Some(UiEvent::Clicked(pressed)),
             _ => None,
         }
@@ -1492,9 +1764,19 @@ impl Ui {
 
     pub fn key(&mut self, key: Key, m: Mods, clip: &mut dyn Clipboard) -> Vec<UiEvent> {
         let mut ev = Vec::new();
-        if key == Key::Tab {
+        if key == Key::Tab && !m.ctrl && !m.alt {
             self.tab(m.shift);
             return ev;
+        }
+        // A focused field keeps its editing keys; a focused button or choice keeps Enter and
+        // Space (as a default button yields to the focused one on Windows).
+        let control_first = self.focused.is_some_and(|f| matches!(self.nodes[f].kind, Kind::Button(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_))) && matches!(key, Key::Enter | Key::Space) && m == Mods::NONE;
+        let field_first = (self.focused_field().is_some() && Ui::field_uses(key, m)) || control_first;
+        if !field_first {
+            if let Some(e) = self.shortcut_for(key, m) {
+                ev.push(e);
+                return ev;
+            }
         }
         if let Some(l) = self.open.last() {
             let (root, o) = (l.root, l.o);
@@ -1516,10 +1798,35 @@ impl Ui {
             }
             return ev;
         }
+        match self.nodes[id].kind {
+            Kind::Toggle(_) => {
+                if matches!(key, Key::Space | Key::Enter) {
+                    ev.extend(self.flip(id));
+                }
+                return ev;
+            }
+            Kind::Swatch(sw) => {
+                match key {
+                    Key::Space | Key::Enter => ev.extend(self.flip(id)),
+                    Key::Left | Key::Right | Key::Up | Key::Down => {
+                        let group = self.swatch_group(sw.group);
+                        let i = group.iter().position(|&g| g == id).unwrap_or(0);
+                        let to = if matches!(key, Key::Left | Key::Up) { (i + group.len() - 1) % group.len() } else { (i + 1) % group.len() };
+                        let next = group[to];
+                        let kb = self.focus_visible;
+                        self.focus(Some(next), kb);
+                        ev.extend(self.flip(next));
+                    }
+                    _ => {}
+                }
+                return ev;
+            }
+            _ => {}
+        }
         if let Kind::Choice(c) = &self.nodes[id].kind {
             let (sel, n) = (c.selected, c.options.len());
             match key {
-                Key::Enter | Key::Space | Key::F(4) => self.open_choice(id),
+                Key::Enter | Key::Space | Key::F4 => self.open_choice(id),
                 // Left and Right too: in a table row, Up and Down usually move between rows.
                 Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End if n > 0 => {
                     let to = match key {
@@ -1658,6 +1965,17 @@ impl Ui {
             self.nodes[id].dirty = true;
         }
     }
+}
+
+/// The scrollbar thumb of a list: a thin bar in the last pixels of its padding, empty
+/// when the content fits.
+fn list_thumb(r: Rect, content: Rect, scroll: f32, total: f32) -> Rect {
+    if total <= content.h + 0.5 {
+        return Rect::default();
+    }
+    let h = (content.h * content.h / total).max(24.0);
+    let y = content.y + (content.h - h) * (scroll / (total - content.h));
+    Rect::new(r.right() - 6.0, y, 4.0, h)
 }
 
 /// A soft shadow under an overlay: rings of low alpha, a little lower than the rectangle.
