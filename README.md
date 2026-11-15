@@ -14,4 +14,4 @@ and in a document.
 - Licences of dependencies: BSD-3-Clause, MIT, Apache-2.0 only.
 
 First measurements against Slint and a bare Win32 window: `docs/first-measurements.md`.
-Used by InvoiceApp (`D:\code\invoiceapp-slint\tools\hyperpane-factura`).
+Used by InvoiceApp (`D:\code\invoiceapp\tools\hyperpane-factura`).
