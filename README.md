@@ -13,6 +13,9 @@ and in a document.
   a scrolling list, rows and columns, a bar chart, images.
 - Licences of dependencies: BSD-3-Clause, MIT, Apache-2.0 only.
 
+**How it works, how it uses the CPU and GPU, and how it compares with GPUI and Slint:
+[`docs/wiki`](docs/wiki/README.md).**
+
 First measurements against Slint and a bare Win32 window: `docs/first-measurements.md`.
 Used by InvoiceApp (`D:\code\invoiceapp\tools\hyperpane-factura`).
 

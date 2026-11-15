@@ -1,0 +1,128 @@
+# The CPU and the GPU
+
+[← Wiki home](README.md)
+
+**Today everything is drawn on the CPU.** This page explains why that is the default, what
+it costs, where it stops being enough, and the exact rule by which parts of a window will be
+moved to the GPU.
+
+## Why the CPU by default
+
+A GPU device is the most expensive thing a desktop app can create, and most screens do not
+need one. Measured on the dev PC (`probes/gpu-cost`, one step per fresh process):
+
+| What the process creates | Time | Private memory |
+|---|---|---|
+| A whole Hyperpane window, first frame on screen | 86 ms | 7.0 MB in total |
+| A D3D11 device | +201 ms | +54 MB |
+| D3D11 + a swap chain, or + Direct2D | +210–215 ms | +55 MB |
+| A wgpu device (DX12) | +331 ms | +322 MB |
+| A wgpu device (Vulkan) | +696 ms | +258 MB |
+
+Forms, lists, text and dialogs change a few thousand pixels at a time. The CPU does that in
+well under a millisecond, with no device, no driver and no shader compilation. That is how
+Hyperpane starts at the floor of a bare window and stays at 7 MB.
+
+## What the CPU path costs
+
+```mermaid
+flowchart LR
+    subgraph cpu["One frame on the CPU"]
+        L["layout<br/>≈0.1 ms"] --> D["damage + merge"]
+        D --> P["paint the damaged rectangles<br/>with tiny-skia into the DIB"]
+        P --> B["BitBlt them<br/>to the window"]
+    end
+```
+
+| Work | Dev PC | F555L, estimated (2–2.5× slower) |
+|---|---|---|
+| A keystroke in a form (≈20,000 px) | 0.15 ms render, 0.58 ms to screen | ≈0.4 ms |
+| Full repaint 1366×768 | 2.7 ms | ≈6 ms |
+| Full repaint 1920×1080 | 3.9 ms | ≈9 ms |
+| Full repaint 3840×2160 at 200 % | 12.4 ms | ≈28 ms |
+| Live dashboard update (charts, 625k px) at 1366×768 | 5.1–5.2 ms | ≈12 ms |
+| Live dashboard update at 1920×1040 | 7.9–8.3 ms | ≈18 ms |
+| The same dashboard, full 4K frame | 31 ms | ≈70 ms |
+
+Cost grows with the pixels covered and the anti-aliased edges drawn, not with the number of
+widgets. A 60 Hz frame has 16.7 ms. **Static or partly changing screens are always fine on the
+CPU. Large areas redrawn on every frame are not**, at 4K first, and on the F555L already at
+1080p.
+
+## How GPU layers plug in (planned)
+
+The unit is a **layer**, not the window. The window's tree stays on the CPU; one heavy node (a
+chart that animates, a diagram that pans, a video) can get its own GPU surface placed over its
+rectangle.
+
+```mermaid
+flowchart TB
+    subgraph window["One window"]
+        direction TB
+        CPUL["CPU layer: the whole tree<br/>tiny-skia → DIB → BitBlt<br/>(text, forms, lists, dialogs)"]
+        GPUL["GPU layer: one heavy node<br/>Direct2D or vello → swap chain"]
+    end
+    DComp["DirectComposition<br/>stacks the layers, clips the GPU one<br/>to the node's rectangle"]
+    CPUL --> DComp
+    GPUL --> DComp
+    DComp --> Screen[(Screen)]
+```
+
+- The node draws through the same `Canvas` trait. Only its backend changes: tiny-skia, or a
+  GPU canvas (Direct2D on the D3D11 device on Windows, or vello on wgpu). Widget code, layout,
+  input, focus and damage are unchanged.
+- The GPU device is created **in the background** when the first layer is promoted. Until it
+  is ready, the CPU keeps drawing that node.
+- If no device can be had (remote desktop, the Basic Render Driver, a failed driver), the CPU
+  path keeps working; it is always complete.
+- Recommendation, pending the F555L: Direct2D first on Windows (ships with Windows, about
+  1/6 of wgpu's memory here); vello on wgpu when another OS arrives.
+
+## The rule: who draws what
+
+Each paint node says what it needs:
+
+| Hint | Meaning |
+|---|---|
+| `Render::Cpu` | Always the CPU: stills, anything that must match its PDF exactly. |
+| `Render::Auto` (default) | The CPU until the measurements say otherwise. |
+| `Render::Gpu` | Needs the GPU to work at all: hardware video above 720p, shaders, 3D. |
+
+For `Auto`, the renderer times each layer on every frame and keeps the last 30 frames. With
+`B` the display's frame budget (16.7 ms at 60 Hz):
+
+```mermaid
+stateDiagram-v2
+    [*] --> CPU
+    CPU --> Waiting: redrawn on ≥20 of the last 30 frames<br/>and median CPU time > B/4 (≈4 ms)
+    Waiting --> GPU: device ready (created in the background)
+    Waiting --> CPU: device failed, or no hardware adapter
+    GPU --> CPU: 2 s without a redraw,<br/>or median time < B/10
+    CPU --> DropDevice: 10 s with no GPU layer left
+    DropDevice --> CPU: device and its memory released
+```
+
+Why this is safe and precise:
+
+- **It is measured on the machine itself.** On the dev PC a dashboard update (5 ms) is just
+  over the line, while a 1080p animation that costs 4 ms stays on the CPU. On the F555L both
+  are promoted. The same app does the right thing on both.
+- **Static views never qualify**, however large: they do not redraw on 20 of 30 frames.
+- **The gap between B/4 and B/10, and the 2 s wait,** stop a layer from flapping.
+- **The device goes away** when nothing needs it, so the memory comes back.
+- **It is testable:** the rule is a pure function from (hint, last 30 frame times, redraw
+  count, device state) to CPU or GPU. It is unit-tested on frame-time traces recorded on both
+  devices; `hyperpane-bench` records every promotion and demotion; a debug overlay tints GPU
+  layers.
+
+## Animation and video on this model
+
+- **Animation** (planned): a timeline in `Ui` advances only the animated nodes and damages
+  only them, paced by `DwmFlush`. The dashboard showed that `SetTimer` is not a frame clock:
+  a 33 ms timer fires on the 15.6 ms system tick, so it delivered about 21 updates a second
+  instead of 30.
+- **Video** (planned): small videos decode on the CPU (Media Foundation's source reader into
+  an image); large ones play through `IMFMediaEngine` into a GPU layer. Starting Media
+  Foundation costs 0.5 ms and no memory (measured).
+
+See the [roadmap](../roadmap.md) for each part's cost and order.
