@@ -513,6 +513,10 @@ pub struct Ui {
     pub caret_on: bool,
     damage: Vec<Rect>,
     selecting: bool,
+    /// The list whose scrollbar is under the pointer (drawn wider).
+    bar_hover: Option<Id>,
+    /// Dragging a list's scrollbar thumb: the list, and where in the thumb it was grabbed.
+    bar_drag: Option<(Id, f32)>,
     overlays: Vec<(Id, Overlay)>,
     open: Vec<Layer>,
     /// Option buttons of choice popups: (choice, index).
@@ -526,7 +530,7 @@ pub struct Ui {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new() }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, bar_hover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new() }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -1062,7 +1066,8 @@ impl Ui {
                 let total = self.flow_extent(id);
                 let max = (total - content.h).max(0.0);
                 let scroll = scroll.clamp(0.0, max);
-                let thumb = list_thumb(r, content, scroll, total);
+                let wide = self.bar_hover == Some(id) || self.bar_drag.is_some_and(|d| d.0 == id);
+                let thumb = list_thumb(r, content.h, scroll, total, wide);
                 if let Kind::List { scroll: s, content: c, thumb: t } = &mut self.nodes[id].kind {
                     *s = scroll;
                     *c = total;
@@ -1299,7 +1304,9 @@ impl Ui {
                 }
                 c.restore();
                 if !thumb.is_empty() {
-                    c.fill_round_rect(*thumb, 2.0, self.theme.scrollbar);
+                    let active = self.bar_hover == Some(id) || self.bar_drag.is_some_and(|d| d.0 == id);
+                    let col = if active { self.theme.scrollbar.alpha(self.theme.scrollbar.a.saturating_add(60)) } else { self.theme.scrollbar };
+                    c.fill_round_rect(*thumb, thumb.w / 2.0, col);
                 }
                 return;
             }
@@ -1508,7 +1515,50 @@ impl Ui {
         self.reshape_field(id);
     }
 
+    /// The list with a scrollbar whose strip contains the point.
+    fn bar_at(&self, x: f32, y: f32) -> Option<Id> {
+        let id = self.list_at(x, y)?;
+        let n = &self.nodes[id];
+        match n.kind {
+            Kind::List { thumb, .. } if !thumb.is_empty() && list_track(n.vis).contains(x, y) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The scroll range of a list: (visible height, content height).
+    fn list_extent(&self, id: Id) -> (f32, f32) {
+        let n = &self.nodes[id];
+        let view = n.rect.h - n.style.pad[1] - n.style.pad[3];
+        match n.kind {
+            Kind::List { content, .. } => (view, content),
+            _ => (view, view),
+        }
+    }
+
+    fn set_scroll(&mut self, id: Id, to: f32) {
+        let (view, total) = self.list_extent(id);
+        if let Kind::List { scroll, .. } = &mut self.nodes[id].kind {
+            *scroll = to.clamp(0.0, (total - view).max(0.0));
+        }
+    }
+
     pub fn mouse_move(&mut self, x: f32, y: f32) -> Cursor {
+        if let Some((id, grab)) = self.bar_drag {
+            let r = self.nodes[id].rect;
+            let thumb = match self.nodes[id].kind {
+                Kind::List { thumb, .. } => thumb,
+                _ => Rect::default(),
+            };
+            let track = list_track(r);
+            let (view, total) = self.list_extent(id);
+            let travel = (track.h - thumb.h).max(1.0);
+            self.set_scroll(id, (y - grab - track.y) / travel * (total - view));
+            return Cursor::Arrow;
+        }
+        let bar = self.bar_at(x, y);
+        if bar != self.bar_hover {
+            self.bar_hover = bar;
+        }
         if self.selecting {
             if let Some(id) = self.focused {
                 let b = self.field_byte_at(id, x);
@@ -1518,10 +1568,11 @@ impl Ui {
                 self.reshape_field(id);
             }
         }
-        let target = self.interactive_at(x, y);
+        let target = if bar.is_some() { None } else { self.interactive_at(x, y) };
         if target != self.hovered {
+            // Everything with a hover look repaints (buttons, choices, toggles).
             for id in [self.hovered, target].into_iter().flatten() {
-                if matches!(self.nodes[id].kind, Kind::Button(_)) {
+                if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_)) {
                     self.nodes[id].dirty = true;
                 }
             }
@@ -1536,6 +1587,9 @@ impl Ui {
     pub fn mouse_leave(&mut self) {
         if let Some(h) = self.hovered.take() {
             self.nodes[h].dirty = true;
+        }
+        if self.bar_drag.is_none() {
+            self.bar_hover = None;
         }
     }
 
@@ -1557,6 +1611,25 @@ impl Ui {
                 self.events.push(UiEvent::Closed(root));
                 return;
             }
+        }
+        if let Some(id) = self.bar_at(x, y) {
+            let thumb = match self.nodes[id].kind {
+                Kind::List { thumb, .. } => thumb,
+                _ => Rect::default(),
+            };
+            if y >= thumb.y && y < thumb.bottom() {
+                self.bar_drag = Some((id, y - thumb.y));
+            } else {
+                // A press on the track pages towards it.
+                let (view, _) = self.list_extent(id);
+                let now = match self.nodes[id].kind {
+                    Kind::List { scroll, .. } => scroll,
+                    _ => 0.0,
+                };
+                self.set_scroll(id, if y < thumb.y { now - view * 0.9 } else { now + view * 0.9 });
+            }
+            self.bar_hover = Some(id);
+            return;
         }
         let target = self.interactive_at(x, y);
         self.pressed = target;
@@ -1584,6 +1657,10 @@ impl Ui {
 
     pub fn mouse_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
         self.selecting = false;
+        if self.bar_drag.take().is_some() {
+            self.bar_hover = self.bar_at(x, y);
+            return None;
+        }
         let pressed = self.pressed.take()?;
         self.nodes[pressed].dirty = true;
         if self.interactive_at(x, y) != Some(pressed) {
@@ -1800,13 +1877,25 @@ impl Ui {
 
 /// The scrollbar thumb of a list: a thin bar in the last pixels of its padding, empty
 /// when the content fits.
-fn list_thumb(r: Rect, content: Rect, scroll: f32, total: f32) -> Rect {
-    if total <= content.h + 0.5 {
+/// The scrollbar's track: the list's right edge, inset from its corners.
+fn list_track(r: Rect) -> Rect {
+    Rect::new(r.right() - BAR_ZONE, r.y + 4.0, BAR_ZONE, (r.h - 8.0).max(0.0))
+}
+
+/// The width of the strip at a list's right edge where the scrollbar takes the pointer.
+const BAR_ZONE: f32 = 14.0;
+
+/// The scrollbar thumb of a list (empty when the content fits): 6 px wide, 9 px while
+/// hovered or dragged, 4 px from the edge.
+fn list_thumb(r: Rect, view_h: f32, scroll: f32, total: f32, wide: bool) -> Rect {
+    if total <= view_h + 0.5 || view_h <= 0.0 {
         return Rect::default();
     }
-    let h = (content.h * content.h / total).max(24.0);
-    let y = content.y + (content.h - h) * (scroll / (total - content.h));
-    Rect::new(r.right() - 6.0, y, 4.0, h)
+    let track = list_track(r);
+    let h = (track.h * view_h / total).max(28.0).min(track.h);
+    let y = track.y + (track.h - h) * (scroll / (total - view_h));
+    let w = if wide { 9.0 } else { 6.0 };
+    Rect::new(r.right() - 4.0 - w, y, w, h)
 }
 
 /// A soft shadow under an overlay: rings of low alpha, a little lower than the rectangle.
