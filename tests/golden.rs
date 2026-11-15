@@ -13,6 +13,8 @@
 mod screen;
 #[path = "../examples/common/settings.rs"]
 mod settings;
+#[path = "../examples/common/dashboard.rs"]
+mod dashboard;
 
 use hyperpane::canvas::{Canvas, Color, Rect, Transform};
 use hyperpane::chart;
@@ -344,4 +346,37 @@ fn settings_light_and_dark() {
         let (_, pm) = render_offscreen(&mut ui, 900, 760, 1.0);
         check(name, &pm);
     }
+}
+
+#[test]
+fn dashboard_light_and_dark_after_live_ticks() {
+    for (name, pal) in [("dashboard_light", &screen::LIGHT), ("dashboard_dark", &screen::DARK)] {
+        let (mut ui, ids, data) = dashboard::build(pal);
+        for _ in 0..45 {
+            dashboard::tick(&mut ui, &ids, &data);
+        }
+        let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+        check(name, &pm);
+    }
+}
+
+#[test]
+fn dashboard_ticks_repaint_only_numbers_and_charts_and_match_a_full_repaint() {
+    let (mut ui, ids, data) = dashboard::build(&screen::LIGHT);
+    ui.size = (1366.0, 768.0);
+    let (_, mut pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    ui.layout();
+    ui.take_damage();
+    for _ in 0..5 {
+        dashboard::tick(&mut ui, &ids, &data);
+        repaint_damage(&mut ui, &mut pm);
+    }
+    let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 4)).count();
+    assert_eq!(bad, 0, "partial repaints left {bad} pixels behind");
+    dashboard::tick(&mut ui, &ids, &data);
+    ui.layout();
+    let area: f32 = ui.take_damage().iter().map(Rect::area).sum();
+    let share = area / (1366.0 * 768.0);
+    assert!(share > 0.2 && share < 0.75, "a tick repaints the charts and numbers, not the window: {:.0} %", share * 100.0);
 }
