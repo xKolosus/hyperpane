@@ -12,6 +12,8 @@ pub struct Font(pub u16);
 
 struct Entry {
     bytes: &'static [u8],
+    /// The face's index in a collection (.ttc); 0 for a single font.
+    index: u32,
     face: &'static rustybuzz::Face<'static>,
 }
 
@@ -20,15 +22,125 @@ static FONTS: RwLock<Vec<Entry>> = RwLock::new(Vec::new());
 /// Registers a font file (TrueType/OpenType, face 0) and returns its handle. The bytes
 /// must live for the whole program (`include_bytes!`, or a leaked buffer).
 pub fn register_font(bytes: &'static [u8]) -> Option<Font> {
-    let face = Box::leak(Box::new(rustybuzz::Face::from_slice(bytes, 0)?));
+    register_font_face(bytes, 0)
+}
+
+/// Registers face `index` of a font file or collection (.ttc).
+pub fn register_font_face(bytes: &'static [u8], index: u32) -> Option<Font> {
+    let face = Box::leak(Box::new(rustybuzz::Face::from_slice(bytes, index)?));
     let mut fonts = FONTS.write().unwrap();
-    fonts.push(Entry { bytes, face });
+    fonts.push(Entry { bytes, index, face });
     Some(Font(fonts.len() as u16 - 1))
+}
+
+/// Fonts tried, in order, for characters a run's own font lacks: the app's (`add_fallback`)
+/// first, then the system's, each loaded the first time it is needed.
+struct Fallbacks {
+    app: Vec<Font>,
+    /// System font files and faces, and the font once loaded (None inside: missing).
+    system: Vec<(String, u32, Option<Option<Font>>)>,
+}
+
+static FALLBACKS: RwLock<Option<Fallbacks>> = RwLock::new(None);
+
+/// Adds an app font to try before the system's for characters a run's font lacks.
+pub fn add_fallback(font: Font) {
+    let mut f = FALLBACKS.write().unwrap();
+    f.get_or_insert_with(system_fallbacks).app.push(font);
+}
+
+/// Windows' own fonts, by script: Latin, Greek and Cyrillic; symbols (⚠ ✓ ★, arrows);
+/// Chinese; Japanese; Korean; Indic; African scripts. Read from the user's Fonts folder at run
+/// time and never shipped.
+fn system_fallbacks() -> Fallbacks {
+    let dir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()) + "\\Fonts\\";
+    let files = [("segoeui.ttf", 0), ("seguisym.ttf", 0), ("msyh.ttc", 0), ("YuGothR.ttc", 0), ("malgun.ttf", 0), ("Nirmala.ttf", 0), ("Nirmala.ttc", 0), ("ebrima.ttf", 0)];
+    Fallbacks { app: Vec::new(), system: if cfg!(windows) { files.iter().map(|(f, i)| (dir.clone() + f, *i, None)).collect() } else { Vec::new() } }
+}
+
+/// A font file mapped into memory, read-only, for the whole program: its pages come from the
+/// file and are shared, so a 19 MB CJK font does not add 19 MB of private memory.
+#[cfg(windows)]
+fn map_file(path: &str) -> Option<&'static [u8]> {
+    use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_READ, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, GetFileSize, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, OPEN_EXISTING};
+    use windows_sys::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, FILE_MAP_READ, PAGE_READONLY};
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let file = CreateFileW(wide.as_ptr(), GENERIC_READ, FILE_SHARE_READ, std::ptr::null(), OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, std::ptr::null_mut());
+        if file == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let size = GetFileSize(file, std::ptr::null_mut());
+        let mapping = CreateFileMappingW(file, std::ptr::null(), PAGE_READONLY, 0, 0, std::ptr::null());
+        CloseHandle(file);
+        if mapping.is_null() || size == 0 || size == u32::MAX {
+            return None;
+        }
+        let view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+        CloseHandle(mapping);
+        if view.Value.is_null() {
+            return None;
+        }
+        Some(std::slice::from_raw_parts(view.Value as *const u8, size as usize))
+    }
+}
+
+#[cfg(not(windows))]
+fn map_file(path: &str) -> Option<&'static [u8]> {
+    std::fs::read(path).ok().map(|b| &*Box::leak(b.into_boxed_slice()))
+}
+
+fn has_glyph(font: Font, c: char) -> bool {
+    font.face().glyph_index(c).is_some()
+}
+
+/// The font to draw `c` with: `primary` if it has the character, else the first fallback that
+/// does, else `primary` (a missing-glyph box).
+pub fn font_for(primary: Font, c: char) -> Font {
+    if has_glyph(primary, c) || c.is_control() {
+        return primary;
+    }
+    {
+        let f = FALLBACKS.read().unwrap();
+        if let Some(fb) = f.as_ref() {
+            if let Some(&a) = fb.app.iter().find(|&&a| has_glyph(a, c)) {
+                return a;
+            }
+            // Fonts already loaded.
+            if let Some(found) = fb.system.iter().filter_map(|s| s.2.flatten()).find(|&f| has_glyph(f, c)) {
+                return found;
+            }
+            if fb.system.iter().all(|s| s.2.is_some()) {
+                return primary;
+            }
+        }
+    }
+    // Load system fonts in order until one has it.
+    let mut f = FALLBACKS.write().unwrap();
+    let fb = f.get_or_insert_with(system_fallbacks);
+    for slot in fb.system.iter_mut() {
+        if slot.2.is_none() {
+            let loaded = map_file(&slot.0).and_then(|bytes| register_font_face(bytes, slot.1));
+            slot.2 = Some(loaded);
+        }
+        if let Some(Some(font)) = slot.2 {
+            if has_glyph(font, c) {
+                return font;
+            }
+        }
+    }
+    primary
 }
 
 impl Font {
     pub fn bytes(self) -> &'static [u8] {
         FONTS.read().unwrap()[self.0 as usize].bytes
+    }
+
+    /// The face's index in its file (collections: .ttc).
+    pub fn index(self) -> u32 {
+        FONTS.read().unwrap()[self.0 as usize].index
     }
 
     pub fn face(self) -> &'static rustybuzz::Face<'static> {
@@ -62,6 +174,8 @@ pub struct Glyph {
     pub dy: f32,
     /// Byte offset of the cluster this glyph belongs to.
     pub cluster: u32,
+    /// The font the glyph comes from: the run's own, or a fallback for characters it lacks.
+    pub font: Font,
 }
 
 /// A shaped single line of text.
@@ -79,16 +193,32 @@ pub fn shape(font: Font, size: f32, text: &str) -> TextRun {
     if text.is_empty() {
         return run;
     }
-    let mut buf = rustybuzz::UnicodeBuffer::new();
-    buf.push_str(text);
-    buf.set_direction(rustybuzz::Direction::LeftToRight);
-    let out = rustybuzz::shape(font.face(), &[], buf);
-    let s = font.units(size);
+    // Split into runs of one font each: characters the font lacks come from a fallback.
+    // Combining marks stay with the character before them.
+    let mut segments: Vec<(usize, usize, Font)> = Vec::new();
+    for (i, c) in text.char_indices() {
+        let combining = ('\u{300}'..='\u{36F}').contains(&c) || ('\u{FE00}'..='\u{FE0F}').contains(&c);
+        let f = match segments.last() {
+            Some(&(_, _, prev)) if combining => prev,
+            _ => font_for(font, c),
+        };
+        match segments.last_mut() {
+            Some(seg) if seg.2 == f => seg.1 = i + c.len_utf8(),
+            _ => segments.push((i, i + c.len_utf8(), f)),
+        }
+    }
     let mut pen = 0.0;
-    run.glyphs.reserve(out.len());
-    for (info, pos) in out.glyph_infos().iter().zip(out.glyph_positions()) {
-        run.glyphs.push(Glyph { id: info.glyph_id as u16, pen, dx: pos.x_offset as f32 * s, dy: -pos.y_offset as f32 * s, cluster: info.cluster });
-        pen += pos.x_advance as f32 * s;
+    for (a, b, f) in segments {
+        let mut buf = rustybuzz::UnicodeBuffer::new();
+        buf.push_str(&text[a..b]);
+        buf.set_direction(rustybuzz::Direction::LeftToRight);
+        let out = rustybuzz::shape(f.face(), &[], buf);
+        let s = f.units(size);
+        run.glyphs.reserve(out.len());
+        for (info, pos) in out.glyph_infos().iter().zip(out.glyph_positions()) {
+            run.glyphs.push(Glyph { id: info.glyph_id as u16, pen, dx: pos.x_offset as f32 * s, dy: -pos.y_offset as f32 * s, cluster: info.cluster + a as u32, font: f });
+            pen += pos.x_advance as f32 * s;
+        }
     }
     run.width = pen;
     run
@@ -238,6 +368,21 @@ pub(crate) mod tests {
         assert_eq!(line_of(&lines, lines[1].start), 1);
         assert_eq!(line_of(&lines, text.len()), lines.len() - 1);
         assert_eq!(line_of(&lines, lines[1].end), 1, "before a newline, the caret stays on its line");
+    }
+
+    #[test]
+    fn characters_the_font_lacks_come_from_a_fallback() {
+        let run = shape(sans(), 14.0, "Obra \u{6771}\u{4EAC} \u{26A0}");
+        let latin = run.glyphs.iter().find(|g| g.cluster == 0).unwrap();
+        assert_eq!(latin.font, sans());
+        if cfg!(windows) {
+            let cjk = run.glyphs.iter().find(|g| g.cluster == 5).unwrap();
+            assert_ne!(cjk.font, sans(), "a system font draws the CJK characters");
+            assert!(run.glyphs.iter().all(|g| g.id != 0), "no missing-glyph boxes");
+        }
+        // Positions stay continuous across fonts, and the caret maps over the whole run.
+        assert!(run.glyphs.windows(2).all(|w| w[1].pen >= w[0].pen));
+        assert_eq!(run.byte_at(run.width + 5.0), run.text.len());
     }
 
     #[test]

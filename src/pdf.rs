@@ -118,11 +118,22 @@ impl Canvas for PdfCanvas<'_, '_> {
         if run.text.is_empty() {
             return;
         }
-        let font = self.fonts.entry(run.font).or_insert_with(|| krilla::text::Font::new(run.font.bytes().into(), 0).expect("font loads")).clone();
         let (paint, opacity) = kcolor(color);
         self.surface.set_stroke(None);
         self.surface.set_fill(Some(Fill { paint, opacity, rule: FillRule::NonZero }));
-        self.surface.draw_text(Point::from_xy(x, baseline), font, run.size, &run.text, false, TextDirection::Auto);
+        // One text object per font: fallback glyphs (CJK, symbols) come from other fonts.
+        let mut i = 0;
+        while i < run.glyphs.len() {
+            let f = run.glyphs[i].font;
+            let mut j = i;
+            while j < run.glyphs.len() && run.glyphs[j].font == f {
+                j += 1;
+            }
+            let (a, b) = (run.glyphs[i].cluster as usize, run.glyphs.get(j).map_or(run.text.len(), |g| g.cluster as usize));
+            let font = self.fonts.entry(f).or_insert_with(|| krilla::text::Font::new(f.bytes().into(), f.index()).expect("font loads")).clone();
+            self.surface.draw_text(Point::from_xy(x + run.glyphs[i].pen, baseline), font, run.size, &run.text[a.min(b)..b.max(a)], false, TextDirection::Auto);
+            i = j;
+        }
     }
 
     fn draw_image(&mut self, image: &Image, dest: Rect) {
