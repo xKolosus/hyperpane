@@ -29,6 +29,8 @@ pub const MESSAGES: [Message; 6] = [
 
 pub struct Ids {
     pub bar: TitleBar,
+    /// The round "+" on the rail.
+    pub new_message: Id,
     pub list: Id,
     pub subject: Id,
     pub from: Id,
@@ -56,20 +58,32 @@ pub fn build(p: &Palette) -> (Ui, Ids) {
     let close = ui.button(bar, Button { hover_fill: Color::hex(0xC42B1C), press_fill: Color::hex(0xC94F43), hover_ink: Some(Color::WHITE), ..caption(Icon::Close) }, Style::new().size(46.0, 40.0));
 
     let body = ui.row(root, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
-    // Folders.
-    let folders = ui.column(body, Style::new().w(Len::Px(190.0)).h(Len::Fill(1.0)).pad(10.0, 12.0, 10.0, 12.0).gap(2.0).fill(p.side));
-    for (i, (name, count)) in [("Inbox", "6"), ("Drafts", "1"), ("Sent", ""), ("Invoices", "12"), ("Suppliers", ""), ("Archive", "")].iter().enumerate() {
-        let b = ui.button(folders, Button { label: Label::new(name, f.sans_med, 13.5, p.body), ..button(name, f.sans_med, 13.5, p.body, p.chip_hover) }, Style::new().w(Len::Fill(1.0)).h(Len::Px(32.0)).pad(10.0, 0.0, 10.0, 0.0).radius(7.0));
+    // An account rail: a narrow dark strip with round initials and a compose button, instead
+    // of a sidebar of folder names.
+    let rail_bg = if p.bg.r < 128 { Color::hex(0x0F1013) } else { Color::hex(0x1E2140) };
+    let rail = ui.column(body, Style::new().w(Len::Px(68.0)).h(Len::Fill(1.0)).pad(14.0, 16.0, 14.0, 16.0).gap(14.0).fill(rail_bg).cross(Align::Center));
+    let compose_btn = ui.button(rail, button("+", f.sans_semi, 22.0, Color::WHITE, p.accent_hover), Style::new().size(40.0, 40.0).radius(20.0).fill(p.accent));
+    ui.column(rail, Style::new().w(Len::Px(24.0)).h(Len::Px(1.0)).fill(Color::WHITE.alpha(40)));
+    for (i, (initials, color)) in [("AM", 0xF2A541u32), ("NW", 0x5BC0BE), ("CB", 0xE76F51)].iter().enumerate() {
+        let a = ui.button(rail, button(initials, f.sans_semi, 13.0, Color::hex(0x1B1D22), Color::hex(*color)), Style::new().size(40.0, 40.0).radius(20.0).fill(Color::hex(*color)));
         if i == 0 {
-            ui.set_fill(b, Some(p.chip));
+            ui.set_border(a, Some((2.5, Color::WHITE)));
         }
-        let _ = count;
     }
-    ui.column(body, Style::new().w(Len::Px(1.0)).h(Len::Fill(1.0)).fill(p.line));
+
+    // The message column: folder pills over the list.
+    let msgs = ui.column(body, Style::new().w(Len::Px(380.0)).h(Len::Fill(1.0)));
+    let pills = ui.row(msgs, Style::new().w(Len::Fill(1.0)).pad(14.0, 14.0, 14.0, 10.0).gap(6.0).cross(Align::Center));
+    for (i, name) in ["Inbox  6", "Drafts", "Sent", "Archive"].iter().enumerate() {
+        let (ink, fill) = if i == 0 { (p.on_accent, p.accent) } else { (p.body, p.chip) };
+        ui.button(pills, button(name, f.sans_med, 12.5, ink, if i == 0 { p.accent_hover } else { p.chip_hover }), Style::new().h(Len::Px(28.0)).pad(12.0, 0.0, 12.0, 0.0).radius(14.0).fill(fill));
+    }
+    ui.column(msgs, Style::new().w(Len::Fill(1.0)).h(Len::Px(1.0)).fill(p.line));
 
     // Messages: two text lines and a preview line per row.
     let make = Rc::new(move |ui: &mut Ui, row: Id| {
-        ui.nodes[row].style = Style::new().w(Len::Fill(1.0)).h(Len::Px(78.0)).pad(16.0, 10.0, 16.0, 10.0);
+        ui.nodes[row].style = Style::new().w(Len::Fill(1.0)).h(Len::Px(78.0)).pad(14.0, 10.0, 16.0, 10.0).gap(12.0);
+        ui.text(row, Label::new("", f.sans_semi, 13.0, Color::WHITE).align(Align::Center), Style::new().size(38.0, 38.0).radius(19.0));
         let col = ui.column(row, Style::new().w(Len::Fill(1.0)).gap(3.0));
         let top = ui.row(col, Style::new().w(Len::Fill(1.0)));
         ui.text(top, Label::new("", f.sans_semi, 13.5, p.ink), Style::new().w(Len::Fill(1.0)));
@@ -79,7 +93,11 @@ pub fn build(p: &Palette) -> (Ui, Ids) {
     });
     let bind = Rc::new(move |ui: &mut Ui, row: Id, i: usize| {
         let m = &MESSAGES[i];
-        let col = ui.nodes[row].children[0];
+        let (avatar, col) = (ui.nodes[row].children[0], ui.nodes[row].children[1]);
+        let initials: String = m.from.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
+        ui.set_text(avatar, &initials);
+        const HUES: [u32; 6] = [0x5B6CF0, 0x2E9C8F, 0xD9822B, 0x8E5BD9, 0xC2416B, 0x4A8FD9];
+        ui.set_fill(avatar, Some(Color::hex(HUES[i % HUES.len()])));
         let top = ui.nodes[col].children[0];
         let (from, when) = (ui.nodes[top].children[0], ui.nodes[top].children[1]);
         let (subject, preview) = (ui.nodes[col].children[1], ui.nodes[col].children[2]);
@@ -89,7 +107,7 @@ pub fn build(p: &Palette) -> (Ui, Ids) {
         let first: String = m.body.split('\n').find(|l| l.len() > 12).unwrap_or("").chars().take(70).collect();
         ui.set_text(preview, &first);
     });
-    let list = ui.virtual_list(body, MESSAGES.len(), 78.0, make, bind, Style::new().w(Len::Px(360.0)).h(Len::Fill(1.0)));
+    let list = ui.virtual_list(msgs, MESSAGES.len(), 78.0, make, bind, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
     ui.column(body, Style::new().w(Len::Px(1.0)).h(Len::Fill(1.0)).fill(p.line));
 
     // Reading pane: the body wraps to the pane's width.
@@ -120,7 +138,7 @@ pub fn build(p: &Palette) -> (Ui, Ids) {
     let discard = ui.button(actions, button("Discard", f.sans_med, 13.5, p.ink, p.chip_hover), Style::new().h(Len::Px(34.0)).pad(14.0, 0.0, 14.0, 0.0).radius(8.0).fill(p.chip));
     let send = ui.button(actions, button("Send", f.sans_semi, 13.5, p.on_accent, p.accent_hover), Style::new().h(Len::Px(34.0)).pad(18.0, 0.0, 18.0, 0.0).radius(8.0).fill(p.accent));
 
-    let ids = Ids { bar: TitleBar { height: 40.0, min, max, close }, list, subject, from, body: body_p, reply, compose, to, compose_subject, compose_body, send, discard };
+    let ids = Ids { bar: TitleBar { height: 40.0, min, max, close }, new_message: compose_btn, list, subject, from, body: body_p, reply, compose, to, compose_subject, compose_body, send, discard };
     ui.select_row(list, Some(0));
     show(&mut ui, &ids, 0);
     (ui, ids)
@@ -150,6 +168,12 @@ pub fn handle(ui: &mut Ui, ids: &Ids, ev: UiEvent) -> Option<String> {
             ui.set_field_text(ids.compose_body, "");
             ui.open(ids.compose);
             ui.focus(Some(ids.compose_body), false);
+        }
+        UiEvent::Clicked(id) if id == ids.new_message => {
+            ui.set_field_text(ids.to, "");
+            ui.set_field_text(ids.compose_subject, "");
+            ui.set_field_text(ids.compose_body, "");
+            ui.open(ids.compose);
         }
         UiEvent::Clicked(id) if id == ids.discard => ui.close(ids.compose),
         UiEvent::Clicked(id) if id == ids.send => {
