@@ -248,3 +248,29 @@ fn choice_popup_open_with_keyboard_focus() {
     .unwrap();
     check("choice_popup", &crop);
 }
+
+#[test]
+fn dark_screen_dialog_and_popup() {
+    let (mut ui, ids, _) = screen::build_with(24, &screen::DARK);
+    assert!(ui.theme.is_dark());
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    check("dark_screen_1366x768", &pm);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    ui.open(ids.dialog);
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    check("dark_screen_dialog", &pm);
+    ui.close(ids.dialog);
+    while ui.focused != Some(ids.tax) {
+        ui.key(Key::Tab, Mods::default(), &mut NoClip);
+    }
+    ui.key(Key::Space, Mods::default(), &mut NoClip);
+    ui.key(Key::Down, Mods::default(), &mut NoClip);
+    let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    let crop = tiny_skia::Pixmap::from_vec(
+        full.data().chunks(1366 * 4).skip(60).take(240).flat_map(|row| row[880 * 4..1366 * 4].to_vec()).collect(),
+        tiny_skia::IntSize::from_wh(486, 240).unwrap(),
+    )
+    .unwrap();
+    check("dark_choice_popup", &crop);
+}
