@@ -217,3 +217,34 @@ fn chart_and_canvas_shapes_at_2x() {
     }
     check("chart_shapes_2x", &pm);
 }
+
+#[test]
+fn dialog_over_the_screen() {
+    let (mut ui, ids, _) = screen::build(24);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    ui.open(ids.dialog);
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    check("screen_dialog", &pm);
+}
+
+#[test]
+fn choice_popup_open_with_keyboard_focus() {
+    let (mut ui, ids, _) = screen::build(24);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    while ui.focused != Some(ids.tax) {
+        ui.key(Key::Tab, Mods::default(), &mut NoClip);
+    }
+    ui.key(Key::Down, Mods::default(), &mut NoClip);
+    ui.key(Key::Space, Mods::default(), &mut NoClip);
+    ui.key(Key::Down, Mods::default(), &mut NoClip);
+    // Only the form's corner: the popup and what is around it.
+    let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    let crop = tiny_skia::Pixmap::from_vec(
+        full.data().chunks(1366 * 4).skip(60).take(240).flat_map(|row| row[880 * 4..1366 * 4].to_vec()).collect(),
+        tiny_skia::IntSize::from_wh(486, 240).unwrap(),
+    )
+    .unwrap();
+    check("choice_popup", &crop);
+}

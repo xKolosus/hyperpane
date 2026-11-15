@@ -220,9 +220,7 @@ impl Bench {
 
 impl App for Bench {
     fn event(&mut self, ui: &mut Ui, ev: UiEvent, _ctx: &Ctx) {
-        if ev == UiEvent::Changed(self.ids.qty) {
-            screen::apply_qty(ui, &self.ids, &mut self.data);
-        }
+        screen::handle(ui, &self.ids, &mut self.data, ev);
     }
 
     fn timer(&mut self, ui: &mut Ui, id: usize, ctx: &Ctx) {

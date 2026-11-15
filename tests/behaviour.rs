@@ -489,3 +489,154 @@ fn tab_into_a_scrolled_away_field_brings_it_into_view() {
     assert_eq!(ui.focused, Some(fields[0]));
     assert_eq!(list_scroll(&ui, list), 0.0);
 }
+
+// ---- Overlays and dialogs ---------------------------------------------------------------
+
+fn sample() -> (Ui, screen::Ids, Vec<screen::Line>) {
+    let (mut ui, ids, data) = screen::build(24);
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    ui.take_damage();
+    (ui, ids, data)
+}
+
+/// A click, with the app reacting to what it raises.
+fn click(ui: &mut Ui, ids: &screen::Ids, data: &mut Vec<screen::Line>, id: Id) {
+    let (x, y) = center(ui, id);
+    ui.mouse_down(x, y, false, false);
+    for e in ui.take_events() {
+        screen::handle(ui, ids, data, e);
+    }
+    if let Some(e) = ui.mouse_up(x, y) {
+        screen::handle(ui, ids, data, e);
+    }
+    ui.layout();
+}
+
+fn press(ui: &mut Ui, ids: &screen::Ids, data: &mut Vec<screen::Line>, key: Key, m: Mods) {
+    for e in ui.key(key, m, &mut Clip::default()) {
+        screen::handle(ui, ids, data, e);
+    }
+    ui.layout();
+}
+
+#[test]
+fn a_dialog_traps_focus_blocks_the_pointer_and_gives_focus_back() {
+    let (mut ui, ids, mut data) = sample();
+    // Keyboard: Tab to Cancel, Enter opens the dialog.
+    while ui.focused != Some(ids.cancel) {
+        press(&mut ui, &ids, &mut data, Key::Tab, NONE);
+    }
+    press(&mut ui, &ids, &mut data, Key::Enter, NONE);
+    assert!(ui.is_open(ids.dialog));
+    assert_eq!(ui.top_overlay(), Some(ids.dialog));
+    assert_eq!(ui.focused, Some(ids.dialog_keep), "the first button of the dialog");
+    let d = ui.nodes[ids.dialog].rect;
+    assert!((d.x + d.w / 2.0 - 683.0).abs() < 1.0 && (d.y + d.h / 2.0 - 384.0).abs() < 1.0, "centred: {d:?}");
+    // Tab stays inside.
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        press(&mut ui, &ids, &mut data, Key::Tab, NONE);
+        seen.push(ui.focused.unwrap());
+    }
+    assert_eq!(seen, vec![ids.dialog_discard, ids.dialog_keep, ids.dialog_discard, ids.dialog_keep]);
+    // The pointer cannot reach the screen below.
+    let (sx, sy) = center(&ui, ids.save);
+    assert_eq!(ui.interactive_at(sx, sy), None);
+    ui.mouse_down(sx, sy, false, false);
+    assert_eq!(ui.mouse_up(sx, sy), None);
+    assert!(ui.is_open(ids.dialog), "a press outside a dialog does not close it");
+    // Esc closes it and the focus goes back to Cancel.
+    let ev = ui.key(Key::Escape, NONE, &mut Clip::default());
+    assert_eq!(ev, vec![UiEvent::Closed(ids.dialog)]);
+    assert!(!ui.is_open(ids.dialog));
+    assert_eq!(ui.focused, Some(ids.cancel));
+}
+
+#[test]
+fn a_dialog_button_closes_it_and_the_scrim_repaints_the_window() {
+    let (mut ui, ids, mut data) = sample();
+    click(&mut ui, &ids, &mut data, ids.cancel);
+    assert!(ui.is_open(ids.dialog));
+    let full: f32 = ui.take_damage().iter().map(Rect::area).fold(0.0, f32::max);
+    assert!(full >= 1366.0 * 768.0, "the scrim covers the window");
+    click(&mut ui, &ids, &mut data, ids.dialog_discard);
+    assert!(!ui.is_open(ids.dialog));
+    assert_eq!(ui.focused, Some(ids.cancel));
+    assert_eq!(ui.interactive_at(center(&ui, ids.save).0, center(&ui, ids.save).1), Some(ids.save), "the screen takes the pointer again");
+}
+
+// ---- Choice -----------------------------------------------------------------------------
+
+fn popup_of(ui: &Ui, ids: &screen::Ids) -> Option<Id> {
+    ui.top_overlay().filter(|&p| p != ids.dialog)
+}
+
+#[test]
+fn a_choice_opens_below_and_a_click_picks_an_option() {
+    let (mut ui, ids, mut data) = sample();
+    let total = ui.nodes[ids.total].text().to_string();
+    click(&mut ui, &ids, &mut data, ids.tax);
+    let popup = popup_of(&ui, &ids).expect("the popup opened");
+    let (c, p) = (ui.nodes[ids.tax].rect, ui.nodes[popup].rect);
+    assert!(p.y >= c.bottom() && p.x == c.x && p.w >= c.w, "below the choice: {c:?} {p:?}");
+    let items: Vec<Id> = ui.nodes[ui.nodes[popup].children[0]].children.clone();
+    assert_eq!(items.len(), 4);
+    assert_eq!(ui.focused, Some(items[0]), "the selected option has the focus");
+    click(&mut ui, &ids, &mut data, items[3]);
+    assert!(!ui.is_open(popup));
+    assert_eq!(ui.choice_selected(ids.tax), 3);
+    assert_eq!(ui.nodes[ids.tax].text(), "Exempt");
+    assert_eq!(ui.focused, Some(ids.tax));
+    assert_ne!(ui.nodes[ids.total].text(), total, "the app recomputed the totals");
+    assert!(ui.nodes[ids.subtotal].text().contains("Tax Exempt 0.00"));
+}
+
+#[test]
+fn a_choice_works_from_the_keyboard() {
+    let (mut ui, ids, mut data) = sample();
+    while ui.focused != Some(ids.tax) {
+        press(&mut ui, &ids, &mut data, Key::Tab, NONE);
+    }
+    // Closed: Down and Up change the selection directly; End and Home jump.
+    let ev = ui.key(Key::Down, NONE, &mut Clip::default());
+    assert_eq!(ev, vec![UiEvent::Changed(ids.tax)]);
+    assert_eq!(ui.choice_selected(ids.tax), 1);
+    press(&mut ui, &ids, &mut data, Key::End, NONE);
+    assert_eq!(ui.choice_selected(ids.tax), 3);
+    assert!(ui.key(Key::Down, NONE, &mut Clip::default()).is_empty(), "already the last");
+    press(&mut ui, &ids, &mut data, Key::Home, NONE);
+    assert_eq!(ui.choice_selected(ids.tax), 0);
+    // Open with Space, move with the arrows (wrapping), pick with Enter.
+    press(&mut ui, &ids, &mut data, Key::Space, NONE);
+    let popup = popup_of(&ui, &ids).expect("open");
+    press(&mut ui, &ids, &mut data, Key::Down, NONE);
+    press(&mut ui, &ids, &mut data, Key::Down, NONE);
+    press(&mut ui, &ids, &mut data, Key::Enter, NONE);
+    assert!(!ui.is_open(popup));
+    assert_eq!(ui.choice_selected(ids.tax), 2);
+    assert!(ui.nodes[ids.subtotal].text().contains("Tax 4 %"));
+    // Esc closes without changing it; F4 opens too.
+    press(&mut ui, &ids, &mut data, Key::F4, NONE);
+    assert!(ui.is_open(popup));
+    press(&mut ui, &ids, &mut data, Key::Up, NONE);
+    let ev = ui.key(Key::Escape, NONE, &mut Clip::default());
+    assert_eq!(ev, vec![UiEvent::Closed(popup)]);
+    assert_eq!(ui.choice_selected(ids.tax), 2);
+    assert_eq!(ui.focused, Some(ids.tax));
+}
+
+#[test]
+fn a_press_outside_a_popup_closes_it_and_is_swallowed() {
+    let (mut ui, ids, mut data) = sample();
+    click(&mut ui, &ids, &mut data, ids.tax);
+    let popup = popup_of(&ui, &ids).expect("open");
+    let (x, y) = center(&ui, ids.save);
+    ui.mouse_down(x, y, false, false);
+    assert_eq!(ui.take_events(), vec![UiEvent::Closed(popup)]);
+    assert_eq!(ui.mouse_up(x, y), None, "the press only closed the popup");
+    assert!(!ui.is_open(popup));
+    // Reopening reuses the same popup.
+    click(&mut ui, &ids, &mut data, ids.tax);
+    assert_eq!(popup_of(&ui, &ids), Some(popup));
+}
