@@ -20,10 +20,10 @@ impl Clipboard for Clip {
     }
 }
 
-const NONE: Mods = Mods { shift: false, ctrl: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false };
-const CTRL: Mods = Mods { shift: false, ctrl: true };
-const CTRL_SHIFT: Mods = Mods { shift: true, ctrl: true };
+const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
+const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
+const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
+const CTRL_SHIFT: Mods = Mods { shift: true, ctrl: true, alt: false };
 
 /// A form: three fields, a hidden field, a caption button that takes no focus, two buttons.
 struct Form {

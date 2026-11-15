@@ -169,6 +169,8 @@ pub struct Field {
     pub color: Color,
     pub align: Align,
     pub invalid: bool,
+    /// Draw the accent border while focused (off when the app frames the field itself).
+    pub focus_ring: bool,
     /// Shown in `placeholder_color` while the field is empty.
     pub placeholder: Option<TextRun>,
     pub placeholder_color: Color,
@@ -185,6 +187,7 @@ impl Field {
             color,
             align: Align::Start,
             invalid: false,
+            focus_ring: true,
             placeholder: None,
             placeholder_color: color.alpha(130),
             run: shape(font, size, text),
@@ -845,7 +848,7 @@ impl Ui {
         if let Kind::Field(f) = &n.kind {
             if f.invalid {
                 border = Some((1.5, self.theme.error));
-            } else if focused {
+            } else if focused && f.focus_ring {
                 border = Some((1.5, self.theme.accent));
             }
         }
