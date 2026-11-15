@@ -14,6 +14,7 @@
 
 pub mod canvas;
 pub mod chart;
+pub mod damage;
 pub mod image;
 #[cfg(feature = "pdf")]
 pub mod pdf;
