@@ -34,6 +34,9 @@ powershell -File probes\gpu-cost\run.ps1      # what a GPU device or Media Found
   and damage, through `Ui`'s input methods; never the real mouse or keyboard.
 - `examples/bench.rs` (`hyperpane-bench`): first frame, memory, key to screen, full repaints
   at 1366×768, 1080p and 4K, chart draw time, as one JSON line in `out/bench.jsonl`.
-- `examples/common/screen.rs`: the neutral sample screen all three use.
+- `examples/common/screen.rs`: the order-form sample all three use, light and dark.
+- `examples/common/settings.rs` (`hyperpane-settings`): every control on one page.
+- `examples/common/dashboard.rs` (`hyperpane-dashboard`): live charts 30 times a second;
+  `--bench 10` writes per-frame costs to `out/dashboard.jsonl`.
 
 What comes next and what it costs: `docs/roadmap.md`.

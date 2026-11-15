@@ -28,7 +28,38 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   while closed. Picking an option sends `UiEvent::Changed(choice)`.
 - `Kind::Choice` is a new variant: exhaustive matches on `Kind` need an arm.
 
-## Next on main, in this order
+## Keyboard shortcuts (8d8a7e6)
 
-Keyboard shortcuts, dark theme, multi-line text with wrapping, toggle and swatch, list
-virtualisation, font fallback, AccessKit. The editable grid stays on `stage1-editor`.
+- `Ui::add_shortcut("Ctrl+S", ShortcutTarget::Click(button))`, `ShortcutTarget::Action(n)`
+  sends `UiEvent::Action(n)`; `Ui::remove_shortcut`, `Ui::has_shortcut`, `Shortcut::parse`.
+- New keys: `Key::Letter(char)`, `Key::Digit(u8)`, `Key::F(n)` (F4 stays `Key::F4`).
+- **Breaking:** `Mods` gains `alt`; use `Mods::NONE`, `SHIFT`, `CTRL`, `CTRL_SHIFT`, `ALT`
+  instead of struct literals.
+- A focused field keeps its editing keys; a focused button, choice, toggle or swatch keeps
+  Enter and Space. A `Click` shortcut fires only in the top layer, an `Action` only
+  without a modal overlay. Alt+F4 stays with Windows unless bound.
+
+## Dark theme (779ec34)
+
+- `Theme::dark(font)`, `Theme::is_dark()`. `Theme`'s fields are unchanged.
+- `Choice::hover_fill`, `popup_fill`, `popup_border` are now `Option<Color>`; `None` follows
+  the theme.
+
+## Toggle and swatch (9a9c456)
+
+- `Toggle::new(on)`, `Ui::toggle`, `toggle_on`, `set_toggle`; click, Space, Enter flip it:
+  `Changed`.
+- `Swatch::new(color, group, selected)`, `Ui::swatch`, `swatch_group`, `swatch_selected`,
+  `select_swatch`; a group acts like radio buttons (arrows move and pick): `Changed`.
+- New `Kind::Toggle`, `Kind::Swatch`; `Kind::List` gains `thumb`.
+
+## Charts (6e3057d)
+
+- `chart::draw_lines(canvas, rect, &LineChart { series: vec![Series { .. }], .. }, &theme)`,
+  `chart::draw_sparkline`.
+
+## Next on main
+
+Multi-line text with wrapping, list virtualisation, finer damage merging and a frame clock
+(the dashboard showed both), font fallback, AccessKit. The editable grid stays on
+`stage1-editor`.
