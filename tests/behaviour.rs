@@ -20,10 +20,10 @@ impl Clipboard for Clip {
     }
 }
 
-const NONE: Mods = Mods { shift: false, ctrl: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false };
-const CTRL: Mods = Mods { shift: false, ctrl: true };
-const CTRL_SHIFT: Mods = Mods { shift: true, ctrl: true };
+const NONE: Mods = Mods::NONE;
+const SHIFT: Mods = Mods::SHIFT;
+const CTRL: Mods = Mods::CTRL;
+const CTRL_SHIFT: Mods = Mods::CTRL_SHIFT;
 
 /// A form: three fields, a hidden field, a caption button that takes no focus, two buttons.
 struct Form {
@@ -639,4 +639,67 @@ fn a_press_outside_a_popup_closes_it_and_is_swallowed() {
     // Reopening reuses the same popup.
     click(&mut ui, &ids, &mut data, ids.tax);
     assert_eq!(popup_of(&ui, &ids), Some(popup));
+}
+
+// ---- Shortcuts --------------------------------------------------------------------------
+
+#[test]
+fn shortcuts_parse() {
+    use hyperpane::widgets::Shortcut;
+    let p = |s| Shortcut::parse(s).unwrap();
+    assert_eq!(p("Ctrl+S"), Shortcut { key: Key::Letter('S'), mods: CTRL });
+    assert_eq!(p("ctrl + shift + z"), Shortcut { key: Key::Z, mods: CTRL_SHIFT });
+    assert_eq!(p("Alt+1"), Shortcut { key: Key::Digit(1), mods: Mods::ALT });
+    assert_eq!(p("F5"), Shortcut { key: Key::F(5), mods: NONE });
+    assert_eq!(p("F4").key, Key::F4);
+    assert_eq!(p("Esc").key, Key::Escape);
+    assert!(Shortcut::parse("Ctrl+").is_none() && Shortcut::parse("Ctrl+F25").is_none() && Shortcut::parse("Hyper+Q").is_none());
+}
+
+#[test]
+fn shortcuts_click_buttons_and_raise_actions() {
+    let (mut ui, ids, _) = sample();
+    let mut clip = Clip::default();
+    assert_eq!(ui.key(Key::Letter('S'), CTRL, &mut clip), vec![UiEvent::Clicked(ids.save)]);
+    assert_eq!(ui.key(Key::Letter('K'), CTRL, &mut clip), vec![UiEvent::Action(screen::ACTION_SEARCH)]);
+    assert!(ui.key(Key::Letter('Q'), CTRL, &mut clip).is_empty(), "unbound");
+    assert!(ui.key(Key::Letter('S'), CTRL_SHIFT, &mut clip).is_empty(), "modifiers must match");
+    assert!(ui.has_shortcut(Key::Letter('S'), CTRL) && !ui.has_shortcut(Key::F4, Mods::ALT), "Alt+F4 stays with Windows");
+}
+
+#[test]
+fn a_focused_field_keeps_its_editing_keys() {
+    let (mut ui, ids, mut data) = sample();
+    let mut clip = Clip::default();
+    // A shortcut on Ctrl+A would steal select-all from the field: the field wins.
+    ui.add_shortcut("Ctrl+A", hyperpane::widgets::ShortcutTarget::Action(9));
+    click_end(&mut ui, ids.customer);
+    assert!(ui.key(Key::A, CTRL, &mut clip).is_empty());
+    assert_eq!(selected(&ui, ids.customer), "Northwind Renovations Ltd.");
+    // Other shortcuts still work from inside a field.
+    assert_eq!(ui.key(Key::Letter('S'), CTRL, &mut clip), vec![UiEvent::Clicked(ids.save)]);
+    // Away from fields, Ctrl+A is the app's.
+    click(&mut ui, &ids, &mut data, ids.tax);
+    ui.key(Key::Escape, NONE, &mut clip);
+    assert_eq!(ui.key(Key::A, CTRL, &mut clip), vec![UiEvent::Action(9)]);
+}
+
+#[test]
+fn shortcuts_respect_the_top_layer() {
+    let (mut ui, ids, mut data) = sample();
+    let mut clip = Clip::default();
+    // Ctrl+Enter is bound to the dialog's Discard: nothing while the dialog is closed.
+    assert!(ui.key(Key::Enter, CTRL, &mut clip).is_empty());
+    click(&mut ui, &ids, &mut data, ids.cancel);
+    assert!(ui.is_open(ids.dialog));
+    // Under a modal dialog: Ctrl+S (a button below it) and Ctrl+K (an action) do nothing.
+    assert!(ui.key(Key::Letter('S'), CTRL, &mut clip).is_empty());
+    assert!(ui.key(Key::Letter('K'), CTRL, &mut clip).is_empty());
+    // Enter belongs to the focused button (Keep editing); Ctrl+Enter discards.
+    assert_eq!(ui.focused, Some(ids.dialog_keep));
+    assert_eq!(ui.key(Key::Enter, NONE, &mut clip), vec![UiEvent::Clicked(ids.dialog_keep)]);
+    assert_eq!(ui.key(Key::Enter, CTRL, &mut clip), vec![UiEvent::Clicked(ids.dialog_discard)]);
+    // A shortcut on plain Enter still yields to a focused button.
+    ui.add_shortcut("Enter", hyperpane::widgets::ShortcutTarget::Action(7));
+    assert_eq!(ui.key(Key::Enter, NONE, &mut clip), vec![UiEvent::Clicked(ids.dialog_keep)]);
 }

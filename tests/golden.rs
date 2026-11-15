@@ -163,7 +163,7 @@ fn field_states() -> Ui {
     let r = ui.nodes[selected].rect;
     ui.mouse_down(r.x + 11.0, r.y + 10.0, false, false);
     ui.mouse_up(r.x + 11.0, r.y + 10.0);
-    ui.key(Key::Right, Mods { shift: true, ctrl: true }, &mut NoClip);
+    ui.key(Key::Right, Mods::CTRL_SHIFT, &mut NoClip);
     ui
 }
 
