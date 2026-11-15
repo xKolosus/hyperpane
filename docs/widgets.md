@@ -82,6 +82,20 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   struct literals need `maximized`.
 - **Fix:** a field focused before its first layout no longer scrolls its text out of view.
 
+## Virtual lists (86ecec3)
+
+- `Ui::virtual_list(parent, count, row_h, make, bind, style)`: only visible rows have nodes
+  (a pool). `make: RowMake = Rc<dyn Fn(&mut Ui, Id)>` builds a pooled row's children once;
+  `bind: RowBind = Rc<dyn Fn(&mut Ui, Id, usize)>` fills it for item `index`, only when the
+  row shows another item or after `refresh_virtual`.
+- `set_virtual_count`, `refresh_virtual`, `virtual_selected`, `select_row` (scrolls to it),
+  `scroll_to_row`, `virtual_rows` (pooled row ids and their items).
+- Focusable: Up, Down, Page Up/Down, Home, End select (`Changed(list)`); Enter and a double
+  click send `Submit(list)`; a click selects. Rows should not contain focusable widgets.
+- Measured (ledger sample): 143 nodes and 9.7 MB for a million rows; a scroll step
+  1.2–1.6 ms; jump to the end 1.2–2.4 ms.
+- `damage::merge(rects, damage::MAX_RECTS)`: the window's merge, for headless tests.
+
 ## Next on main
 
 Multi-line text with wrapping, list virtualisation, finer damage merging and a frame clock
