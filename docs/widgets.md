@@ -96,6 +96,13 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   1.2–1.6 ms; jump to the end 1.2–2.4 ms.
 - `damage::merge(rects, damage::MAX_RECTS)`: the window's merge, for headless tests.
 
+## Password fields (branch `invoiceapp-forms`)
+
+- `Field::new(text, …).password()`: draws a dot per character (`Field::mask`, `Option<char>`);
+  the field keeps the real text (`field_text`), the caret and clicks map through the dots,
+  and Ctrl C / Ctrl X do nothing. InvoiceApp's Ajustes → Correo uses it for the SMTP password
+  and the Google client secret.
+
 ## Next on main
 
 Multi-line text with wrapping, list virtualisation, finer damage merging and a frame clock
