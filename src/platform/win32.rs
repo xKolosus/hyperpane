@@ -9,8 +9,8 @@
 //! - Per-monitor DPI v2; text input through WM_CHAR (dead keys arrive composed) and IMM.
 
 use super::{App, FrameStats, Options, TitleBar};
-use crate::canvas::{Rect, Transform};
-use crate::skia::{clear_glyph_cache, SkiaCanvas};
+
+use crate::skia::clear_glyph_cache;
 use crate::widgets::{Clipboard, Cursor, Icon, Key, Mods, Ui, UiEvent};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::*;
@@ -209,11 +209,9 @@ impl Win {
         let s = self.scale;
         let dev: Vec<RECT> = damage
             .iter()
-            .map(|r| RECT {
-                left: ((r.x * s).floor() as i32 - 1).max(0),
-                top: ((r.y * s).floor() as i32 - 1).max(0),
-                right: ((r.right() * s).ceil() as i32 + 1).min(self.w),
-                bottom: ((r.bottom() * s).ceil() as i32 + 1).min(self.h),
+            .map(|r| {
+                let (left, top, right, bottom) = crate::skia::device_rect(r, s, self.w, self.h);
+                RECT { left, top, right, bottom }
             })
             .collect();
         for r in dev {
@@ -226,33 +224,11 @@ impl Win {
 
     fn render(&mut self, r: RECT) {
         let (rw, rh) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
-        let s = self.scale;
-        let region = Rect::new(r.left as f32 / s, r.top as f32 / s, rw as f32 / s, rh as f32 / s);
         self.rects += 1;
         self.pixels += (rw * rh) as u64;
-        if rw as i32 == self.w && rh as i32 == self.h {
-            let (w, h) = (self.w as u32, self.h as u32);
-            // The DIB is not part of `self`'s borrows: it belongs to GDI.
-            let dib = unsafe { std::slice::from_raw_parts_mut(self.bits, (w * h * 4) as usize) };
-            let pm = tiny_skia::PixmapMut::from_bytes(dib, w, h).expect("dib");
-            let mut c = SkiaCanvas::new(pm, Transform::scale(s, s), true);
-            self.ui.paint(&mut c, region);
-            return;
-        }
-        self.scratch.resize((rw * rh * 4) as usize, 0);
-        {
-            let pm = tiny_skia::PixmapMut::from_bytes(&mut self.scratch, rw, rh).expect("scratch");
-            let base = Transform::translate(-r.left as f32, -r.top as f32).then(&Transform::scale(s, s));
-            let mut c = SkiaCanvas::new(pm, base, true);
-            self.ui.paint(&mut c, region);
-        }
-        let stride = self.w as usize * 4;
-        let row = rw as usize * 4;
+        // The DIB is not part of `self`'s borrows: it belongs to GDI.
         let dib = unsafe { std::slice::from_raw_parts_mut(self.bits, (self.w * self.h * 4) as usize) };
-        for y in 0..rh as usize {
-            let d = (r.top as usize + y) * stride + r.left as usize * 4;
-            dib[d..d + row].copy_from_slice(&self.scratch[y * row..][..row]);
-        }
+        crate::skia::render_rect(&self.ui, dib, self.w as u32, self.h as u32, (r.left, r.top, r.right, r.bottom), self.scale, true, &mut self.scratch);
     }
 
     /// The IME is on only while a text field has the focus.

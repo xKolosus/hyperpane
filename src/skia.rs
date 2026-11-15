@@ -398,3 +398,56 @@ pub fn render_offscreen(ui: &mut Ui, w: u32, h: u32, scale: f32) -> (f64, tiny_s
     }
     (ms, pm)
 }
+
+/// Paints one device rectangle (`l, t, r, b`) of a `w`×`h` target, as the window does: a
+/// rectangle smaller than the target is painted into `scratch` (its own size, so no clip mask
+/// is needed) and copied in. `swap_rb`: the target is BGRA (a Win32 DIB).
+#[allow(clippy::too_many_arguments)]
+pub fn render_rect(ui: &Ui, target: &mut [u8], w: u32, h: u32, rect: (i32, i32, i32, i32), scale: f32, swap_rb: bool, scratch: &mut Vec<u8>) {
+    let (l, t, r, b) = rect;
+    let (rw, rh) = ((r - l).max(0) as u32, (b - t).max(0) as u32);
+    if rw == 0 || rh == 0 {
+        return;
+    }
+    let region = Rect::new(l as f32 / scale, t as f32 / scale, rw as f32 / scale, rh as f32 / scale);
+    if rw == w && rh == h {
+        let pm = sk::PixmapMut::from_bytes(target, w, h).expect("target");
+        let mut c = SkiaCanvas::new(pm, Transform::scale(scale, scale), swap_rb);
+        ui.paint(&mut c, region);
+        return;
+    }
+    scratch.resize((rw * rh * 4) as usize, 0);
+    {
+        let pm = sk::PixmapMut::from_bytes(scratch, rw, rh).expect("scratch");
+        let base = Transform::translate(-l as f32, -t as f32).then(&Transform::scale(scale, scale));
+        let mut c = SkiaCanvas::new(pm, base, swap_rb);
+        ui.paint(&mut c, region);
+    }
+    let (stride, row) = (w as usize * 4, rw as usize * 4);
+    for y in 0..rh as usize {
+        let d = (t as usize + y) * stride + l as usize * 4;
+        target[d..d + row].copy_from_slice(&scratch[y * row..][..row]);
+    }
+}
+
+/// Lays the tree out, takes its damage, merges it and repaints only that into `pm`, exactly as
+/// the window does (for headless benchmarks and tests). Returns (rectangles, pixels).
+pub fn repaint_damage(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize, u64) {
+    ui.layout();
+    let damage = crate::damage::merge(ui.take_damage(), crate::damage::MAX_RECTS);
+    let (w, h) = (pm.width(), pm.height());
+    let mut scratch = Vec::new();
+    let mut px = 0u64;
+    for r in &damage {
+        let dev = device_rect(r, scale, w as i32, h as i32);
+        px += ((dev.2 - dev.0).max(0) * (dev.3 - dev.1).max(0)) as u64;
+        render_rect(ui, pm.data_mut(), w, h, dev, scale, false, &mut scratch);
+    }
+    (damage.len(), px)
+}
+
+/// A logical rectangle as whole device pixels, one pixel larger on each side (anti-aliased
+/// edges), clamped to the target.
+pub fn device_rect(r: &Rect, scale: f32, w: i32, h: i32) -> (i32, i32, i32, i32) {
+    (((r.x * scale).floor() as i32 - 1).max(0), ((r.y * scale).floor() as i32 - 1).max(0), ((r.right() * scale).ceil() as i32 + 1).min(w), ((r.bottom() * scale).ceil() as i32 + 1).min(h))
+}
