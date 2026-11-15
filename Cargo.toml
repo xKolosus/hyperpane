@@ -33,6 +33,14 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Memory",
 ] }
 
+[dev-dependencies]
+# The benchmark reads process times and memory counters (same crate, more features).
+windows-sys = { version = "0.59", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_SystemInformation"] }
+
+[[example]]
+name = "hyperpane-bench"
+path = "examples/bench.rs"
+
 [[example]]
 name = "chart-pdf"
 path = "examples/chart_pdf.rs"
