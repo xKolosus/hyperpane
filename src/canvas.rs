@@ -249,6 +249,25 @@ impl Image {
 
 /// Everything a widget may do to draw. Coordinates are logical pixels in the current
 /// transform; `save`/`restore` bracket transform and clip changes.
+/// How a shape is filled or stroked beyond a plain colour: gradients, in the current
+/// coordinates. Stops are (offset 0..1, colour).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fill {
+    Solid(Color),
+    Linear { from: (f32, f32), to: (f32, f32), stops: Vec<(f32, Color)> },
+    Radial { center: (f32, f32), radius: f32, stops: Vec<(f32, Color)> },
+}
+
+impl Fill {
+    /// The colour a backend without gradients uses.
+    pub fn first_color(&self) -> Color {
+        match self {
+            Fill::Solid(c) => *c,
+            Fill::Linear { stops, .. } | Fill::Radial { stops, .. } => stops.first().map_or(Color::TRANSPARENT, |s| s.1),
+        }
+    }
+}
+
 pub trait Canvas {
     fn save(&mut self);
     fn restore(&mut self);
@@ -285,6 +304,14 @@ pub trait Canvas {
     fn stroke_round_rect(&mut self, r: Rect, radius: f32, color: Color, width: f32) {
         let h = width / 2.0;
         self.stroke_path(&Path::round_rect(r.inset(h, h, h, h), (radius - h).max(0.0)), color, width);
+    }
+    /// Fills with a gradient (backends without gradients use the first stop's colour).
+    fn fill_path_with(&mut self, path: &Path, fill: &Fill) {
+        self.fill_path(path, fill.first_color());
+    }
+    /// Strokes with a gradient.
+    fn stroke_path_with(&mut self, path: &Path, fill: &Fill, width: f32) {
+        self.stroke_path(path, fill.first_color(), width);
     }
     fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, color: Color, width: f32) {
         let mut p = Path::new();

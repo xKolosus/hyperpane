@@ -1,0 +1,143 @@
+//! `hyperpane-motion`: the motion lab in a window, on the frame clock (one frame per display
+//! refresh). `--fullscreen` to fill the monitor.
+//!
+//! `--bench`: headless, 300 frames at 1366x768, 1920x1080 and 3840x2160 at 200 %, each frame
+//! laid out and only its damage repainted as the window does, plus the cost of each panel
+//! alone; appends a JSON line to `out/motion.jsonl`.
+//! `--bench-window S`: S seconds in a real window on the frame clock; records the frame rate
+//! achieved, frame intervals and render times; appends to `out/motion-window.jsonl`.
+#![windows_subsystem = "windows"]
+
+#[path = "common/motion.rs"]
+mod motion;
+#[path = "common/screen.rs"]
+mod screen;
+
+use hyperpane::platform::{App, Ctx, FrameStats, Options, TitleBar, WindowMode};
+use hyperpane::skia::{render_offscreen, render_rect, repaint_damage};
+use hyperpane::widgets::{Ui, UiEvent};
+use std::cell::RefCell;
+use std::io::Write as _;
+use std::rc::Rc;
+use std::time::Instant;
+
+fn stats(v: &[f64]) -> (f64, f64, f64) {
+    let mut s = v.to_vec();
+    s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    (s[s.len() / 2], s[s.len() * 95 / 100], s[s.len() - 1])
+}
+
+fn append(file: &str, line: &str) {
+    let _ = std::fs::create_dir_all("out");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(f, "{line}");
+    }
+    println!("{line}");
+}
+
+fn bench() {
+    let mut fields = vec!["\"bench\":\"hyperpane-motion 1\"".to_string()];
+    for (w, h, s, name) in [(1366u32, 768u32, 1.0f32, "1366x768"), (1920, 1080, 1.0, "1920x1080"), (3840, 2160, 2.0, "3840x2160_200pct")] {
+        let (mut ui, ids, state) = motion::build();
+        ui.size = (w as f32 / s, h as f32 / s);
+        let (_, mut pm) = render_offscreen(&mut ui, w, h, s);
+        ui.layout();
+        ui.take_damage();
+        let n = if w > 2000 { 90 } else { 300 };
+        let mut ms = Vec::new();
+        let mut px = 0u64;
+        for _ in 0..n {
+            let t = Instant::now();
+            motion::frame(&mut ui, &ids, &state, 1.0 / 60.0);
+            px = repaint_damage(&mut ui, &mut pm, s).1;
+            ms.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        let (m, p95, mx) = stats(&ms[5..]);
+        fields.push(format!("\"{name}_frame_median_ms\":{m:.2},\"{name}_frame_p95_ms\":{p95:.2},\"{name}_frame_max_ms\":{mx:.2},\"{name}_pixels\":{px}"));
+        if w == 1366 {
+            // Each panel alone: its rectangle repainted, 60 times.
+            let mut scratch = Vec::new();
+            let names = ["easing", "flow", "bars", "gauges", "curves", "interference"];
+            for (k, &id) in ids.panels.iter().enumerate() {
+                let r = ui.nodes[id].rect;
+                let dev = (r.x as i32, r.y as i32, r.right().ceil() as i32, r.bottom().ceil() as i32);
+                let mut v = Vec::new();
+                for _ in 0..60 {
+                    state.borrow_mut().step(1.0 / 60.0);
+                    let t = Instant::now();
+                    render_rect(&ui, pm.data_mut(), w, h, dev, 1.0, false, &mut scratch);
+                    v.push(t.elapsed().as_secs_f64() * 1000.0);
+                }
+                fields.push(format!("\"panel_{}_ms\":{:.3}", names[k], stats(&v[5..]).0));
+            }
+        }
+    }
+    append("out/motion.jsonl", &format!("{{{}}}", fields.join(",")));
+}
+
+struct Motion {
+    ids: motion::Ids,
+    state: Rc<RefCell<motion::State>>,
+    started: bool,
+    until: Option<f64>,
+    dts: Vec<f64>,
+    renders: Vec<f64>,
+    last_stats: f64,
+}
+
+impl App for Motion {
+    fn event(&mut self, _ui: &mut Ui, _ev: UiEvent, _ctx: &Ctx) {}
+
+    fn frame(&mut self, ui: &mut Ui, t: f64, dt: f64, ctx: &Ctx) {
+        motion::frame(ui, &self.ids, &self.state, dt.clamp(0.0, 0.1));
+        if dt > 0.0 {
+            self.dts.push(dt * 1000.0);
+        }
+        if t - self.last_stats > 0.5 && self.dts.len() > 10 {
+            self.last_stats = t;
+            let recent = &self.dts[self.dts.len().saturating_sub(30)..];
+            let fps = 1000.0 / (recent.iter().sum::<f64>() / recent.len() as f64);
+            let r = &self.renders[self.renders.len().saturating_sub(30)..];
+            let rm = if r.is_empty() { 0.0 } else { r.iter().sum::<f64>() / r.len() as f64 };
+            ui.set_text(self.ids.stats, &format!("{fps:.0} fps  ·  render {rm:.1} ms a frame  ·  CPU only, no GPU device"));
+        }
+        if let Some(until) = self.until {
+            if t >= until && self.dts.len() > 20 && self.renders.len() > 20 {
+                let (fm, fp, fx) = stats(&self.dts[10..]);
+                let (rm, rp, rx) = stats(&self.renders[10..]);
+                let fps = 1000.0 * self.dts[10..].len() as f64 / self.dts[10..].iter().sum::<f64>();
+                append(
+                    "out/motion-window.jsonl",
+                    &format!("{{\"bench\":\"hyperpane-motion window 1\",\"window\":\"{}x{}\",\"scale\":{},\"seconds\":{until},\"fps\":{fps:.1},\"interval_median_ms\":{fm:.2},\"interval_p95_ms\":{fp:.2},\"interval_max_ms\":{fx:.2},\"render_median_ms\":{rm:.2},\"render_p95_ms\":{rp:.2},\"render_max_ms\":{rx:.2},\"frames\":{}}}", ui.size.0, ui.size.1, ctx.scale, self.dts.len()),
+                );
+                self.until = None;
+                ctx.animate(false);
+                ctx.close();
+            }
+        }
+    }
+
+    fn presented(&mut self, _ui: &mut Ui, f: &FrameStats, ctx: &Ctx) {
+        if !self.started {
+            self.started = true;
+            ctx.animate(true);
+            return;
+        }
+        self.renders.push(f.render_ms);
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--bench") {
+        bench();
+        return;
+    }
+    let until = args.iter().position(|a| a == "--bench-window").map(|i| args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(10.0));
+    let mode = if args.iter().any(|a| a == "--fullscreen") { WindowMode::Fullscreen } else { WindowMode::Normal };
+    let (ui, ids, state) = motion::build();
+    let bar = TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
+    let app = Motion { ids, state, started: false, until, dts: Vec::new(), renders: Vec::new(), last_stats: 0.0 };
+    let code = hyperpane::platform::run_mode(Options { title: "Hyperpane motion lab".into(), width: 1366.0, height: 768.0, min_width: 900.0, min_height: 560.0, maximized: false }, mode, ui, bar, Box::new(app));
+    std::process::exit(code);
+}

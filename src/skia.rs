@@ -5,7 +5,7 @@
 //! The target can be BGRA (the window's DIB section, so presenting is a plain `BitBlt`) or
 //! RGBA (PNG output): `swap_rb` swaps red and blue at this boundary only.
 
-use crate::canvas::{Canvas, Color, Image, Path, PathEl, Rect, Transform};
+use crate::canvas::{Canvas, Color, Fill, Image, Path, PathEl, Rect, Transform};
 use crate::text::{Font, TextRun};
 use crate::widgets::Ui;
 use std::time::Instant;
@@ -194,6 +194,17 @@ impl<'a> SkiaCanvas<'a> {
         p
     }
 
+    /// A tiny-skia paint for a fill (a shader for gradients).
+    fn paint_fill(&self, fill: &Fill) -> Option<sk::Paint<'static>> {
+        let stops = |v: &Vec<(f32, Color)>| v.iter().map(|(o, c)| sk::GradientStop::new(*o, self.sk_color(*c))).collect::<Vec<_>>();
+        let shader = match fill {
+            Fill::Solid(c) => return Some(self.paint(*c)),
+            Fill::Linear { from, to, stops: st } => sk::LinearGradient::new(sk::Point::from_xy(from.0, from.1), sk::Point::from_xy(to.0, to.1), stops(st), sk::SpreadMode::Pad, sk::Transform::identity())?,
+            Fill::Radial { center, radius, stops: st } => sk::RadialGradient::new(sk::Point::from_xy(center.0, center.1), sk::Point::from_xy(center.0, center.1), *radius, stops(st), sk::SpreadMode::Pad, sk::Transform::identity())?,
+        };
+        Some(sk::Paint { shader, anti_alias: true, ..sk::Paint::default() })
+    }
+
     fn is_full(&self) -> bool {
         self.clip == (0, 0, self.pix.width() as i32, self.pix.height() as i32)
     }
@@ -307,6 +318,26 @@ impl Canvas for SkiaCanvas<'_> {
         let Some(p) = sk_path(path) else { return };
         let paint = self.paint(color);
         let stroke = sk::Stroke { width, ..sk::Stroke::default() };
+        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
+        self.pix.stroke_path(&p, &paint, &stroke, sk_transform(&self.ctm), mask);
+    }
+
+    fn fill_path_with(&mut self, path: &Path, fill: &Fill) {
+        let dev = self.ctm.map_rect(&path.bounds());
+        let Some(masked) = self.prepare(&dev) else { return };
+        let Some(p) = sk_path(path) else { return };
+        let Some(paint) = self.paint_fill(fill) else { return };
+        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
+        self.pix.fill_path(&p, &paint, sk::FillRule::Winding, sk_transform(&self.ctm), mask);
+    }
+
+    fn stroke_path_with(&mut self, path: &Path, fill: &Fill, width: f32) {
+        let w = width * self.ctm.sx.abs().max(self.ctm.sy.abs());
+        let dev = self.ctm.map_rect(&path.bounds()).inset(-w, -w, -w, -w);
+        let Some(masked) = self.prepare(&dev) else { return };
+        let Some(p) = sk_path(path) else { return };
+        let Some(paint) = self.paint_fill(fill) else { return };
+        let stroke = sk::Stroke { width, line_cap: sk::LineCap::Round, ..sk::Stroke::default() };
         let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
         self.pix.stroke_path(&p, &paint, &stroke, sk_transform(&self.ctm), mask);
     }
