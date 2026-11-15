@@ -57,6 +57,54 @@ What these say:
    thread, while the CPU draws that view's first frames. It is dropped again a while after
    the last such view closes. Screens without such a view never load a GPU driver.
 
+## How Hyperpane chooses the CPU or the GPU
+
+Today it does not choose: everything is drawn on the CPU. This is the rule it will follow,
+precise enough to test.
+
+**The unit is a layer, never the whole window.** The window's tree is one CPU layer. A
+`Kind::Paint` node (a chart, a diagram, a video, a scene) can become its own layer. Text,
+forms, lists and dialogs always stay on the CPU: they change a few thousand pixels at a time,
+which the CPU does in well under a millisecond.
+
+**Each such node declares what it needs:**
+
+| Hint | Meaning |
+|---|---|
+| `Render::Cpu` | Always the CPU (still pictures, anything that must look identical in PDF). |
+| `Render::Auto` (default) | The CPU until the measurements below say otherwise. |
+| `Render::Gpu` | Needs the GPU to work at all (hardware video above 720p, shaders, 3D). Drawn on the CPU only as a still fallback. |
+
+**`Auto` is decided from measured frame times, not guesses.** The renderer already times
+every frame (`FrameStats::render_ms`); it will time each layer too and keep, per layer, the
+CPU milliseconds of its last 30 frames. With the display's frame budget `B` (16.7 ms at
+60 Hz, read from DWM):
+
+1. **Promote** a layer to the GPU when it has redrawn on at least 20 of the last 30 frames
+   (it is animating, panning or playing) **and** its median CPU time over those frames is
+   above `B / 4` (≈4 ms at 60 Hz). Static views never qualify, however large.
+2. **Demote** it back to the CPU after 2 s without a redraw, or when its median CPU time
+   falls below `B / 10`. The gap between the two thresholds stops it flapping.
+3. **Drop the GPU device** 10 s after the last GPU layer is demoted, to give the memory back.
+4. **The device is created in the background** when a layer is first promoted (≈200 ms and
+   +55 MB on the dev PC). Until it is ready the layer stays on the CPU, at a lower frame
+   rate if it must; nothing blocks the window.
+5. **Never the GPU** when there is no hardware adapter (remote desktop, the Basic Render
+   Driver, WARP), when device creation failed once in this session, or when the app turns it
+   off. The CPU path is always complete.
+
+Because the thresholds come from times measured on the machine itself, the same app
+behaves right on both devices: on the dev PC the chart stretched over 4K (13.7 ms) is
+promoted while it animates; on the F555L a 1080p animation (≈10 ms there) is too, while
+on the dev PC (≈4 ms) it may stay on the CPU.
+
+**How we know it works:**
+- The policy is a pure function (hint, the last 30 frame times, redraw count, device state →
+  CPU or GPU), unit-tested with recorded frame-time traces from both devices.
+- `FrameStats` reports which backend drew each layer and how long it took; `hyperpane-bench`
+  records promotions, demotions and device creation time in its JSON.
+- A debug overlay (a key in debug builds) tints GPU layers and shows their times.
+
 ## 1. GPU layers
 
 **What:** a `Kind::Paint` node that asks for a GPU layer gets its own composition surface;
@@ -151,6 +199,27 @@ shapes at 1080p and above is needed; then the node takes a GPU layer. **Work:** 
 loop; the CPU path draws a still frame for PDF and thumbnails.
 **Cost:** the GPU device as measured above, textures for the sprite atlas. Decide when there is
 a use for it.
+
+## Sample apps beyond InvoiceApp
+
+The sample screen used by the tests is an order form, close to InvoiceApp on purpose: InvoiceApp is
+the first user. But a toolkit shaped only by one app fits only that app. Each sample below is
+a small, neutral app in `examples/`, with approved pictures, behaviour tests and its own
+numbers in `hyperpane-bench`. Each stresses something the order form does not:
+
+| Sample | What it proves |
+|---|---|
+| **Order form** (today) | Fields, choice, dialog, totals following every key, PDF of the same page. |
+| **Data table**: 100,000 rows, sort, resizable columns, keyboard selection | List virtualisation; memory and scroll time flat with row count. |
+| **Live dashboard**: line, area and bar charts, sparklines, numbers updating 30 times a second | The animation timeline, and the CPU/GPU policy promoting and demoting chart layers. |
+| **Reader and notes**: long wrapped text, headings, mixed fonts, CJK, Greek, emoji, selection across lines | Multi-line text, wrapping, font fallback, large text performance. Close to Lore. |
+| **Diagram editor**: thousands of nodes and edges, pan, zoom, drag, select | Diagrams, hit-testing on shapes, the cache-then-GPU path. |
+| **Media library**: a grid of photo thumbnails, a video tile | Image decoding off the UI thread, thumbnails, Media Foundation. |
+| **Settings**: dark and light themes, toggles, swatches, nested dialogs, every control on one page | The whole widget set, the dark theme, AccessKit (the accessibility tree dumped and compared like a picture). |
+| **Chat**: messages of varying height, inline images, a composer pinned to the bottom | Variable-height virtualised lists, scroll anchoring, a multi-line field. |
+
+They are added as their widgets land: the table with virtualisation, the dashboard with the
+timeline, the reader with wrapping, the settings page with the dark theme.
 
 ## Gaps found by the test harness
 

@@ -10,7 +10,7 @@ and in a document.
 - Text: rustybuzz shaping and ttf-parser outlines, with a glyph cache. Apps register their own
   fonts; `assets/fonts` holds the OFL fonts used by the tests and examples.
 - Widgets: text, rectangle, button, a single-line text field (selection, clipboard, IME, undo,
-  placeholder), a choice (one of a few options: ← → Space, or type its first character), a
+  placeholder), the drop-down choice from main (here also ← → and typing its first character), a
   scrolling list, rows and columns (clickable rows for tables), a bar chart, images. Nodes can
   be inserted at a position, moved and removed while the app runs (slots are reused), so
   tables of editable rows can change; labels are clipped to their box.

@@ -224,6 +224,11 @@ impl Win {
         if self.bits.is_null() {
             return;
         }
+        // Events raised by input that returns none (a press that closed a popup).
+        let pending = self.ui.take_events();
+        if !pending.is_empty() {
+            self.dispatch(pending);
+        }
         let t = Instant::now();
         self.ui.layout();
         let damage = self.ui.take_damage();

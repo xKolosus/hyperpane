@@ -11,7 +11,7 @@ use hyperpane::canvas::{Canvas, Color, Image, Rect};
 use hyperpane::chart::{self, BarChart};
 use hyperpane::platform::TitleBar;
 use hyperpane::text::{register_font, Font};
-use hyperpane::widgets::{Align, Button, Field, Icon, Id, Label, Len, Style, Ui};
+use hyperpane::widgets::{Align, Button, Choice, Field, Icon, Id, Label, Len, Overlay, Style, Ui};
 use hyperpane::Theme;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -128,6 +128,8 @@ pub struct Ids {
     pub customer: Id,
     pub reference: Id,
     pub qty: Id,
+    /// The tax rate: a choice of `TAX_RATES`.
+    pub tax: Id,
     pub list: Id,
     pub first_amount: Id,
     pub subtotal: Id,
@@ -135,7 +137,13 @@ pub struct Ids {
     pub save: Id,
     pub cancel: Id,
     pub chart: Id,
+    /// "Discard this order?": opened by Cancel.
+    pub dialog: Id,
+    pub dialog_keep: Id,
+    pub dialog_discard: Id,
 }
+
+pub const TAX_RATES: [(&str, f64); 4] = [("21 %", 0.21), ("10 %", 0.10), ("4 %", 0.04), ("Exempt", 0.0)];
 
 /// Builds the screen with `n` order lines.
 pub fn build(n: usize) -> (Ui, Ids, Vec<Line>) {
@@ -190,6 +198,10 @@ pub fn build(n: usize) -> (Ui, Ids, Vec<Line>) {
     };
     let customer = labelled(&mut ui, "Customer", "Northwind Renovations Ltd.", Len::Fill(2.0), false);
     let reference = labelled(&mut ui, "Reference", "Kitchen, 2nd floor", Len::Fill(1.5), false);
+    let tax_col = ui.column(form, Style::new().w(Len::Px(120.0)).gap(5.0));
+    ui.text(tax_col, Label::new("Tax", f.sans_med, 12.0, MUTED), Style::new());
+    let names: Vec<&str> = TAX_RATES.iter().map(|t| t.0).collect();
+    let tax = ui.choice(tax_col, Choice::new(&names, 0, f.sans, 14.0, INK), Style::new().w(Len::Fill(1.0)).h(Len::Px(34.0)).pad(10.0, 0.0, 10.0, 0.0).radius(7.0).border(1.0, LINE));
     let qty = labelled(&mut ui, "Quantity, line 1", &fmt_qty(data.first().map_or(1.0, |l| l.qty)), Len::Px(130.0), true);
 
     // Header of the list.
@@ -240,7 +252,15 @@ pub fn build(n: usize) -> (Ui, Ids, Vec<Line>) {
     let subtotal = ui.text(tb, Label::new("", f.tab, 13.0, Color::hex(0xB8BDC6)), Style::new());
     let total = ui.text(tb, Label::new("", f.tab_bold, 22.0, Color::WHITE), Style::new());
 
-    let ids = Ids { bar: TitleBar { height: 40.0, min, max, close }, menu, customer, reference, qty, list, first_amount, subtotal, total, save, cancel, chart };
+    // The confirm dialog.
+    let dialog = ui.overlay(Overlay::dialog(), Style::new().w(Len::Px(380.0)).pad(22.0, 20.0, 22.0, 18.0).gap(10.0).radius(12.0).fill(Color::WHITE));
+    ui.text(dialog, Label::new("Discard this order?", f.sans_semi, 17.0, INK), Style::new());
+    ui.text(dialog, Label::new("The changes since it was saved will be lost.", f.sans, 13.5, BODY), Style::new());
+    let actions = ui.row(dialog, Style::new().w(Len::Fill(1.0)).pad(0.0, 10.0, 0.0, 0.0).gap(10.0).main(Align::End));
+    let dialog_keep = ui.button(actions, button("Keep editing", f.sans_med, 13.5, INK, CHIP_HOVER), Style::new().h(Len::Px(34.0)).pad(14.0, 0.0, 14.0, 0.0).radius(8.0).fill(CHIP));
+    let dialog_discard = ui.button(actions, button("Discard", f.sans_semi, 13.5, Color::WHITE, Color::hex(0xC42B1C)), Style::new().h(Len::Px(34.0)).pad(16.0, 0.0, 16.0, 0.0).radius(8.0).fill(Color::hex(0xB3261E)));
+
+    let ids = Ids { bar: TitleBar { height: 40.0, min, max, close }, menu, customer, reference, qty, tax, list, first_amount, subtotal, total, save, cancel, chart, dialog, dialog_keep, dialog_discard };
     refresh(&mut ui, &ids, &data);
     (ui, ids, data)
 }
@@ -253,8 +273,9 @@ pub fn fmt_qty(q: f64) -> String {
 /// Recomputes the first line's amount and the totals.
 pub fn refresh(ui: &mut Ui, ids: &Ids, data: &[Line]) {
     let sum: i64 = data.iter().map(amount).sum();
-    let tax = (sum as f64 * 0.21).round() as i64;
-    ui.set_text(ids.subtotal, &format!("Subtotal {}  ·  Tax 21 % {}  ·  {} lines", money(sum), money(tax), data.len()));
+    let (name, rate) = TAX_RATES[ui.choice_selected(ids.tax).min(TAX_RATES.len() - 1)];
+    let tax = (sum as f64 * rate).round() as i64;
+    ui.set_text(ids.subtotal, &format!("Subtotal {}  ·  Tax {name} {}  ·  {} lines", money(sum), money(tax), data.len()));
     ui.set_text(ids.total, &format!("{}", money(sum + tax)));
     if let Some(l) = data.first() {
         ui.set_text(ids.first_amount, &money(amount(l)));
@@ -277,5 +298,19 @@ pub fn apply_qty(ui: &mut Ui, ids: &Ids, data: &mut [Line]) -> bool {
             ui.set_invalid(ids.qty, true);
             false
         }
+    }
+}
+
+/// What the sample app does with the screen's events.
+pub fn handle(ui: &mut Ui, ids: &Ids, data: &mut [Line], ev: hyperpane::widgets::UiEvent) {
+    use hyperpane::widgets::UiEvent::*;
+    match ev {
+        Changed(id) if id == ids.qty => {
+            apply_qty(ui, ids, data);
+        }
+        Changed(id) if id == ids.tax => refresh(ui, ids, data),
+        Clicked(id) if id == ids.cancel => ui.open(ids.dialog),
+        Clicked(id) if id == ids.dialog_keep || id == ids.dialog_discard => ui.close(ids.dialog),
+        _ => {}
     }
 }
