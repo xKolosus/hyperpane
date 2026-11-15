@@ -1,4 +1,5 @@
-//! `hyperpane-monitor`: the patient monitor sample in a window, sweeping at the timer's rate.
+//! `hyperpane-monitor`: the patient monitor sample in a window, sweeping once per display
+//! refresh on the frame clock.
 //! `--fullscreen` or `--kiosk` start that way (F11 switches a normal window to fullscreen
 //! and back). `--kiosk --selftest` checks the kiosk in a real window: it covers the monitor,
 //! stays on top, and survives close, minimise and system-menu commands posted to it; then
@@ -21,7 +22,6 @@ use std::io::Write as _;
 use std::rc::Rc;
 use std::time::Instant;
 
-const T_TICK: usize = 100;
 const T_CHECK: usize = 101;
 const T_VERIFY: usize = 102;
 const ACTION_FULLSCREEN: u32 = 11;
@@ -61,10 +61,12 @@ impl App for Monitor {
             ctx.set_mode(self.mode);
         }
     }
-    fn timer(&mut self, ui: &mut Ui, id: usize, ctx: &Ctx) {
+    fn frame(&mut self, ui: &mut Ui, _t: f64, _dt: f64, _ctx: &Ctx) {
+        monitor::tick(ui, &self.ids, &self.data);
+    }
+    fn timer(&mut self, _ui: &mut Ui, id: usize, ctx: &Ctx) {
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
         match id {
-            T_TICK => monitor::tick(ui, &self.ids, &self.data),
             T_CHECK => {
                 ctx.kill_timer(T_CHECK);
                 let (w, m, top, popup, alive) = placement(ctx);
@@ -99,7 +101,8 @@ impl App for Monitor {
     fn presented(&mut self, _ui: &mut Ui, _f: &FrameStats, ctx: &Ctx) {
         if !self.started {
             self.started = true;
-            ctx.set_timer(T_TICK, 16);
+            // One sweep step per display refresh (the frame clock, not a timer).
+            ctx.animate(true);
             if self.selftest.is_some() {
                 ctx.set_timer(T_CHECK, 600);
             }
