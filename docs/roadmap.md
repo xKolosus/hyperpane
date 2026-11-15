@@ -236,9 +236,12 @@ What it teaches:
 - **This is the case the CPU/GPU rule is for.** The chart layers redraw on every frame and
   cost more than a quarter of a 60 Hz frame, so they would be promoted on this PC. The
   F555L will be 2–2.5× slower: 15–25 ms per update, over budget on the CPU.
-- **Damage merging is too coarse.** More than eight damaged rectangles are merged into their
-  union, so twenty small updated nodes repaint 80 % of the window. Merging into a few
-  bands, or presenting more rectangles, would cut the CPU cost before any GPU is involved.
+- **Damage merging was too coarse; fixed.** An update damages 23 rectangles covering 47 % of
+  the window, but merging made it 80 %: each merge could add 25 % of waste, and merged
+  rectangles merged again, so the waste compounded. Measuring each merge against the area
+  that really changed (and merging the cheapest pairs past 16 rectangles) cut an update to
+  624,708 px and **5.1–5.2 ms at 1366×768** (from 7.1–7.4), **7.9–8.3 ms at 1920×1040**
+  (from 9.6–9.8). Cheaper than any GPU, and it helps every screen.
 - **`SetTimer` is not a frame clock.** A 33 ms timer fires on the 15.6 ms system tick (about
   every 47 ms): only about 21 updates a second arrived. The animation timeline must pace
   frames with `DwmFlush` or a waitable timer.

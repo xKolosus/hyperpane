@@ -122,19 +122,23 @@ fn hi(l: LPARAM) -> i32 {
     ((l >> 16) & 0xFFFF) as i16 as i32
 }
 
-/// Merges damaged device rectangles: overlapping or nearly-adjacent ones become one, and
-/// more than eight become their union.
-pub fn merge(mut v: Vec<RECT>) -> Vec<RECT> {
+/// Merges damaged device rectangles: overlapping or nearly-adjacent ones become one, then
+/// the cheapest pairs until at most `MAX_RECTS` remain.
+pub fn merge(v: Vec<RECT>) -> Vec<RECT> {
     let area = |r: &RECT| ((r.right - r.left).max(0) as i64) * ((r.bottom - r.top).max(0) as i64);
     let union = |a: &RECT, b: &RECT| RECT { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) };
-    v.retain(|r| area(r) > 0);
+    // Each rectangle with the area that really changed inside it, so waste is measured
+    // against that and does not compound as merged rectangles merge again (it did: 47 % of
+    // a dashboard damaged became 80 % repainted).
+    let mut v: Vec<(RECT, i64)> = v.into_iter().filter(|r| area(r) > 0).map(|r| (r, area(&r))).collect();
     loop {
         let mut merged = false;
         'outer: for i in 0..v.len() {
             for j in i + 1..v.len() {
-                let u = union(&v[i], &v[j]);
-                if area(&u) <= (area(&v[i]) + area(&v[j])) * 5 / 4 + 4096 {
-                    v[i] = u;
+                let u = union(&v[i].0, &v[j].0);
+                let real = v[i].1 + v[j].1;
+                if area(&u) <= real * 5 / 4 + 4096 {
+                    v[i] = (u, real.min(area(&u)));
                     v.swap_remove(j);
                     merged = true;
                     break 'outer;
@@ -145,12 +149,28 @@ pub fn merge(mut v: Vec<RECT>) -> Vec<RECT> {
             break;
         }
     }
-    if v.len() > 8 {
-        let all = v.iter().skip(1).fold(v[0], |a, b| union(&a, b));
-        v = vec![all];
+    // Too many rectangles cost a tree walk each: merge the pair that adds the least area
+    // until at most MAX_RECTS remain.
+    while v.len() > MAX_RECTS {
+        let mut best = (i64::MAX, 0, 1);
+        for i in 0..v.len() {
+            for j in i + 1..v.len() {
+                let waste = area(&union(&v[i].0, &v[j].0)) - area(&v[i].0) - area(&v[j].0);
+                if waste < best.0 {
+                    best = (waste, i, j);
+                }
+            }
+        }
+        let (_, i, j) = best;
+        let u = union(&v[i].0, &v[j].0);
+        v[i] = (u, (v[i].1 + v[j].1).min(area(&u)));
+        v.swap_remove(j);
     }
-    v
+    v.into_iter().map(|(r, _)| r).collect()
 }
+
+/// Damage rectangles rendered and presented separately at most.
+const MAX_RECTS: usize = 16;
 
 impl Win {
     fn ctx(&self) -> Ctx {
@@ -758,3 +778,34 @@ pub fn run(opts: Options, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(l: i32, t: i32, w: i32, h: i32) -> RECT {
+        RECT { left: l, top: t, right: l + w, bottom: t + h }
+    }
+    fn area(v: &[RECT]) -> i64 {
+        v.iter().map(|r| ((r.right - r.left) * (r.bottom - r.top)) as i64).sum()
+    }
+
+    #[test]
+    fn many_small_rects_stay_small() {
+        // Twenty 60x30 rectangles spread over a 1366x768 window.
+        let v: Vec<RECT> = (0..20).map(|i| r((i % 5) * 270, (i / 5) * 190, 60, 30)).collect();
+        let m = merge(v.clone());
+        assert!(m.len() <= MAX_RECTS);
+        assert!(area(&m) < 1366 * 768 / 5, "merged to {} px², not the window", area(&m));
+        // Every original pixel is still covered.
+        for a in &v {
+            assert!(m.iter().any(|b| b.left <= a.left && b.top <= a.top && b.right >= a.right && b.bottom >= a.bottom));
+        }
+    }
+
+    #[test]
+    fn neighbours_and_overlaps_become_one() {
+        let m = merge(vec![r(0, 0, 100, 20), r(0, 20, 100, 20), r(50, 10, 100, 20)]);
+        assert_eq!(m.len(), 1);
+    }
+}
