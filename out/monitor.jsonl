@@ -1,0 +1,3 @@
+{"bench":"hyperpane-monitor 1","full_repaint_ms":14.15,"tick_median_ms":0.264,"tick_p95_ms":0.499,"tick_max_ms":2.001,"tick_pixels_median":16175,"tick_pixels_max":126103,"ticks":600}
+{"bench":"hyperpane-monitor 1","full_repaint_ms":13.56,"tick_median_ms":0.243,"tick_p95_ms":0.355,"tick_max_ms":0.673,"tick_pixels_median":16175,"tick_pixels_max":126103,"ticks":600}
+{"bench":"hyperpane-monitor 1","full_repaint_ms":14.26,"tick_median_ms":0.266,"tick_p95_ms":0.857,"tick_max_ms":2.917,"tick_pixels_median":16175,"tick_pixels_max":126103,"ticks":600}

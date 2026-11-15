@@ -25,6 +25,8 @@ use std::path::PathBuf;
 
 const CHANNEL_TOLERANCE: u8 = 2;
 const MAX_DIFFERENT: f64 = 0.0005;
+/// See `partial_repaints_match_full_repaints`.
+const LEFTOVER: u8 = 24;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -281,22 +283,16 @@ fn dark_screen_dialog_and_popup() {
 
 /// Repaints only the damaged regions into `pm`, as the window does.
 fn repaint_damage(ui: &mut Ui, pm: &mut tiny_skia::Pixmap) -> usize {
-    ui.layout();
-    let damage = hyperpane::damage::merge(ui.take_damage(), hyperpane::damage::MAX_RECTS);
-    let mut c = SkiaCanvas::new(pm.as_mut(), Transform::IDENTITY, false);
-    for r in &damage {
-        // The window rounds damage out to whole device pixels.
-        let (x0, y0) = (r.x.floor(), r.y.floor());
-        let reg = Rect::new(x0, y0, r.right().ceil() - x0, r.bottom().ceil() - y0);
-        ui.paint(&mut c, reg);
-    }
-    damage.len()
+    hyperpane::skia::repaint_damage(ui, pm, 1.0).0
 }
 
 /// After every step, the partly repainted picture must equal a full repaint: anything drawn
 /// outside a node's damaged rectangle (focus rings, shadows) would be left behind on screen.
-/// Up to 4 levels per channel are rounding: tiny-skia blends a few edge pixels slightly
-/// differently under a partial clip than under none.
+/// A pixel left behind differs from a full repaint by far more than `LEFTOVER` (a focus ring
+/// or a scrollbar thumb on the background: 100+ levels). Smaller differences are rasterising:
+/// a partial repaint draws into a scratch buffer with an offset transform, a full one with the
+/// identity, and tiny-skia anti-aliases a few rounded-corner pixels by up to ~13 levels
+/// differently.
 #[test]
 fn partial_repaints_match_full_repaints() {
     let (mut ui, ids, mut data) = screen::build(24);
@@ -323,7 +319,7 @@ fn partial_repaints_match_full_repaints() {
         step(&mut ui, &ids, &mut data, &mut clip);
         repaint_damage(&mut ui, &mut pm);
         let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
-        let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 4)).count();
+        let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).count();
         if bad > 0 {
             write_png(&root().join("target/golden/partial.actual.png"), 1366, 768, pm.data());
             write_png(&root().join("target/golden/partial.full.png"), 1366, 768, full.data());
@@ -372,7 +368,7 @@ fn dashboard_ticks_repaint_only_numbers_and_charts_and_match_a_full_repaint() {
         repaint_damage(&mut ui, &mut pm);
     }
     let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
-    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 4)).count();
+    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).count();
     assert_eq!(bad, 0, "partial repaints left {bad} pixels behind");
     dashboard::tick(&mut ui, &ids, &data);
     ui.layout();
@@ -428,7 +424,38 @@ fn ledger_scrolling_matches_a_full_repaint() {
         }
         repaint_damage(&mut ui, &mut pm);
         let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
-        let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 4)).count();
+        let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).count();
         assert_eq!(bad, 0, "step {step}: {bad} pixels left behind");
     }
+}
+
+#[path = "../examples/common/monitor.rs"]
+mod monitor;
+
+#[test]
+fn patient_monitor_in_alarm_and_its_sweep_matches_a_full_repaint() {
+    let (mut ui, ids, data) = monitor::build();
+    ui.size = (1366.0, 768.0);
+    let (_, mut pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    ui.layout();
+    ui.take_damage();
+    // About 12 s of sweep: the heart rate climbs past 120 and the alarm shows.
+    for i in 0..700 {
+        monitor::tick(&mut ui, &ids, &data);
+        if i % 97 == 0 || i > 680 {
+            repaint_damage(&mut ui, &mut pm);
+        } else {
+            ui.layout();
+            let d = ui.take_damage();
+            for r in d {
+                ui.damage_rect(r);
+            }
+        }
+    }
+    repaint_damage(&mut ui, &mut pm);
+    assert!(data.borrow().hr > 120.0, "in alarm: {}", data.borrow().hr);
+    let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).count();
+    assert_eq!(bad, 0, "the sweep left {bad} pixels behind");
+    check("monitor", &full);
 }

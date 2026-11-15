@@ -11,9 +11,8 @@ mod ledger;
 #[path = "common/screen.rs"]
 mod screen;
 
-use hyperpane::canvas::{Rect, Transform};
 use hyperpane::platform::{App, Ctx, Options, TitleBar};
-use hyperpane::skia::{render_offscreen, SkiaCanvas};
+use hyperpane::skia::render_offscreen;
 use hyperpane::widgets::{Key, Mods, Ui, UiEvent};
 use std::cell::RefCell;
 use std::io::Write as _;
@@ -56,13 +55,7 @@ impl hyperpane::widgets::Clipboard for NoClip {
 /// Layout, then paint only the damage into `pm`, as the window does. Milliseconds.
 fn frame(ui: &mut Ui, pm: &mut tiny_skia::Pixmap) -> f64 {
     let t = Instant::now();
-    ui.layout();
-    let damage = hyperpane::damage::merge(ui.take_damage(), hyperpane::damage::MAX_RECTS);
-    let mut c = SkiaCanvas::new(pm.as_mut(), Transform::IDENTITY, false);
-    for r in damage {
-        let (x0, y0) = (r.x.floor(), r.y.floor());
-        ui.paint(&mut c, Rect::new(x0, y0, r.right().ceil() - x0, r.bottom().ceil() - y0));
-    }
+    hyperpane::skia::repaint_damage(ui, pm, 1.0);
     t.elapsed().as_secs_f64() * 1000.0
 }
 
