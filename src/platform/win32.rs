@@ -14,7 +14,7 @@ use crate::skia::clear_glyph_cache;
 use crate::widgets::{Clipboard, Cursor, Icon, Key, Mods, Ui, UiEvent};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::*;
-use windows_sys::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
+use windows_sys::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmFlush};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -60,6 +60,14 @@ impl Ctx {
             unsafe { PostMessageW(self.hwnd, WM_CHAR, u as usize, 1) };
         }
     }
+    /// Starts or stops the frame clock: while on, `App::frame` runs once per display refresh
+    /// (paced by the compositor with `DwmFlush`, not a timer: `SetTimer` fires on the 15.6 ms
+    /// system tick). The window is idle again when it is off.
+    pub fn animate(&self, on: bool) {
+        ANIMATE.with(|a| a.set(on));
+        unsafe { PostMessageW(self.hwnd, WM_NULL, 0, 0) };
+    }
+
     /// Closes the window, in every mode (a kiosk ignores only the user's attempts).
     pub fn close(&self) {
         unsafe { PostMessageW(self.hwnd, WM_HP_CLOSE, 0, 0) };
@@ -148,6 +156,11 @@ struct Win {
 }
 
 const BLINK: usize = 1;
+
+thread_local! {
+    /// Animating: the loop runs a frame per display refresh instead of waiting for messages.
+    static ANIMATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 thread_local! {
     static MARKS: std::cell::RefCell<Vec<(&'static str, f64)>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -320,6 +333,13 @@ impl Win {
             SetThreadExecutionState(ES_CONTINUOUS | if awake { ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED } else { 0 });
         }
         self.mode = mode;
+    }
+
+    /// One frame of the clock: the app animates, then the damage is rendered and presented.
+    fn frame(&mut self, t: f64, dt: f64) {
+        let ctx = self.ctx();
+        self.app.frame(&mut self.ui, t, dt, &ctx);
+        self.update();
     }
 
     fn dispatch(&mut self, events: Vec<UiEvent>) {
@@ -864,9 +884,32 @@ pub fn run_mode(opts: Options, mode: WindowMode, ui: Ui, bar: TitleBar, app: Box
         mark("presented");
         SetTimer(hwnd, BLINK, GetCaretBlinkTime(), None);
         let mut msg: MSG = std::mem::zeroed();
-        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+        let mut clock: Option<(Instant, Instant)> = None;
+        'run: loop {
+            if ANIMATE.with(|a| a.get()) {
+                // Drain what is queued, wait for the compositor's next frame, animate.
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    if msg.message == WM_QUIT {
+                        break 'run;
+                    }
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                if DwmFlush() < 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(16));
+                }
+                let now = Instant::now();
+                let (start, last) = *clock.get_or_insert((now, now));
+                (*ptr).frame((now - start).as_secs_f64(), (now - last).as_secs_f64());
+                clock = Some((start, now));
+            } else {
+                clock = None;
+                if GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) <= 0 {
+                    break;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
         }
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         drop(Box::from_raw(ptr));

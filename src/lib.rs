@@ -13,6 +13,7 @@
 //! - [`table`]: editable tables from rows of nodes: columns, header, moving between cells.
 
 pub mod canvas;
+pub mod anim;
 pub mod chart;
 pub mod damage;
 pub mod image;
@@ -26,6 +27,6 @@ pub mod textedit;
 pub mod theme;
 pub mod widgets;
 
-pub use canvas::{Canvas, Color, Rect, Transform};
+pub use canvas::{Canvas, Color, Fill, Rect, Transform};
 pub use theme::Theme;
 pub use widgets::{Align, Id, Len, Style, Ui, UiEvent};

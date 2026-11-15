@@ -87,6 +87,10 @@ pub trait App {
     /// the app may start an edit with it.
     fn text(&mut self, _ui: &mut Ui, _text: &str, _ctx: &Ctx) {}
     fn event(&mut self, ui: &mut Ui, ev: UiEvent, ctx: &Ctx);
+    /// Once per display frame while animating (`Ctx::animate(true)`), paced by the
+    /// compositor: `t` seconds since animating started, `dt` since the last frame. Change the
+    /// tree or mark custom nodes dirty; only what changed is repainted.
+    fn frame(&mut self, _ui: &mut Ui, _t: f64, _dt: f64, _ctx: &Ctx) {}
     fn timer(&mut self, _ui: &mut Ui, _id: usize, _ctx: &Ctx) {}
     fn presented(&mut self, _ui: &mut Ui, _frame: &FrameStats, _ctx: &Ctx) {}
 }
