@@ -200,11 +200,12 @@ pub struct Choice {
     pub font: Font,
     pub size: f32,
     pub color: Color,
-    /// Fill of the hovered choice and of hovered options in the popup.
-    pub hover_fill: Color,
-    /// The popup's background and border.
-    pub popup_fill: Color,
-    pub popup_border: Color,
+    /// Fill of the hovered choice and of hovered options in the popup; `None`: the theme's
+    /// grid colour.
+    pub hover_fill: Option<Color>,
+    /// The popup's background and border; `None`: the theme's background and axis colours.
+    pub popup_fill: Option<Color>,
+    pub popup_border: Option<Color>,
     label: TextRun,
     popup: Option<Id>,
     items: Vec<Id>,
@@ -219,9 +220,9 @@ impl Choice {
             font,
             size,
             color,
-            hover_fill: Color::hex(0xEEF0F3),
-            popup_fill: Color::WHITE,
-            popup_border: Color::hex(0xD5D8DD),
+            hover_fill: None,
+            popup_fill: None,
+            popup_border: None,
             label: shape(font, size, options.get(selected).copied().unwrap_or("")),
             popup: None,
             items: Vec::new(),
@@ -693,7 +694,9 @@ impl Ui {
 
     fn open_choice(&mut self, id: Id) {
         let Kind::Choice(c) = &self.nodes[id].kind else { return };
-        let (n, sel, font, size, color, hover, fill, border) = (c.options.len(), c.selected, c.font, c.size, c.color, c.hover_fill, c.popup_fill, c.popup_border);
+        let th = &self.theme;
+        let (n, sel, font, size, color) = (c.options.len(), c.selected, c.font, c.size, c.color);
+        let (hover, fill, border) = (c.hover_fill.unwrap_or(th.grid), c.popup_fill.unwrap_or(th.bg), c.popup_border.unwrap_or(th.axis));
         if n == 0 {
             return;
         }
@@ -1112,7 +1115,7 @@ impl Ui {
             Kind::Field(f) => self.paint_field(c, f, content, focused),
             Kind::Choice(ch) => {
                 if self.hovered == Some(id) {
-                    c.fill_round_rect(r, s.radius, ch.hover_fill);
+                    c.fill_round_rect(r, s.radius, ch.hover_fill.unwrap_or(self.theme.grid));
                     if let Some((w, col)) = border {
                         c.stroke_round_rect(r, s.radius, col, w);
                     }
