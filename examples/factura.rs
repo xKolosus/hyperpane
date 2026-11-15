@@ -355,6 +355,23 @@ impl Factura {
             }
             f.push(stats(&format!("full_repaint_{w}x{h}"), &v[1..]));
         }
+        // 4K at 200 %: the whole screen, and the chart stretched over the whole screen
+        // (a stand-in for a large diagram redrawn every frame).
+        let mut v = Vec::new();
+        for _ in 0..8 {
+            v.push(render_offscreen(ui, 3840, 2160, 2.0).0);
+        }
+        f.push(stats("full_repaint_3840x2160_200pct", &v[1..]));
+        let mut big = tiny_skia::Pixmap::new(3840, 2160).unwrap();
+        let mut v = Vec::new();
+        for _ in 0..8 {
+            let t = Instant::now();
+            let mut c = SkiaCanvas::new(big.as_mut(), Transform::scale(2.0, 2.0), false);
+            c.clear(Color::WHITE);
+            chart::draw(&mut c, Rect::new(0.0, 0.0, 1920.0, 1080.0), &data, &th);
+            v.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        f.push(stats("chart_fullscreen_4k", &v[1..]));
         let (ws, private) = memory_mb();
         f.push(format!("\"end_ws_mb\":{ws:.1},\"end_private_mb\":{private:.1}"));
         let json = format!("{{{}}}", f.join(","));
