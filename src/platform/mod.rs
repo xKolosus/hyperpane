@@ -4,7 +4,7 @@
 //! shared-memory buffer) backend would provide the same items, `run` and `Ctx`, with the
 //! clipboard, IME and DPI handling behind them, driving the same `Ui`.
 
-use crate::widgets::{Id, Ui, UiEvent};
+use crate::widgets::{Id, Key, Mods, Ui, UiEvent};
 use std::time::Instant;
 
 #[cfg(windows)]
@@ -44,6 +44,12 @@ pub struct FrameStats {
 
 /// What the app implements; the platform calls it on its event loop.
 pub trait App {
+    /// A key press before the focused widget sees it: shortcuts (F keys, Ctrl+letter) and
+    /// moving between cells. Return true when the app handled it; the widget then never
+    /// sees it. Typed text does not come here: it goes to the focused widget.
+    fn key(&mut self, _ui: &mut Ui, _key: Key, _mods: Mods, _ctx: &Ctx) -> bool {
+        false
+    }
     fn event(&mut self, ui: &mut Ui, ev: UiEvent, ctx: &Ctx);
     fn timer(&mut self, _ui: &mut Ui, _id: usize, _ctx: &Ctx) {}
     fn presented(&mut self, _ui: &mut Ui, _frame: &FrameStats, _ctx: &Ctx) {}
