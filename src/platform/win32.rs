@@ -45,6 +45,18 @@ impl Ctx {
         gpu_layers::STATS.with(|s| s.borrow().clone())
     }
 
+    /// Changes the title bar's height (logical pixels) for dragging and Snap Layouts, after
+    /// the app made its bar taller or shorter.
+    pub fn set_title_bar_height(&self, h: f32) {
+        unsafe { PostMessageW(self.hwnd, WM_HP_BAR, (h.max(0.0) * 100.0) as usize, 0) };
+    }
+
+    /// Resizes the window's client area to `w`×`h` logical pixels (an installer's size, a
+    /// layout that needs room), keeping its position.
+    pub fn set_size(&self, w: f32, h: f32) {
+        unsafe { PostMessageW(self.hwnd, WM_HP_SIZE, (w.max(1.0) * 100.0) as usize, (h.max(1.0) * 100.0) as isize) };
+    }
+
     /// The system's accessibility settings now (contrast, text size, animations).
     pub fn system(&self) -> SystemSettings {
         system_settings()
@@ -112,6 +124,10 @@ const WM_HP_KEY: u32 = WM_APP + 0x48;
 const WM_HP_CLOSE: u32 = WM_APP + 0x49;
 /// `Ctx::set_mode`: wParam 0 normal, 1 fullscreen, 2 kiosk; lParam the kiosk's flags.
 const WM_HP_MODE: u32 = WM_APP + 0x4A;
+/// `Ctx::set_title_bar_height`: wParam is the height × 100.
+const WM_HP_BAR: u32 = WM_APP + 0x4C;
+/// `Ctx::set_size`: wParam and lParam are the client width and height × 100 (logical).
+const WM_HP_SIZE: u32 = WM_APP + 0x4D;
 
 fn vk_of(key: Key) -> u16 {
     {
@@ -385,6 +401,7 @@ impl Win {
             self.ui.text_scale_changed();
         }
         self.ui.set_high_contrast(s.high_contrast.is_some());
+        self.ui.set_selection_ink(s.high_contrast.map(|c| c.highlight_text));
         self.system = s.clone();
         let ctx = self.ctx();
         self.app.system_changed(&mut self.ui, &s, &ctx);
@@ -444,7 +461,9 @@ impl Win {
             }
         }
         let (lx, ly) = (x as f32 / s, y as f32 / s);
-        if ly < self.bar.height {
+        // The bar may have grown (a bigger text size): its buttons' bottom counts too.
+        let bar_h = self.bar.height.max(self.ui.nodes[self.bar.close].rect.bottom());
+        if ly < bar_h {
             if self.ui.nodes[self.bar.max].rect.contains(lx, ly) {
                 return HTMAXBUTTON;
             }
@@ -964,6 +983,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let pos = &mut *(lp as *mut WINDOWPOS);
             pos.hwndInsertAfter = HWND_TOPMOST;
             pos.flags &= !SWP_NOZORDER;
+        }
+        WM_HP_BAR => {
+            st.bar.height = wp as f32 / 100.0;
+            return 0;
+        }
+        WM_HP_SIZE => {
+            // The client area at this DPI, plus the frame Windows adds around it (none:
+            // the whole window is client area).
+            let (w, h) = ((wp as f32 / 100.0 * st.scale).round() as i32, (lp as f32 / 100.0 * st.scale).round() as i32);
+            SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            return 0;
         }
         WM_HP_CLOSE => {
             DestroyWindow(hwnd);

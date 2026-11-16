@@ -86,9 +86,12 @@ struct Motion {
     renders: Vec<f64>,
     last_stats: f64,
     /// `--gpu-selftest` (feature gpu): when to check, and each frame's (render ms, GPU layers).
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     gpu_test: Option<f64>,
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     gpu_frames: Vec<(f64, usize, f64)>,
     /// Frame intervals (ms) and whether GPU layers were showing.
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     gpu_intervals: Vec<(f64, bool)>,
 }
 

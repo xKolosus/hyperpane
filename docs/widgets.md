@@ -299,8 +299,14 @@ rebuilding them. All additions are additive; nothing existing changed its signat
 - `Ui::keep_system_from(&old)`: for apps that rebuild into a fresh `Ui`, keeps the
   high-contrast flag and the title-bar names the window applied (a rebuilt settings page
   went back to English caption names before this).
-- Not yet: a choice's text does not end with "…" when a big text size overflows its fixed
-  width (it touches the arrow); use `Auto` widths or wider boxes.
+- Follow-ups from InvoiceApp (2026-11-16): `Ui::set_selection_ink(Option<Color>)` (the window
+  sets the system's highlight text in high contrast): selected text in fields, the chosen
+  drop-down option and labels in selected rows are drawn in it, not white on cyan (≈1.5:1);
+  clickable rows are outlined in high contrast only while hovered, `Ui::set_outline(id,
+  bool)` overrides per node; a drop-down's text ends with "…" in a fixed width; the title
+  bar's drag area follows its laid-out height (the buttons' bottom), and
+  `Ctx::set_title_bar_height(h)`, `Ctx::set_size(w, h)` (logical) change it and the
+  window.
 
 ## Cached pictures: `Canvas::draw_cached`
 

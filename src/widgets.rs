@@ -166,10 +166,7 @@ impl Label {
     pub fn text(&self) -> &str {
         &self.run.text
     }
-    fn draw(&self, c: &mut dyn Canvas, r: Rect) {
-        self.draw_as(c, r, self.color, self.align);
-    }
-    fn draw_as(&self, c: &mut dyn Canvas, r: Rect, color: Color, align: Align) {
+    pub(crate) fn draw_as(&self, c: &mut dyn Canvas, r: Rect, color: Color, align: Align) {
         let lh = self.font.line_height(self.size);
         let baseline = r.y + (r.h - lh) / 2.0 + self.font.ascent(self.size);
         let run = self.shown(r.w);
@@ -818,6 +815,10 @@ pub struct Ui {
     /// Paint nodes on the GPU that need drawing this frame (the CPU drew only their
     /// background); the window draws them into their layers ([`Ui::take_gpu_pending`]).
     gpu_pending: RefCell<Vec<Id>>,
+    /// Ink for text drawn on the selection colour ([`Ui::set_selection_ink`]).
+    pub(crate) selection_ink: Option<Color>,
+    /// Per-node high-contrast outline overrides ([`Ui::set_outline`]).
+    outline: std::collections::HashMap<Id, bool>,
 }
 
 /// One paint node's standing in the layer policy ([`Ui::layer_report`]).
@@ -881,7 +882,7 @@ impl CaptionNames {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default() }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default() }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -1133,11 +1134,41 @@ impl Ui {
         }
     }
 
+    /// The ink of text drawn on the selection colour: selected text in a field, the chosen
+    /// option of a drop-down, labels in a selected row. `None` (the default) keeps each
+    /// text's own colour; the window sets the system's highlight text in high contrast
+    /// (white on cyan would be about 1.5:1).
+    pub fn set_selection_ink(&mut self, ink: Option<Color>) {
+        if self.selection_ink != ink {
+            self.selection_ink = ink;
+            self.damage_all();
+        }
+    }
+
+    /// Whether this node gets the high-contrast outline, overriding the default (controls
+    /// outlined; clickable rows only while hovered, so long lists stay calm).
+    pub fn set_outline(&mut self, id: Id, on: bool) {
+        self.outline.insert(id, on);
+    }
+
+    /// The node or its nearest ancestor with a fill is filled with the selection colour.
+    fn on_selection(&self, id: Id) -> bool {
+        let mut at = Some(id);
+        while let Some(n) = at {
+            if let Some(f) = self.nodes[n].style.fill {
+                return f == self.theme.selection;
+            }
+            at = self.nodes[n].parent;
+        }
+        false
+    }
+
     /// For apps that rebuild their screen into a fresh `Ui`: keeps what the window applied
-    /// to the old one (high contrast, the title-bar buttons' names), so a rebuild does not
-    /// drop it.
+    /// to the old one (high contrast, selection ink, the title-bar buttons' names), so a
+    /// rebuild does not drop it.
     pub fn keep_system_from(&mut self, old: &Ui) {
         self.high_contrast = old.high_contrast;
+        self.selection_ink = old.selection_ink;
         if old.captions_set && !self.captions_set {
             self.captions = old.captions.clone();
             self.captions_set = true;
@@ -2142,7 +2173,11 @@ impl Ui {
         // High contrast: every control outlined, so none relies on a fill colour alone.
         // (Not toggles and swatches, which draw their own shapes, nor title-bar icon buttons.)
         let own_shape = matches!(&n.kind, Kind::Toggle(_) | Kind::Swatch(_)) || matches!(&n.kind, Kind::Button(b) if b.icon.is_some());
-        if border.is_none() && self.high_contrast && !own_shape && (self.is_focusable(id) || matches!(n.kind, Kind::Button(_)) || s.click) {
+        let outlined = match self.outline.get(&id) {
+            Some(&on) => on,
+            None => !own_shape && (self.is_focusable(id) || matches!(n.kind, Kind::Button(_)) || (s.click && self.hovered == Some(id))),
+        };
+        if border.is_none() && self.high_contrast && outlined {
             border = Some((1.0, self.theme.ink));
         }
         if let Some((w, col)) = border {
@@ -2150,16 +2185,23 @@ impl Ui {
         }
         let content = r.inset(s.pad[0], s.pad[1], s.pad[2], s.pad[3]);
         match &n.kind {
-            Kind::Text(l) if l.run.width > content.w + 0.5 => {
+            Kind::Text(l) => {
+                let ink = match self.selection_ink {
+                    Some(ink) if self.on_selection(id) => ink,
+                    _ => l.color,
+                };
                 // Too long for its box: clipped, never drawn over the next cell.
                 c.save();
                 c.clip_rect(content);
-                l.draw(c, content);
+                l.draw_as(c, content, ink, l.align);
                 c.restore();
             }
-            Kind::Text(l) => l.draw(c, content),
             Kind::Button(b) => {
                 let ink = if self.hovered == Some(id) { b.hover_ink.unwrap_or(b.label.color) } else { b.label.color };
+                let ink = match self.selection_ink {
+                    Some(sel) if self.on_selection(id) => sel,
+                    _ => ink,
+                };
                 match b.icon {
                     Some(icon) => draw_icon(c, r, icon, ink),
                     None => b.label.draw_as(c, content, ink, b.label.align),
@@ -2239,8 +2281,14 @@ impl Ui {
                 let lh = ch.font.line_height(ch.size);
                 let baseline = content.y + (content.h - lh) / 2.0 + ch.font.ascent(ch.size);
                 c.save();
-                c.clip_rect(Rect::new(content.x, r.y, (content.w - 18.0).max(0.0), r.h));
-                c.draw_text(&ch.label, content.x, baseline, ch.color);
+                let room = (content.w - 18.0).max(0.0);
+                c.clip_rect(Rect::new(content.x, r.y, room, r.h));
+                // Too long (a big text size in a fixed width): ends with "…", like a label.
+                if ch.label.width > room + 0.5 {
+                    c.draw_text(&fit(ch.font, ch.size, &ch.label, room, Ellipsis::End), content.x, baseline, ch.color);
+                } else {
+                    c.draw_text(&ch.label, content.x, baseline, ch.color);
+                }
                 c.restore();
                 // A chevron at the right.
                 let (cx, cy) = ((content.right() - 6.0).round() + 0.5, (content.y + content.h / 2.0).round());
@@ -2317,6 +2365,14 @@ impl Ui {
                     xb += f.size * 0.3; // the selected line break
                 }
                 c.fill_rect(Rect::new(content.x + xa, top, xb - xa, lh), self.theme.selection);
+                c.draw_text(&l.run, content.x, top + f.font.ascent(f.size), f.color);
+                if let Some(ink) = self.selection_ink {
+                    c.save();
+                    c.clip_rect(Rect::new(content.x + xa, top, xb - xa, lh));
+                    c.draw_text(&l.run, content.x, top + f.font.ascent(f.size), ink);
+                    c.restore();
+                }
+                continue;
             }
             c.draw_text(&l.run, content.x, top + f.font.ascent(f.size), f.color);
         }
@@ -2353,6 +2409,14 @@ impl Ui {
             }
         }
         c.draw_text(&f.run, x0, baseline, f.color);
+        if let (Some(ink), true) = (self.selection_ink, focused && e.has_selection() && e.preedit.is_empty()) {
+            let (a, b) = e.selection();
+            let (xa, xb) = (x0 + f.x_of(a), x0 + f.x_of(b));
+            c.save();
+            c.clip_rect(Rect::new(xa, top, xb - xa, lh));
+            c.draw_text(&f.run, x0, baseline, ink);
+            c.restore();
+        }
         if !e.preedit.is_empty() {
             let (xa, xb) = (x0 + f.x_of(e.caret), x0 + f.x_of(e.caret + e.preedit.len()));
             c.fill_rect(Rect::new(xa, baseline + 2.0, xb - xa, 1.0), f.color);

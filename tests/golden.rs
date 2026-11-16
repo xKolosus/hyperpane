@@ -746,3 +746,38 @@ fn settings_with_text_at_150_percent_grows_instead_of_clipping() {
     hyperpane::text::set_text_scale(1.0);
     check("settings_text_150", &pm);
 }
+
+/// High contrast: text on the selection colour takes the system's highlight text (white on
+/// cyan would be about 1.5:1); clickable rows are outlined only while hovered; a drop-down
+/// too narrow for its text ends it with "…".
+#[test]
+fn high_contrast_selection_ink_row_outlines_and_choice_ellipsis() {
+    use hyperpane::widgets::{Choice, Key, Mods};
+    let c = hyperpane::SystemColors::high_contrast_black();
+    let f = screen::fonts();
+    let mut ui = Ui::new(hyperpane::Theme::system_contrast(&c, f.sans));
+    ui.set_high_contrast(true);
+    ui.set_selection_ink(Some(c.highlight_text));
+    let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)).pad_all(10.0).gap(8.0).fill(c.window));
+    let field = ui.field(col, Field::new("Northwind", f.sans, 16.0, c.window_text), Style::new().w(Len::Px(200.0)).h(Len::Px(30.0)).pad(6.0, 0.0, 6.0, 0.0));
+    let row = ui.row(col, Style::new().w(Len::Px(200.0)).h(Len::Px(26.0)).pad(6.0, 0.0, 6.0, 0.0).clickable().fill(c.highlight));
+    ui.text(row, Label::new("Selected row", f.sans, 14.0, c.window_text), Style::new());
+    let plain = ui.row(col, Style::new().w(Len::Px(200.0)).h(Len::Px(26.0)).pad(6.0, 0.0, 6.0, 0.0).clickable());
+    ui.text(plain, Label::new("Another row", f.sans, 14.0, c.window_text), Style::new());
+    let choice = ui.choice(col, Choice::new(&["Fourth Coffee Fitouts and Interiors"], 0, f.sans, 14.0, c.window_text), Style::new().w(Len::Px(150.0)).h(Len::Px(30.0)).pad(8.0, 0.0, 8.0, 0.0));
+    let _ = choice;
+    ui.size = (260.0, 160.0);
+    ui.layout();
+    ui.focus(Some(field), true);
+    ui.key(Key::A, Mods::CTRL, &mut NoClip);
+    let (_, pm) = render_offscreen(&mut ui, 260, 160, 1.0);
+    let px = |x: u32, y: u32| { let p = pm.pixel(x, y).unwrap(); (p.red(), p.green(), p.blue()) };
+    // Inside the selected text: dark ink pixels on cyan, no white ones.
+    let fr = ui.nodes[field].rect;
+    let ink_dark = (fr.x as u32 + 8..fr.x as u32 + 60).any(|x| (fr.y as u32 + 8..fr.bottom() as u32 - 8).any(|y| px(x, y).0 < 60 && px(x, y).2 < 60));
+    assert!(ink_dark, "selected text in highlight-text ink");
+    // The plain clickable row has no outline (its left edge is the window colour).
+    let pr = ui.nodes[plain].rect;
+    assert_eq!(px(pr.x as u32, (pr.y + pr.h / 2.0) as u32), (0, 0, 0), "no outline on a row that is not hovered");
+    check("high_contrast_selection", &pm);
+}
