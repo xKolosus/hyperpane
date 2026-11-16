@@ -87,6 +87,10 @@ name = "hyperpane-car"
 path = "examples/car.rs"
 
 [[example]]
+name = "hyperpane-trading"
+path = "examples/trading.rs"
+
+[[example]]
 name = "hyperpane-hello"
 path = "examples/hello.rs"
 

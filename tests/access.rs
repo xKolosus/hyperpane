@@ -353,3 +353,18 @@ fn car_dashboard_tree() {
     let ui = laid_out(ui, 1366.0, 768.0);
     check("car", &dump(&ui, "Car dashboard"));
 }
+
+#[path = "../examples/common/trading.rs"]
+mod trading;
+
+#[test]
+fn trading_terminal_tree() {
+    let (mut ui, ids, state) = trading::build();
+    for _ in 0..120 {
+        trading::frame(&mut ui, &ids, &state, 1.0 / 60.0);
+    }
+    let ui = laid_out(ui, 1366.0, 768.0);
+    let d = dump(&ui, "Markets");
+    assert!(d.contains("Button \"NWND, "), "watchlist rows are clickable and named by their cells");
+    check("trading", &d);
+}

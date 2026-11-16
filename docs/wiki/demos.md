@@ -26,6 +26,7 @@ They prove the basics, not the range. The rest come from other sectors, each wit
 | Mail (`hyperpane-mail`) | office | three panes, wrapped text, multi-line reply |
 | Motion lab (`hyperpane-motion`) | data visualisation | six animated panels: where the CPU stops |
 | Car dashboard (`hyperpane-car`) | automotive | two gauges on springs at 60 Hz: 1.8 ms a frame at 1366x768, 5.3 ms at 1080p, thanks to cached faces |
+| Trading terminal (`hyperpane-trading`) | finance | 400 price updates a second, flashing cells, a live book and tape: 2.2 ms a frame at 1366x768, 2.7–3.0 ms at 1080p, the chart repainting only its last candle and price-line strips |
 
 ### Other sectors, other looks
 
@@ -34,7 +35,6 @@ They prove the basics, not the range. The rest come from other sectors, each wit
 | **Patient monitor** | healthcare | black, huge coloured numerals, sweeping waveforms, flashing alarms | real-time drawing at 60 Hz, repainting only a sweep strip |
 | **Smart thermostat** | home / IoT | one big circular dial, soft gradients, very large type | circular sliders, drag on a ring |
 | **Restaurant kiosk** | retail | photo tiles, big buttons, a cart, colourful | image grids, touch-sized targets, a checkout flow |
-| **Trading terminal** | finance | dense, monospace, red/green ticks flashing, order-book depth | hundreds of cells changing per second |
 | **Code editor** | developer tools | monospace, syntax colours, line numbers, minimap | very long text, many styled runs per line |
 | **Music player** | media | album art, large titles, a waveform scrubber, blurred backdrop | images, blur, Media Foundation audio |
 | **Weather** | consumer | large type, sky gradients, icons, hourly strip | gradients, vector icons, horizontal scrolling |

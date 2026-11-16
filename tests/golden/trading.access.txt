@@ -1,0 +1,57 @@
+Window "Markets" FOCUSED
+  Label value="Markets" @14,10 51x17
+  Label value="800 updates  ·  400/s" @79,11 1107x14
+  Button "Minimize" @1200,0 46x36
+  Button "Maximize" @1260,0 46x36
+  Button "Close" @1320,0 46x36
+  Label value="Symbol" @18,47 92x14
+  Label value="Last" @110,47 110x14
+  Label value="Chg %" @220,47 96x14
+  Label value="Volume" @316,47 110x14
+  ScrollView "Watchlist" @8,66 430x688
+    Button "NWND, 168.70, -8.41%, 1.22M" @8,66 430x24
+    Button "CNTS, 66.46, +5.91%, 1.27M" @8,90 430x24
+    Button "FBRK, 412.54, +0.11%, 896.4K" @8,114 430x24
+    Button "ADTM, 28.24, -0.69%, 1.40M" @8,138 430x24
+    Button "LTSP, 95.58, -0.02%, 692.1K" @8,162 430x24
+    Button "WDGV, 155.58, +2.81%, 1.40M" @8,186 430x24
+    Button "HMNG, 77.75, +6.24%, 2.08M" @8,210 430x24
+    Button "TLSP, 11.09, -7.98%, 1.92M" @8,234 430x24
+    Button "NDPB, 247.07, +5.63%, 1.58M" @8,258 430x24
+    Button "BLYD, 48.03, +0.65%, 2.01M" @8,282 430x24
+    Button "CHEL, 307.24, -3.52%, 1.80M" @8,306 430x24
+    Button "FRTH, 21.22, -2.09%, 1.65M" @8,330 430x24
+    Button "MRGT, 93.15, +5.71%, 1.65M" @8,354 430x24
+    Button "LCRN, 143.24, +2.31%, 957.1K" @8,378 430x24
+    Button "STHR, 9.79, -0.46%, 1.52M" @8,402 430x24
+    Button "WWIM, 242.29, -9.05%, 350.1K" @8,426 430x24
+    Button "DTMG, 51.93, -5.43%, 1.47M" @8,450 430x24
+    Button "PRSW, 78.04, +1.32%, 1.81M" @8,474 430x24
+    Button "ALPN, 215.04, +7.53%, 2.08M" @8,498 430x24
+    Button "RDGE, 36.71, +1.19%, 1.66M" @8,522 430x24
+    Button "OAKS, 115.07, -4.55%, 760.8K" @8,546 430x24
+    Button "VLTA, 16.01, +3.83%, 1.58M" @8,570 430x24
+    Button "QRTZ, 307.02, +1.39%, 1.66M" @8,594 430x24
+    Button "MPLE, 66.69, +3.60%, 577.4K" @8,618 430x24
+    Button "SLTE, 42.99, -0.17%, 751.6K" @8,642 430x24
+    Button "CDAR, 177.70, +3.77%, 233.2K" @8,666 430x24
+    Button "BRCH, 27.99, +4.04%, 1.38M" @8,690 430x24
+    Button "PINE, 55.17, -5.13%, 1.55M" @8,714 430x24
+    Button "ELMW, 117.72, +4.55%, 202.7K" @8,738 430x24
+    Button "ASPN, 87.45, +3.52%, 922.3K" @8,762 430x24
+    Button "WLLW, 34.58, +8.83%, 359.1K" @8,786 430x24
+    Button "SPRC, 200.78, -2.12%, 723.4K" @8,810 430x24
+    Button "FIRC, 76.68, +9.62%, 708.4K" @8,834 430x24
+    Button "HZEL, 17.44, +0.32%, 676.6K" @8,858 430x24
+    Button "LRCH, 90.26, -7.15%, 384.3K" @8,882 430x24
+    Button "TEAK, 252.76, +1.65%, 1.88M" @8,906 430x24
+    Button "EBNY, 39.45, -0.22%, 402.0K" @8,930 430x24
+    Button "RWOD, 132.90, -0.13%, 1.81M" @8,954 430x24
+    Button "BALS, 23.44, +2.69%, 1.34M" @8,978 430x24
+    Button "YEWS, 79.28, -0.15%, 304.9K" @8,1002 430x24
+  Label value="NWND" @458,48 51x19
+  Label value="168.70   -8.41%" @521,50 571x17
+  Label value="Order book" @1116,42 61x14
+  Image "Order book" @1116,58 238x389
+  Label value="Trades" @1116,468 36x14
+  Image "Trades" @1116,484 238x270

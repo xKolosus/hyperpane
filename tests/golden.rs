@@ -678,3 +678,36 @@ fn cached_pictures_match_direct_drawing_and_follow_their_key() {
     let _ = render_offscreen(&mut scene(true, 8, 0xFF5A6E), 375, 210, 1.5);
     assert_eq!(draws.get(), before + 1);
 }
+
+#[path = "../examples/common/trading.rs"]
+mod trading;
+
+/// The trading terminal 6 s into its simulated market (flashes fading on changed prices),
+/// then with another symbol charted after a click; 2 s of partial repaints equal a full one.
+#[test]
+fn trading_terminal_after_six_seconds_and_a_click() {
+    let (mut ui, ids, state) = trading::build();
+    for _ in 0..360 {
+        trading::frame(&mut ui, &ids, &state, 1.0 / 60.0);
+    }
+    assert!(state.borrow().updates > 2000, "about 400 updates a second: {}", state.borrow().updates);
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    check("trading", &pm);
+
+    let row = ids.rows[5].row;
+    assert!(trading::handle_click(&mut ui, &ids, &state, row));
+    assert_eq!(state.borrow().sel, 5);
+    assert_eq!(ui.nodes[ids.chart_title].text(), state.borrow().selected().name);
+
+    ui.size = (1366.0, 768.0);
+    let (_, mut part) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    ui.layout();
+    ui.take_damage();
+    for _ in 0..120 {
+        trading::frame(&mut ui, &ids, &state, 1.0 / 60.0);
+        repaint_damage(&mut ui, &mut part);
+    }
+    let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    let bad: Vec<(usize, usize)> = part.data().chunks(4).zip(full.data().chunks(4)).enumerate().filter(|(_, (a, b))| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).map(|(i, _)| (i % 1366, i / 1366)).collect();
+    assert!(bad.is_empty(), "partial repaints left {} pixels behind, first at {:?}", bad.len(), bad.first());
+}
