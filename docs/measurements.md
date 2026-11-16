@@ -13,13 +13,18 @@ python -I scripts/summary.py      (from the repository root, after any benchmark
 | Key | What | Written by |
 |---|---|---|
 | `machine`, `pending` | the PC it was measured on; machines still to measure (the ASUS F555L) | the script |
-| `startup` | first frame, memory, exe size, key to screen, keystroke repaint, full repaints at 1366x768, 1080p and 4K, chart costs (medians) | `scripts/bench.ps1` → `out/bench.jsonl.summary.json` |
-| `demos.<name>.latest` / `.first` / `.runs` | each demo's latest benchmark row, its first (before later optimisations: the car's before cached faces, the trading terminal's before damage strips) and how many rows exist | `hyperpane-<demo> --bench` → `out/<demo>.jsonl` |
+| `startup` | the whole start-up benchmark row: first frame and its steps, memory, exe size, nodes, key to screen (with n), keystroke repaint, full repaints with p95 at 1366x768, 1080p and 4K, chart costs, memory after 4K (medians) | `scripts/bench.ps1` → `out/bench.jsonl.summary.json` |
+| `demos.<name>.rows` | every benchmark row, with `row` (the order written) | `hyperpane-<demo> --bench` → `out/<demo>.jsonl` |
+| `demos.<name>.stories` | explicit before/after: rows chosen by number, each with a `label` and the `commit` that made the difference (car: faces redrawn vs cached; trading: whole chart vs damage strips) | the script (`STORIES`) |
+| `demos.<name>.by_setup` | the last two rows of each setup where a demo has several (ledger: rows; dashboard: window size) | the script |
+| `demos.<name>.latest` / `.first` / `.runs` | the last and first rows and their count (different setups possible: prefer `stories` or `by_setup`) | |
 | `demos.*.latest.*_layers` | the GPU layer policy's verdict per view: `Cpu` or `Wanting` (would move to the GPU), median CPU ms, frames drawn of 60 | the same benches, since 41c16da |
 | `ab.pairs` | medians of A/B runs: screen readers off/on, text rendering before/unhinted/hinted/sub-pixel | `out/ab/*.jsonl` (see `out/ab/README.md`) |
-| `gpu.device_costs` | what a GPU device costs before drawing (D3D11, Direct2D, wgpu DX12/Vulkan, Media Foundation) | `probes/gpu-cost/run.ps1` → `out/gpu-cost.jsonl` |
+| `gpu.device_costs` | what a GPU device costs before drawing (D3D11, Direct2D, wgpu DX12/Vulkan, Media Foundation), medians of the warm rounds (the cold first round dropped) | `probes/gpu-cost/run.ps1` → `out/gpu-cost.jsonl` |
 | `gpu.device_manager` | Hyperpane's own device manager making D3D11 + Direct2D on a worker | device tests → `out/gpu-device.jsonl` |
 | `competitors` | Slint and a bare Win32 window measured on the same PC, same method (GPUI's 582 ms / ≈104 MB are in `docs/first-measurements.md`) | `scripts/compare.ps1` → `out/startup.csv`; InvoiceApp's Slint `--bench` → `out/slint-metrics.jsonl` |
+| `documented` | figures that exist only in `docs/first-measurements.md`: GPUI (582 ms, ≈104 MB), Slint software (558 ms, 10.1 MB, 19 MB exe), the bare window (1.5 MB, 0.12 MB exe) | the doc |
+| `kiosk` | the kiosk self-test in a real window | `hyperpane-monitor --kiosk --selftest` → `out/kiosk-selftest.json` |
 | `accessibility` | the settings sample read and driven through UI Automation | `scripts/uia-probe.ps1` → `out/uia-probe.json` |
 
 Every block carries `source` (the file) and often `note` (the conditions).
