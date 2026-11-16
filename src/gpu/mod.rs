@@ -17,6 +17,8 @@
 
 #[cfg(all(windows, feature = "gpu"))]
 pub mod d3d11;
+#[cfg(all(windows, feature = "gpu"))]
+pub mod d2d;
 
 use crate::layers::Device;
 use std::sync::mpsc::{channel, Receiver};

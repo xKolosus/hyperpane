@@ -1,0 +1,295 @@
+//! A [`Canvas`] on Direct2D (phase 3 of `docs/gpu-layers.md`): what a GPU layer draws with
+//! on Windows. Every widget and custom node draws through it unchanged.
+//!
+//! - Paths become Direct2D path geometries (winding fill); strokes use round caps and miter
+//!   joins, as tiny-skia does; linear and radial gradients map to Direct2D brushes.
+//! - Text: our own glyph runs (our shaping, our positions, fallback fonts included) drawn by
+//!   DirectWrite from font faces made from the same font bytes, so letters land where the CPU
+//!   puts them. Grayscale anti-aliasing (a layer may be transparent).
+//! - Clips are axis-aligned clips pushed and popped with `save`/`restore`.
+//! - [`render_offscreen`] draws a whole `Ui` into a bitmap and reads it back, so tests
+//!   compare it with the CPU's picture (on WARP, on any machine).
+
+use super::d3d11::GpuDevice;
+use crate::canvas::{Canvas, Color, Fill, Image, Path, PathEl, Rect, Transform};
+use crate::text::{Font, TextRun};
+use crate::widgets::Ui;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN};
+use windows_numerics::{Matrix3x2, Vector2};
+
+thread_local! {
+    /// DirectWrite font faces made from our fonts' bytes, per font.
+    static FACES: RefCell<HashMap<Font, Option<IDWriteFontFace>>> = RefCell::new(HashMap::new());
+    static DWRITE: RefCell<Option<(IDWriteFactory5, IDWriteInMemoryFontFileLoader)>> = const { RefCell::new(None) };
+}
+
+/// The DirectWrite face for one of our fonts: the same bytes and face index.
+fn face(font: Font) -> Option<IDWriteFontFace> {
+    FACES.with(|f| {
+        if let Some(v) = f.borrow().get(&font) {
+            return v.clone();
+        }
+        let made = DWRITE.with(|d| {
+            let mut d = d.borrow_mut();
+            if d.is_none() {
+                let factory: IDWriteFactory5 = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.ok()?;
+                let loader = unsafe { factory.CreateInMemoryFontFileLoader() }.ok()?;
+                unsafe { factory.RegisterFontFileLoader(&loader) }.ok()?;
+                *d = Some((factory, loader));
+            }
+            let (factory, loader) = d.as_ref()?;
+            let bytes = font.bytes();
+            // No owner: DirectWrite keeps its own copy of the bytes.
+            let file = unsafe { loader.CreateInMemoryFontFileReference(factory, bytes.as_ptr() as *const _, bytes.len() as u32, None::<&windows::core::IUnknown>) }.ok()?;
+            let (mut ok, mut ftype, mut kind, mut faces) = (windows::core::BOOL(0), DWRITE_FONT_FILE_TYPE_UNKNOWN, DWRITE_FONT_FACE_TYPE_UNKNOWN, 0u32);
+            unsafe { file.Analyze(&mut ok, &mut ftype, Some(&mut kind), &mut faces) }.ok()?;
+            if !ok.as_bool() {
+                return None;
+            }
+            unsafe { factory.CreateFontFace(kind, &[Some(file)], font.index(), DWRITE_FONT_SIMULATIONS_NONE) }.ok()
+        });
+        f.borrow_mut().insert(font, made.clone());
+        made
+    })
+}
+
+fn color_f(c: Color) -> D2D1_COLOR_F {
+    D2D1_COLOR_F { r: c.r as f32 / 255.0, g: c.g as f32 / 255.0, b: c.b as f32 / 255.0, a: c.a as f32 / 255.0 }
+}
+
+fn matrix(t: &Transform) -> Matrix3x2 {
+    Matrix3x2 { M11: t.sx, M12: t.ky, M21: t.kx, M22: t.sy, M31: t.tx, M32: t.ty }
+}
+
+/// A canvas drawing into a Direct2D device context between `BeginDraw` and `EndDraw`.
+pub struct D2dCanvas<'a> {
+    dc: &'a ID2D1DeviceContext,
+    factory: &'a ID2D1Factory1,
+    ctm: Transform,
+    /// Per `save`: the transform, and how many clips were pushed since.
+    stack: Vec<(Transform, usize)>,
+    clips: usize,
+    stroke: ID2D1StrokeStyle,
+}
+
+impl<'a> D2dCanvas<'a> {
+    /// `base` maps logical pixels to the target's pixels (the scale).
+    pub fn new(dev: &'a GpuDevice, base: Transform) -> windows::core::Result<D2dCanvas<'a>> {
+        let props = D2D1_STROKE_STYLE_PROPERTIES1 { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_MITER, miterLimit: 4.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0, transformType: D2D1_STROKE_TRANSFORM_TYPE_NORMAL };
+        let stroke = unsafe { dev.d2d_factory.CreateStrokeStyle(&props, None) }?;
+        unsafe {
+            dev.d2d_context.SetTransform(&matrix(&base));
+            dev.d2d_context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            dev.d2d_context.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        }
+        Ok(D2dCanvas { dc: &dev.d2d_context, factory: &dev.d2d_factory, ctm: base, stack: Vec::new(), clips: 0, stroke: stroke.into() })
+    }
+
+    fn geometry(&self, p: &Path) -> Option<ID2D1PathGeometry> {
+        let g = unsafe { self.factory.CreatePathGeometry() }.ok()?;
+        let sink = unsafe { g.Open() }.ok()?;
+        unsafe { sink.SetFillMode(D2D1_FILL_MODE_WINDING) };
+        let mut open = false;
+        let pt = |x: f32, y: f32| Vector2 { X: x, Y: y };
+        for e in &p.els {
+            unsafe {
+                match *e {
+                    PathEl::Move(x, y) => {
+                        if open {
+                            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                        }
+                        sink.BeginFigure(pt(x, y), D2D1_FIGURE_BEGIN_FILLED);
+                        open = true;
+                    }
+                    PathEl::Line(x, y) if open => sink.AddLine(pt(x, y)),
+                    PathEl::Quad(a, b, x, y) if open => sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: pt(a, b), point2: pt(x, y) }),
+                    PathEl::Cubic(a, b, c, d, x, y) if open => sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: pt(a, b), point2: pt(c, d), point3: pt(x, y) }),
+                    PathEl::Close if open => {
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        open = false;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if open {
+            unsafe { sink.EndFigure(D2D1_FIGURE_END_OPEN) };
+        }
+        unsafe { sink.Close() }.ok()?;
+        Some(g.into())
+    }
+
+    fn brush(&self, fill: &Fill) -> Option<ID2D1Brush> {
+        let stops = |v: &Vec<(f32, Color)>| -> Option<ID2D1GradientStopCollection> {
+            let s: Vec<D2D1_GRADIENT_STOP> = v.iter().map(|(o, c)| D2D1_GRADIENT_STOP { position: *o, color: color_f(*c) }).collect();
+            let rt: &ID2D1RenderTarget = self.dc;
+            unsafe { rt.CreateGradientStopCollection(&s, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) }.ok()
+        };
+        unsafe {
+            match fill {
+                Fill::Solid(c) => self.dc.CreateSolidColorBrush(&color_f(*c), None).ok().map(|b| b.into()),
+                Fill::Linear { from, to, stops: st } => {
+                    let p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: from.0, Y: from.1 }, endPoint: Vector2 { X: to.0, Y: to.1 } };
+                    self.dc.CreateLinearGradientBrush(&p, None, &stops(st)?).ok().map(|b| b.into())
+                }
+                Fill::Radial { center, radius, stops: st } => {
+                    let p = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: Vector2 { X: center.0, Y: center.1 }, gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 }, radiusX: *radius, radiusY: *radius };
+                    self.dc.CreateRadialGradientBrush(&p, None, &stops(st)?).ok().map(|b| b.into())
+                }
+            }
+        }
+    }
+}
+
+impl Canvas for D2dCanvas<'_> {
+    fn as_dyn(&mut self) -> &mut dyn Canvas {
+        self
+    }
+
+    fn save(&mut self) {
+        self.stack.push((self.ctm, self.clips));
+        self.clips = 0;
+    }
+
+    fn restore(&mut self) {
+        for _ in 0..self.clips {
+            unsafe { self.dc.PopAxisAlignedClip() };
+        }
+        if let Some((t, c)) = self.stack.pop() {
+            self.ctm = t;
+            self.clips = c;
+            unsafe { self.dc.SetTransform(&matrix(&t)) };
+        }
+    }
+
+    fn concat(&mut self, t: &Transform) {
+        self.ctm = self.ctm.then(t);
+        unsafe { self.dc.SetTransform(&matrix(&self.ctm)) };
+    }
+
+    fn clip_rect(&mut self, r: Rect) {
+        let rect = D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() };
+        unsafe { self.dc.PushAxisAlignedClip(&rect, D2D1_ANTIALIAS_MODE_ALIASED) };
+        self.clips += 1;
+    }
+
+    fn fill_path(&mut self, path: &Path, color: Color) {
+        self.fill_path_with(path, &Fill::Solid(color));
+    }
+
+    fn stroke_path(&mut self, path: &Path, color: Color, width: f32) {
+        self.stroke_path_with(path, &Fill::Solid(color), width);
+    }
+
+    fn fill_path_with(&mut self, path: &Path, fill: &Fill) {
+        if let (Some(g), Some(b)) = (self.geometry(path), self.brush(fill)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) };
+        }
+    }
+
+    fn stroke_path_with(&mut self, path: &Path, fill: &Fill, width: f32) {
+        if let (Some(g), Some(b)) = (self.geometry(path), self.brush(fill)) {
+            unsafe { self.dc.DrawGeometry(&g, &b, width, &self.stroke) };
+        }
+    }
+
+    fn draw_text(&mut self, run: &TextRun, x: f32, baseline: f32, color: Color) {
+        let Some(brush) = self.brush(&Fill::Solid(color)) else { return };
+        // One DirectWrite run per font (fallback fonts are their own faces); every glyph
+        // placed by its offset from the run's origin, as our shaping put it.
+        let mut i = 0;
+        while i < run.glyphs.len() {
+            let font = run.glyphs[i].font;
+            let mut j = i;
+            while j < run.glyphs.len() && run.glyphs[j].font == font {
+                j += 1;
+            }
+            if let Some(face) = face(font) {
+                let ids: Vec<u16> = run.glyphs[i..j].iter().map(|g| g.id).collect();
+                let advances = vec![0.0f32; ids.len()];
+                let offsets: Vec<DWRITE_GLYPH_OFFSET> = run.glyphs[i..j].iter().map(|g| DWRITE_GLYPH_OFFSET { advanceOffset: g.pen + g.dx, ascenderOffset: -g.dy }).collect();
+                let glyph_run = DWRITE_GLYPH_RUN {
+                    fontFace: std::mem::ManuallyDrop::new(Some(face)),
+                    fontEmSize: run.size,
+                    glyphCount: ids.len() as u32,
+                    glyphIndices: ids.as_ptr(),
+                    glyphAdvances: advances.as_ptr(),
+                    glyphOffsets: offsets.as_ptr(),
+                    isSideways: false.into(),
+                    bidiLevel: 0,
+                };
+                unsafe { self.dc.DrawGlyphRun(Vector2 { X: x, Y: baseline }, &glyph_run, None, &brush, DWRITE_MEASURING_MODE_NATURAL) };
+                // The run held a reference to the face: give it back.
+                drop(std::mem::ManuallyDrop::into_inner(glyph_run.fontFace));
+            }
+            i = j;
+        }
+    }
+
+    fn draw_image(&mut self, image: &Image, dest: Rect) {
+        if image.width == 0 || image.height == 0 {
+            return;
+        }
+        // Premultiplied BGRA, as Direct2D wants.
+        let px: Vec<u8> = image.rgba.chunks_exact(4).flat_map(|s| {
+            let a = s[3] as u32;
+            [(s[2] as u32 * a / 255) as u8, (s[1] as u32 * a / 255) as u8, (s[0] as u32 * a / 255) as u8, s[3]]
+        }).collect();
+        let props = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_NONE, colorContext: std::mem::ManuallyDrop::new(None) };
+        if let Ok(bm) = unsafe { self.dc.CreateBitmap(D2D_SIZE_U { width: image.width, height: image.height }, Some(px.as_ptr() as *const _), image.width * 4, &props) } {
+            let r = D2D_RECT_F { left: dest.x, top: dest.y, right: dest.right(), bottom: dest.bottom() };
+            unsafe { self.dc.DrawBitmap(&bm, Some(&r), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None) };
+        }
+    }
+}
+
+/// Lays out and draws the whole `ui` at `w`×`h` device pixels with Direct2D, and reads the
+/// pixels back as straight-alpha RGBA (for tests and benchmarks). Returns the milliseconds
+/// the drawing took (from `BeginDraw` to a finished `EndDraw`) and the pixels.
+pub fn render_offscreen(dev: &GpuDevice, ui: &mut Ui, w: u32, h: u32, scale: f32) -> windows::core::Result<(f64, Vec<u8>)> {
+    let size = ui.size;
+    ui.size = (w as f32 / scale, h as f32 / scale);
+    ui.layout();
+    let dc = &dev.d2d_context;
+    let fmt = D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED };
+    let target_props = D2D1_BITMAP_PROPERTIES1 { pixelFormat: fmt, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET, colorContext: std::mem::ManuallyDrop::new(None) };
+    let read_props = D2D1_BITMAP_PROPERTIES1 { bitmapOptions: D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, ..target_props.clone() };
+    let sz = D2D_SIZE_U { width: w, height: h };
+    let target = unsafe { dc.CreateBitmap(sz, None, 0, &target_props) }?;
+    let read = unsafe { dc.CreateBitmap(sz, None, 0, &read_props) }?;
+    let t = std::time::Instant::now();
+    unsafe {
+        dc.SetTarget(&target);
+        dc.BeginDraw();
+        dc.Clear(Some(&color_f(Color::TRANSPARENT)));
+    }
+    {
+        let mut c = D2dCanvas::new(dev, Transform::scale(scale, scale))?;
+        let full = Rect::new(0.0, 0.0, ui.size.0, ui.size.1);
+        ui.paint(&mut c, full);
+    }
+    unsafe { dc.EndDraw(None, None) }?;
+    unsafe { dev.context.Flush() };
+    let ms = t.elapsed().as_secs_f64() * 1000.0;
+    unsafe { read.CopyFromBitmap(None, &target, None) }?;
+    let map = unsafe { read.Map(D2D1_MAP_OPTIONS_READ) }?;
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h as usize {
+        let row = unsafe { std::slice::from_raw_parts(map.bits.add(y * map.pitch as usize), w as usize * 4) };
+        for (x, p) in row.chunks_exact(4).enumerate() {
+            let a = p[3] as u32;
+            let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a / 2) / a).min(255) as u8 };
+            out[(y * w as usize + x) * 4..][..4].copy_from_slice(&[un(p[2]), un(p[1]), un(p[0]), p[3]]);
+        }
+    }
+    unsafe { read.Unmap() }?;
+    unsafe { dc.SetTarget(None::<&ID2D1Image>) };
+    ui.size = size;
+    let _ = DXGI_FORMAT_UNKNOWN;
+    Ok((ms, out))
+}

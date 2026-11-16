@@ -223,6 +223,7 @@ dependencies = [
  "skrifa",
  "tiny-skia",
  "windows",
+ "windows-numerics",
  "windows-sys",
 ]
 

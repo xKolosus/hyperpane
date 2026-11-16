@@ -207,6 +207,20 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   exe +0.6 MB (skrifa, already used by the PDF feature).
 - Not yet: sub-pixel text on a transparent layer (none exists yet; it will use grayscale).
 
+## Direct2D canvas, phase 3 of GPU layers (feature `gpu`)
+
+- `gpu::d2d::D2dCanvas::new(&GpuDevice, base)`: a `Canvas` on the device's Direct2D
+  context: path geometries (winding), strokes with round caps and miter joins, linear and
+  radial gradients, axis-aligned clips with save/restore, images, and text through
+  DirectWrite font faces made from our font bytes (fallback fonts included), placed glyph
+  by glyph where our shaping put them, grayscale.
+- `gpu::d2d::render_offscreen(&dev, &mut ui, w, h, scale) -> (ms, rgba)` draws a whole `Ui`
+  and reads it back. `tests/gpu.rs` compares the order form, the car dashboard and the
+  patient monitor with the CPU's pictures on WARP: 1.32 %, 0.13 % and 0.47 % of pixels
+  differ by more than 48 (letter edges: DirectWrite's anti-aliasing); diffs in `target/gpu/`.
+- Not yet: `draw_cached` draws directly on Direct2D (no bitmap cache), brushes and
+  geometries are made per call (to cache in phase 4), timings on real hardware.
+
 ## GPU device manager, phase 2 of GPU layers
 
 - `hyperpane::gpu::Devices<B: Backend>`: `want(bool, now)`, `poll(now)` once a frame,
