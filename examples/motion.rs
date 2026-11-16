@@ -90,6 +90,16 @@ struct Motion {
     gpu_test: Option<f64>,
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     gpu_frames: Vec<(f64, usize, f64)>,
+    /// The self-test's checkpoints: what was seen at each step.
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    gpu_checks: Vec<String>,
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    gpu_step: usize,
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    dialog: Option<hyperpane::Id>,
+    /// When both expensive panels were first on the GPU: the checks run from there.
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    gpu_since: Option<f64>,
     /// Frame intervals (ms) and whether GPU layers were showing.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     gpu_intervals: Vec<(f64, bool)>,
@@ -120,11 +130,52 @@ impl App for Motion {
             let where_ = "CPU only, no GPU device".to_string();
             ui.set_text(self.ids.stats, &format!("{fps:.0} fps  ·  render {rm:.1} ms a frame  ·  {where_}"));
         }
+        // The checks in a real window: a dialog over a layer freezes it to the CPU and gives it
+        // back; a lost device drops every layer at once and a new one brings them back.
+        #[cfg(feature = "gpu")]
+        if self.gpu_test.is_some() {
+            use hyperpane::widgets::{Label, Overlay, Style};
+            // From the moment both panels are on the GPU (or after 8 s, to report a failure).
+            let g = ctx.gpu_stats();
+            if self.gpu_since.is_none() && (g.layers.len() >= 2 || t > 8.0) {
+                self.gpu_since = Some(t);
+                self.gpu_test = Some(t + 6.5);
+            }
+            let base = self.gpu_since.unwrap_or(f64::MAX);
+            let steps = [0.5, 1.3, 2.5, 2.8, 3.0, 6.0];
+            if self.gpu_step < steps.len() && t >= base + steps[self.gpu_step] {
+                let names: Vec<String> = g.layers.iter().map(|l| format!("{:?}", ui.name(l.0).unwrap_or("?"))).collect();
+                let flow = self.ids.panels[1];
+                let state = ui.layer_report().iter().find(|l| l.id == flow).map(|l| format!("{:?}", l.state)).unwrap_or_default();
+                let label = ["before_dialog", "dialog_open", "dialog_closed", "device_lost_at", "after_loss", "after_retry"][self.gpu_step];
+                // What each step must see: layers on the GPU, and where the flow field is.
+                let want = [(2, "Gpu"), (1, "Frozen"), (2, "Gpu"), (2, "Gpu"), (0, "Wanting"), (2, "Gpu")][self.gpu_step];
+                let ok = g.layers.len() == want.0 && state == want.1;
+                self.gpu_checks.push(format!("{{\"step\":\"{label}\",\"ok\":{ok},\"t\":{t:.2},\"device\":{:?},\"layers\":[{}],\"flow_field\":\"{state}\"}}", g.device, names.join(",")));
+                match self.gpu_step {
+                    0 => {
+                        // A dialog in the middle of the window: it covers the flow field.
+                        let d = ui.overlay(Overlay::dialog(), Style::new().size(420.0, 220.0).pad_all(20.0).fill(motion::CARD).border(1.0, motion::EDGE).radius(10.0));
+                        ui.text(d, Label::new("A dialog over a GPU layer", screen::fonts().sans_semi, 15.0, motion::INK), Style::new());
+                        ui.open(d);
+                        self.dialog = Some(d);
+                    }
+                    1 => {
+                        if let Some(d) = self.dialog.take() {
+                            ui.close(d);
+                        }
+                    }
+                    3 => ctx.gpu_simulate_loss(),
+                    _ => {}
+                }
+                self.gpu_step += 1;
+            }
+        }
         #[cfg(feature = "gpu")]
         if let Some(at) = self.gpu_test {
             if t >= at {
                 self.gpu_test = None;
-                gpu_selftest(ui, &self.gpu_frames, &self.gpu_intervals, ctx);
+                gpu_selftest(ui, &self.gpu_frames, &self.gpu_intervals, &self.gpu_checks, ctx);
                 ctx.animate(false);
                 ctx.close();
             }
@@ -164,7 +215,7 @@ impl App for Motion {
 /// `--gpu-selftest`: after a few seconds of animation, are the expensive panels on the GPU,
 /// is each layer exactly on its node, and what did the window's frame cost before and after?
 #[cfg(feature = "gpu")]
-fn gpu_selftest(ui: &Ui, frames: &[(f64, usize, f64)], intervals: &[(f64, bool)], ctx: &Ctx) {
+fn gpu_selftest(ui: &Ui, frames: &[(f64, usize, f64)], intervals: &[(f64, bool)], checks: &[String], ctx: &Ctx) {
     let g = ctx.gpu_stats();
     let s = ctx.scale;
     let mut placed = Vec::new();
@@ -181,8 +232,8 @@ fn gpu_selftest(ui: &Ui, frames: &[(f64, usize, f64)], intervals: &[(f64, bool)]
     let gpu_ms = med(frames.iter().filter(|f| f.1 > 0).skip(5).map(|f| f.2).collect());
     let fps = |on: bool| { let v: Vec<f64> = intervals.iter().filter(|i| i.1 == on).skip(5).map(|i| i.0).collect(); if v.is_empty() { 0.0 } else { 1000.0 * v.len() as f64 / v.iter().sum::<f64>() } };
     let commit = env!("HYPERPANE_COMMIT");
-    let json = format!("{{\"commit\":\"{commit}\",\"device\":{:?},\"adapter\":{:?},\"device_create_ms\":{:.1},\"layers\":[{}],\"policy\":[{}],\"presents\":{},\"frames\":{},\"render_ms_median_cpu_only\":{before:.2},\"render_ms_median_with_gpu_layers\":{after:.2},\"gpu_layers_ms_median\":{gpu_ms:.2},\"fps_cpu_only\":{:.1},\"fps_with_gpu_layers\":{:.1}}}
-", g.device, g.adapter, g.create_ms, placed.join(","), report.join(","), g.presents, frames.len(), fps(false), fps(true));
+    let json = format!("{{\"commit\":\"{commit}\",\"device\":{:?},\"adapter\":{:?},\"device_create_ms\":{:.1},\"layers\":[{}],\"policy\":[{}],\"presents\":{},\"frames\":{},\"render_ms_median_cpu_only\":{before:.2},\"render_ms_median_with_gpu_layers\":{after:.2},\"gpu_layers_ms_median\":{gpu_ms:.2},\"fps_cpu_only\":{:.1},\"fps_with_gpu_layers\":{:.1},\"all_checks_ok\":{},\"checks\":[{}]}}
+", g.device, g.adapter, g.create_ms, placed.join(","), report.join(","), g.presents, frames.len(), fps(false), fps(true), checks.len() == 6 && checks.iter().all(|c| c.contains("\"ok\":true")), checks.join(","));
     let _ = std::fs::create_dir_all("out");
     let _ = std::fs::write("out/gpu-selftest.json", json);
 }
@@ -197,8 +248,8 @@ fn main() {
     let mode = if args.iter().any(|a| a == "--fullscreen") { WindowMode::Fullscreen } else { WindowMode::Normal };
     let (ui, ids, state) = motion::build();
     let bar = TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
-    let gpu_test = args.iter().any(|a| a == "--gpu-selftest").then_some(5.0);
-    let app = Motion { ids, state, started: false, until, dts: Vec::new(), renders: Vec::new(), last_stats: 0.0, gpu_test, gpu_frames: Vec::new(), gpu_intervals: Vec::new() };
+    let gpu_test = args.iter().any(|a| a == "--gpu-selftest").then_some(9.5);
+    let app = Motion { ids, state, started: false, until, dts: Vec::new(), renders: Vec::new(), last_stats: 0.0, gpu_test, gpu_frames: Vec::new(), gpu_intervals: Vec::new(), gpu_checks: Vec::new(), gpu_step: 0, dialog: None, gpu_since: None };
     let code = hyperpane::platform::run_mode(Options { title: "Hyperpane motion lab".into(), width: 1366.0, height: 768.0, min_width: 900.0, min_height: 560.0, maximized: false }, mode, ui, bar, Box::new(app));
     std::process::exit(code);
 }

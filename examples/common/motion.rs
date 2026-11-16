@@ -24,9 +24,9 @@ use std::rc::Rc;
 
 pub const PARTICLES: usize = 2000;
 const BG: Color = Color::hex(0x07080B);
-const CARD: Color = Color::hex(0x0F1116);
-const EDGE: Color = Color::hex(0x1C2028);
-const INK: Color = Color::hex(0xE8EAED);
+pub const CARD: Color = Color::hex(0x0F1116);
+pub const EDGE: Color = Color::hex(0x1C2028);
+pub const INK: Color = Color::hex(0xE8EAED);
 const DIM: Color = Color::hex(0x7D8590);
 const HUES: [u32; 6] = [0x7AA2FF, 0x3DDC84, 0xF5D547, 0xFF7A90, 0x35D0F5, 0xB48CFF];
 

@@ -45,6 +45,13 @@ impl Ctx {
         gpu_layers::STATS.with(|s| s.borrow().clone())
     }
 
+    /// Simulates the driver losing the GPU device (self-tests): every layer drops to the CPU
+    /// at once and one new device is tried after 2 s.
+    #[cfg(feature = "gpu")]
+    pub fn gpu_simulate_loss(&self) {
+        unsafe { PostMessageW(self.hwnd, WM_HP_GPU_LOSS, 0, 0) };
+    }
+
     /// Changes the title bar's height (logical pixels) for dragging and Snap Layouts, after
     /// the app made its bar taller or shorter.
     pub fn set_title_bar_height(&self, h: f32) {
@@ -128,6 +135,9 @@ const WM_HP_MODE: u32 = WM_APP + 0x4A;
 const WM_HP_BAR: u32 = WM_APP + 0x4C;
 /// `Ctx::set_size`: wParam and lParam are the client width and height × 100 (logical).
 const WM_HP_SIZE: u32 = WM_APP + 0x4D;
+/// `Ctx::gpu_simulate_loss`.
+#[cfg(feature = "gpu")]
+const WM_HP_GPU_LOSS: u32 = WM_APP + 0x4E;
 
 fn vk_of(key: Key) -> u16 {
     {
@@ -983,6 +993,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let pos = &mut *(lp as *mut WINDOWPOS);
             pos.hwndInsertAfter = HWND_TOPMOST;
             pos.flags &= !SWP_NOZORDER;
+        }
+        #[cfg(feature = "gpu")]
+        WM_HP_GPU_LOSS => {
+            if let Some(g) = st.gpu.as_mut() {
+                g.simulate_loss();
+            }
+            // The policy learns it this frame; the nodes are drawn on the CPU again.
+            st.ui.set_layer_context(1000.0 / 60.0, crate::layers::Device::None);
+            st.ui.damage_all();
+            st.update();
+            return 0;
         }
         WM_HP_BAR => {
             st.bar.height = wp as f32 / 100.0;

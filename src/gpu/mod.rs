@@ -158,6 +158,20 @@ impl<B: Backend + Clone> Devices<B> {
         self.state != before
     }
 
+    /// Behaves as if the driver had lost the device (for self-tests: a real loss needs a
+    /// driver reset): the device goes now, the next `poll` reports it, one retry follows.
+    pub fn simulate_loss(&mut self, now: Instant) {
+        if self.device.take().is_some() {
+            self.losses += 1;
+            self.state = if self.losses >= 2 { Device::Unavailable } else { Device::None };
+            if self.losses >= 2 {
+                self.refusal = Some(Refusal::LostTwice);
+            } else {
+                self.retry_at = Some(now + Duration::from_secs_f32(RETRY_S));
+            }
+        }
+    }
+
     /// Turns GPU layers off for good (an app setting): the device goes, layers stay on the CPU.
     pub fn turn_off(&mut self) {
         self.device = None;

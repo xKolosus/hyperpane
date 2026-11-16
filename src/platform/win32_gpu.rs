@@ -102,6 +102,13 @@ impl GpuLayers {
 
     /// Once a frame, after the CPU frame and `Ui::end_frame`: the device's life, the layers'
     /// places, and the GPU nodes' drawing.
+    /// A simulated device loss (`Ctx::gpu_simulate_loss`, for self-tests).
+    pub fn simulate_loss(&mut self) {
+        self.devices.simulate_loss(Instant::now());
+        self.drop_layers();
+        self.comp = None;
+    }
+
     pub fn frame(&mut self, ui: &mut Ui, scale: f32) {
         let now = Instant::now();
         let wanted = ui.layer_report().iter().any(|l| matches!(l.state, LayerState::Wanting | LayerState::Gpu | LayerState::Frozen));
