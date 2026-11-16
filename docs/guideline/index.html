@@ -1,0 +1,506 @@
+<title>Hyperpane Datasheet</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a component datasheet. A spec header with the key characteristics, then numbered
+   sections in a single 1100px column; tables carry the numbers, figures carry the screens. */
+:root {
+  --paper: #F6F7F9;
+  --sheet: #FFFFFF;
+  --ink: #15181E;
+  --body: #39404B;
+  --muted: #6A7280;
+  --rule: #D9DDE3;
+  --rule-strong: #A9B0BB;
+  --accent: #2F5BD3;
+  --accent-soft: #E3EAFB;
+  --good: #1F7A4D;
+  --warn: #A3640B;
+  --bad: #B3261E;
+  --bar: #2F5BD3;
+  --bar-2: #8C97A8;
+  --est: #C9D2E3;
+  --f-display: "Archivo", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0E1116; --sheet: #151A21; --ink: #EEF1F5; --body: #C3CAD4; --muted: #8C95A3;
+    --rule: #2A313B; --rule-strong: #46505E; --accent: #7EA2FF; --accent-soft: #1C2A4D;
+    --good: #5CC98F; --warn: #E3A54A; --bad: #FF7B72; --bar: #7EA2FF; --bar-2: #6B7585; --est: #34405A;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0E1116; --sheet: #151A21; --ink: #EEF1F5; --body: #C3CAD4; --muted: #8C95A3;
+  --rule: #2A313B; --rule-strong: #46505E; --accent: #7EA2FF; --accent-soft: #1C2A4D;
+  --good: #5CC98F; --warn: #E3A54A; --bad: #FF7B72; --bar: #7EA2FF; --bar-2: #6B7585; --est: #34405A;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--paper); color: var(--body); font-family: var(--f-body); font-size: 16px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 64px;
+}
+.sheet { max-width: 1100px; margin: 0 auto; display: grid; gap: 56px; }
+h1, h2, h3 { font-family: var(--f-display); color: var(--ink); text-wrap: balance; margin: 0; line-height: 1.1; }
+h1 { font-size: clamp(44px, 8vw, 84px); font-weight: 800; font-stretch: 112%; letter-spacing: -0.02em; }
+h2 { font-size: clamp(26px, 3.6vw, 34px); font-weight: 700; font-stretch: 100%; }
+h3 { font-size: 19px; font-weight: 650; font-stretch: 100%; }
+p { margin: 0; max-width: 68ch; }
+a { color: var(--accent); }
+code, .mono { font-family: var(--f-mono); font-size: 0.88em; }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Header */
+header.spec { display: grid; gap: 24px; border-top: 3px solid var(--ink); padding-top: 18px; }
+.spec-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
+.lede { font-size: clamp(18px, 2.2vw, 22px); color: var(--ink); max-width: 46ch; line-height: 1.45; }
+.keychar { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); border-top: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule-strong); }
+.keychar div { padding: 14px 16px 16px 0; display: grid; gap: 2px; }
+.keychar div + div { padding-left: 16px; border-left: 1px solid var(--rule); }
+.keychar b { font-family: var(--f-display); font-weight: 700; font-size: 34px; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.keychar b small { font-size: 16px; font-weight: 600; color: var(--muted); margin-left: 3px; }
+.keychar span { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.conditions { font-size: 13px; color: var(--muted); max-width: none; }
+
+/* Sections */
+section { display: grid; gap: 20px; }
+.sec-head { display: grid; gap: 6px; border-top: 1px solid var(--rule-strong); padding-top: 14px; }
+.sec-head .eyebrow { color: var(--accent); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px 36px; align-items: start; }
+.two > * { min-width: 0; }
+ul.plain { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; max-width: 68ch; }
+
+/* Tables */
+.tbl { overflow-x: auto; border-top: 1px solid var(--rule-strong); }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+th, td { text-align: left; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-family: var(--f-mono); font-weight: 500; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 12px; }
+tr.us td { color: var(--ink); font-weight: 600; }
+td small { color: var(--muted); font-weight: 400; }
+.tag { display: inline-block; font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.04em; padding: 1px 7px; border-radius: 3px; border: 1px solid currentColor; white-space: nowrap; }
+.tag.m { color: var(--good); }
+.tag.p { color: var(--muted); }
+.tag.e { color: var(--warn); }
+
+/* Bar charts */
+.chart { display: grid; gap: 10px; }
+.chart .row { display: grid; grid-template-columns: 9.5em 1fr; gap: 12px; align-items: center; }
+.chart .lab { font-size: 13.5px; color: var(--body); line-height: 1.25; }
+.chart .track { position: relative; height: 22px; }
+.chart .fill { position: absolute; left: 0; top: 3px; bottom: 3px; background: var(--bar-2); border-radius: 0 2px 2px 0; }
+.chart .fill.us { background: var(--bar); }
+.chart .fill.est { background: repeating-linear-gradient(135deg, var(--est) 0 5px, transparent 5px 9px); border: 1px solid var(--rule-strong); }
+.chart .val { position: absolute; top: 0; line-height: 22px; font-family: var(--f-mono); font-size: 12.5px; color: var(--ink); padding-left: 6px; white-space: nowrap; }
+.chart .budget { position: absolute; top: -6px; bottom: -6px; border-left: 2px dashed var(--bad); }
+.chart .budget-lab { position: absolute; top: -22px; font-family: var(--f-mono); font-size: 11.5px; color: var(--bad); white-space: nowrap; transform: translateX(-50%); }
+.chart .axis { display: grid; grid-template-columns: 9.5em 1fr; gap: 12px; }
+.chart .ticks { position: relative; height: 18px; border-top: 1px solid var(--rule-strong); }
+.chart .ticks span { position: absolute; top: 2px; font-family: var(--f-mono); font-size: 11px; color: var(--muted); transform: translateX(-50%); }
+.chart-title { font-size: 14px; color: var(--ink); font-weight: 600; }
+.chart-note { font-size: 12.5px; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); }
+.legend i { display: inline-block; width: 14px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 1px; }
+
+/* Sector entries */
+.sectors { display: grid; gap: 40px; }
+.sector { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px 32px; align-items: start; }
+.sector:nth-child(even) .shot { order: 2; }
+.shot { margin: 0; display: grid; gap: 8px; }
+.shot .frame { border: 1px solid var(--rule-strong); border-radius: 6px; overflow: hidden; background: var(--sheet); line-height: 0; }
+.shot img { width: 100%; height: auto; display: block; }
+.shot figcaption { font-size: 12.5px; color: var(--muted); }
+.crop { position: relative; overflow: hidden; }
+.crop img { position: absolute; max-width: none; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sector .meta { display: grid; gap: 12px; }
+.spec-list { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; font-size: 14px; }
+.spec-list dt { font-family: var(--f-mono); font-size: 13px; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.spec-list dd { margin: 0; color: var(--body); }
+.uses { font-size: 13px; color: var(--muted); }
+
+pre.mermaid { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0; text-align: center; }
+.callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 4px 4px 0; color: var(--ink); max-width: 76ch; }
+.order { margin: 0; padding-left: 1.4em; display: grid; gap: 10px; max-width: 76ch; }
+.order li::marker { font-family: var(--f-mono); color: var(--accent); }
+footer { border-top: 3px solid var(--ink); padding-top: 14px; font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
+footer p { max-width: none; }
+
+@media (max-width: 760px) {
+  .sector { grid-template-columns: 1fr; }
+  .sector:nth-child(even) .shot { order: 0; }
+  .chart .row, .chart .axis { grid-template-columns: 7em 1fr; }
+}
+</style>
+
+<div class="sheet">
+
+<header class="spec">
+  <div class="spec-top">
+    <span class="eyebrow">Rust UI toolkit · Windows · datasheet</span>
+    <span class="eyebrow">Rev. 2026-11-16 · main 50f45e8</span>
+  </div>
+  <h1>Hyperpane</h1>
+  <p class="lede">A light, fast UI toolkit in Rust. The CPU draws by default and repaints only what changed; the GPU is kept for the few views that need it. The same drawing code also writes PDF.</p>
+  <div class="keychar">
+    <div><b>86<small>ms</small></b><span>first frame on screen, from process start</span></div>
+    <div><b>7.0<small>MB</small></b><span>private memory, idle</span></div>
+    <div><b>2.0<small>MB</small></b><span>one exe, only Windows' own DLLs</span></div>
+    <div><b>0.58<small>ms</small></b><span>key press to pixels on screen</span></div>
+    <div><b>143</b><span>nodes to show a million-row table</span></div>
+  </div>
+  <p class="conditions">Measured on the dev PC: Intel i5-8600K, Windows 10 Pro 19045, one monitor at 100 %, release builds, medians. Raw rows are in <code>out/*.jsonl</code> in the repository. The ASUS F555L (Intel HD 5500), the low end we aim at, is still to be measured; where this page estimates it, it says so.</p>
+</header>
+
+<section id="how">
+  <div class="sec-head">
+    <span class="eyebrow">1 · How it works</span>
+    <h2>A retained tree, drawn on the CPU, one rectangle at a time</h2>
+  </div>
+  <div class="two">
+    <div style="display:grid;gap:14px">
+      <p>The app builds its screen once, as a tree of nodes, and keeps the ids of the ones it will change. Changing a node marks it dirty. Before each frame, layout runs (rows and columns, about 0.1 ms for a full form). Only the rectangles that changed are repainted, by tiny-skia into a Windows bitmap, then copied to the screen.</p>
+      <p>Nothing is rebuilt per frame and no GPU driver is loaded, which is why a window opens as fast as an empty Win32 window and a keystroke repaints about 20,000 pixels in 0.15 ms.</p>
+      <p>Every widget draws through one <code>Canvas</code> trait. tiny-skia implements it for the screen and krilla for PDF. A GPU canvas (Direct2D first) will implement it for heavy views, without changing any widget.</p>
+      <ul class="plain">
+        <li><b>Text:</b> rustybuzz shaping, a CPU glyph cache, fallback to Windows' fonts by script (Chinese, Arabic, symbols).</li>
+        <li><b>Input:</b> keyboard, mouse, IME, clipboard, undo, Tab order, per-monitor DPI.</li>
+        <li><b>Window:</b> its own title bar with Snap Layouts and the DWM shadow; normal, fullscreen and kiosk modes.</li>
+        <li><b>Licences of its parts:</b> BSD-3, MIT and Apache-2.0 only; apps owe no attribution.</li>
+      </ul>
+    </div>
+    <div style="display:grid;gap:14px;min-width:0">
+<pre class="mermaid">
+flowchart TB
+    App["Your app<br/>builds the tree once, handles events"] --> Ui
+    Ui["Ui: retained tree<br/>layout · damage · focus · input"] --> Canvas{{"Canvas trait"}}
+    Canvas --> Skia["tiny-skia<br/>CPU, default"]
+    Canvas --> Pdf["krilla<br/>PDF"]
+    Canvas -.-> Gpu["Direct2D / vello<br/>GPU layers, planned"]
+    Skia --> Win["platform/win32<br/>window · DPI · IME · BitBlt"]
+    Gpu -.-> Win
+    Win --> Screen[(Screen)]
+    Pdf --> File[(PDF file)]
+</pre>
+<pre class="mermaid">
+sequenceDiagram
+    participant K as Key press
+    participant U as Ui
+    participant S as tiny-skia
+    participant W as Window
+    K->>U: WM_CHAR "7"
+    U->>U: edit field, app updates totals
+    U->>U: layout, collect damaged rects
+    U->>S: paint only those rects
+    S->>W: BitBlt + GdiFlush
+    Note over K,W: 0.58 ms in all (p95 0.74)
+</pre>
+    </div>
+  </div>
+</section>
+
+<section id="sectors">
+  <div class="sec-head">
+    <span class="eyebrow">2 · What you can build today</span>
+    <h2>Six sectors, each with a working demo</h2>
+    <p>Every picture below is an approved test picture from <code>tests/golden/</code>, drawn by the demo's own code. Every number comes from that demo's <code>--bench</code> run. Each demo is one exe of about 2 MB that needs nothing installed.</p>
+  </div>
+
+  <div class="sectors">
+
+    <article class="sector">
+      <figure class="shot">
+        <div class="frame"><img src="img/screen_1366x768.png" alt="An order form: customer and reference fields, a tax drop-down, 24 order lines with quantities and prices, a quarterly bar chart, a site photo and a footer with the live total 17,028.18." width="1366" height="768"></div>
+        <div class="pair">
+          <div class="frame"><img src="img/ledger_light.png" alt="A ledger listing invoices with search and sort, one row selected." width="1366" height="768"></div>
+          <div class="frame"><img src="img/settings_dark.png" alt="A settings page in the dark theme with a theme choice, accent swatches, toggles and account fields." width="900" height="760"></div>
+        </div>
+        <figcaption>Order form (<code>hyperpane-bench</code>), ledger (<code>hyperpane-ledger</code>), settings in dark (<code>hyperpane-settings</code>).</figcaption>
+      </figure>
+      <div class="meta">
+        <span class="eyebrow">Business and accounting</span>
+        <h3>Forms, tables and totals that follow every key</h3>
+        <p>Invoices, quotes, orders, ledgers and settings: InvoiceApp, an invoicing app, is moving its screens onto Hyperpane.</p>
+        <dl class="spec-list">
+          <dt>0.58 ms</dt><dd>keystroke to screen, with the order's totals recomputed</dd>
+          <dt>1,000,000</dt><dd>rows in the ledger, shown with 143 nodes and 9.7 MB</dd>
+          <dt>1.3–1.6 ms</dt><dd>a scroll step; 1.5–2.4 ms to jump to the end</dd>
+          <dt>5.7–9.8 ms</dt><dd>filtering a million rows per keystroke</dd>
+          <dt>72–99 ms</dt><dd>sorting a million rows by amount</dd>
+        </dl>
+        <p class="uses">Uses fields, drop-downs, toggles, swatches, dialogs, shortcuts, the virtual list, table cell navigation, light and dark themes, and PDF from the same drawing.</p>
+      </div>
+    </article>
+
+    <article class="sector">
+      <figure class="shot">
+        <div class="frame"><img src="img/monitor.png" alt="A patient monitor on black: green ECG, blue pleth and yellow respiration waveforms; large numerals HR 128 in red, SpO2 96, NIBP 118/76 (90), RR 16, Temp 36.8; a red alarm banner reading HR HIGH." width="1366" height="768"></div>
+        <figcaption>Patient monitor (<code>hyperpane-monitor</code>), in alarm. It also runs as a kiosk.</figcaption>
+      </figure>
+      <div class="meta">
+        <span class="eyebrow">Healthcare monitors</span>
+        <h3>Real-time waveforms that repaint only a sweep strip</h3>
+        <p>Bedside and central-station screens: black background, very large coloured numerals, sweeping traces and flashing alarms, redrawn on every display refresh.</p>
+        <dl class="spec-list">
+          <dt>0.24–0.27 ms</dt><dd>per sweep step (median; p95 0.36–0.86 ms)</dd>
+          <dt>16,175 px</dt><dd>repainted per step, of the window's 1,049,088</dd>
+          <dt>60 Hz</dt><dd>paced by the compositor (DwmFlush), not a timer</dd>
+          <dt>13.6–14.3 ms</dt><dd>for a full repaint, which a sweep never needs</dd>
+        </dl>
+        <p class="uses">Uses custom drawing through <code>Canvas</code>, the frame clock, kiosk mode and the partial-repaint test (each sweep step must equal a full repaint).</p>
+      </div>
+    </article>
+
+    <article class="sector">
+      <figure class="shot">
+        <div class="frame"><img src="img/dashboard_dark.png" alt="An operations dashboard in dark: number tiles, line and area charts and sparklines updating live." width="1366" height="768"></div>
+        <figcaption>Live dashboard (<code>hyperpane-dashboard</code>), 30 updates a second.</figcaption>
+      </figure>
+      <div class="meta">
+        <span class="eyebrow">Dashboards and operations</span>
+        <h3>Charts and numbers updating 30 times a second</h3>
+        <p>Control rooms, sales and logistics boards, monitoring screens. The charts are drawing functions called inside custom nodes, so they print to PDF too.</p>
+        <dl class="spec-list">
+          <dt>5.1–5.2 ms</dt><dd>CPU per update at 1366×768 (was 7.1–7.4 before smarter damage merging)</dd>
+          <dt>7.9–8.3 ms</dt><dd>per update at 1920×1040</dd>
+          <dt>10.5 ms</dt><dd>full 1080p frame; 31–33 ms at 4K, 200 %</dd>
+        </dl>
+        <p class="uses">The case GPU layers are for: on the F555L an update is estimated at 15–25 ms, over a 60 Hz budget.</p>
+      </div>
+    </article>
+
+    <article class="sector">
+      <figure class="shot">
+        <div class="frame"><img src="img/mail_light.png" alt="A mail client with three panes: folders, a message list with previews, and a reading pane with wrapped text." width="1366" height="768"></div>
+        <div class="pair">
+          <div class="frame"><img src="img/fallback.png" alt="Text mixing Latin, Greek, Chinese, Japanese, Korean, Arabic and symbols, drawn with Windows' fallback fonts." width="560" height="340"></div>
+          <div class="frame"><img src="img/text.png" alt="Text at several sizes and alignments." width="520" height="330"></div>
+        </div>
+        <figcaption>Mail (<code>hyperpane-mail</code>), font fallback, text sizes.</figcaption>
+      </figure>
+      <div class="meta">
+        <span class="eyebrow">Office and mail</span>
+        <h3>Panes, wrapped paragraphs and multi-line editing</h3>
+        <p>Mail, notes, readers and internal tools: wrapped text, a multi-line composer with selection across lines, and any script through Windows' own fonts.</p>
+        <dl class="spec-list">
+          <dt>62 ms</dt><dd>once, to map a fallback font on first need</dd>
+          <dt>+0.58 MB</dt><dd>private memory for Chinese, Japanese and Korean</dd>
+          <dt>IME</dt><dd>composition for CJK input, undo, clipboard, word jumps</dd>
+        </dl>
+        <p class="uses">Not yet: styled runs (bold inside a line, links), right-to-left text, ellipsis for clipped labels.</p>
+      </div>
+    </article>
+
+    <article class="sector">
+      <figure class="shot">
+        <div class="frame crop" style="aspect-ratio: 438 / 350"><img src="img/motion.png" alt="Three round gauges with needles and a green-to-red arc, reading 17, 71 and 30, with small spinners under them." style="width: 311.9%; left: -2.7%; top: -115.7%"></div>
+        <figcaption>Gauges from the motion lab; the patient monitor above runs with <code>--kiosk</code>.</figcaption>
+      </figure>
+      <div class="meta">
+        <span class="eyebrow">Kiosks and HMIs</span>
+        <h3>Full-screen, fixed, always on</h3>
+        <p>Machine panels, check-in and ordering kiosks, wall displays. Kiosk mode covers the monitor, stays on top, ignores Alt+F4, the close button and the system menu, and keeps the display awake. For a locked device, it runs under Windows' Assigned Access.</p>
+        <dl class="spec-list">
+          <dt>passed</dt><dd>kiosk self-test: survived close, minimise, move and the system menu; still covers the monitor, still on top</dd>
+          <dt>≈1.0 ms</dt><dd>to redraw three animated gauges per frame</dd>
+        </dl>
+        <p class="uses">Not yet: touch gestures beyond tap (pinch, swipe), on-screen keyboard integration.</p>
+      </div>
+    </article>
+
+    <article class="sector">
+      <figure class="shot">
+        <div class="frame"><img src="img/motion.png" alt="The motion lab: six dark panels with easing curves, a 2,000-particle flow field, morphing bars, gauges, Lissajous curves and a 5,184-cell interference pattern." width="1366" height="768"></div>
+        <figcaption>Motion lab (<code>hyperpane-motion</code>): six panels animating at once, the stress test for the CPU.</figcaption>
+      </figure>
+      <div class="meta">
+        <span class="eyebrow">Motion and data visualisation</span>
+        <h3>Where the CPU reaches its limit</h3>
+        <p>Animated charts, particles, generative visuals. Easing curves, springs, gradients and colour blending are built in. The lab shows how far the CPU goes before a GPU layer is needed.</p>
+        <dl class="spec-list">
+          <dt>17–23 ms</dt><dd>per frame at 1366×768 with all six panels moving</dd>
+          <dt>5.0–6.0 ms</dt><dd>each for the flow field and the interference panels</dd>
+          <dt>30 fps</dt><dd>held steadily when over budget, instead of stuttering</dd>
+          <dt>59–71 ms</dt><dd>per frame at 4K, 200 %: GPU territory</dd>
+        </dl>
+      </div>
+    </article>
+
+  </div>
+</section>
+
+<section id="numbers">
+  <div class="sec-head">
+    <span class="eyebrow">3 · The numbers that matter</span>
+    <h2>Characteristics</h2>
+  </div>
+  <div class="two">
+    <div class="chart" role="img" aria-label="Full repaint time by resolution against the 16.7 millisecond budget of a 60 Hz frame.">
+      <div class="chart-title">Full repaint, every pixel, by resolution (ms)</div>
+      <div class="legend"><span><i style="background:var(--bar)"></i>dev PC, measured</span><span><i style="background:repeating-linear-gradient(135deg,var(--est) 0 3px,transparent 3px 6px);border:1px solid var(--rule-strong)"></i>F555L, estimated at 2–2.5× slower</span></div>
+      <div style="height:14px"></div>
+      <div class="row"><span class="lab">1366×768</span><div class="track"><div class="budget" style="left:52.2%"><span class="budget-lab">60 Hz frame, 16.7 ms</span></div><div class="fill us" style="width:8.4%"></div><span class="val" style="left:8.4%">2.7</span></div></div>
+      <div class="row"><span class="lab"><small class="mono">F555L</small></span><div class="track"><div class="budget" style="left:52.2%"></div><div class="fill est" style="width:21.1%"></div><span class="val" style="left:21.1%">5.4–6.8</span></div></div>
+      <div class="row"><span class="lab">1920×1080</span><div class="track"><div class="budget" style="left:52.2%"></div><div class="fill us" style="width:12.2%"></div><span class="val" style="left:12.2%">3.9</span></div></div>
+      <div class="row"><span class="lab"><small class="mono">F555L</small></span><div class="track"><div class="budget" style="left:52.2%"></div><div class="fill est" style="width:30.5%"></div><span class="val" style="left:30.5%">7.8–9.8</span></div></div>
+      <div class="row"><span class="lab">3840×2160, 200 %</span><div class="track"><div class="budget" style="left:52.2%"></div><div class="fill us" style="width:38.8%"></div><span class="val" style="left:38.8%">12.4</span></div></div>
+      <div class="row"><span class="lab"><small class="mono">F555L</small></span><div class="track"><div class="budget" style="left:52.2%"></div><div class="fill est" style="width:96.9%"></div><span class="val" style="left:62%">24.8–31</span></div></div>
+      <div class="axis"><span></span><div class="ticks"><span style="left:0">0</span><span style="left:25%">8</span><span style="left:50%">16</span><span style="left:75%">24</span><span style="left:100%">32</span></div></div>
+      <p class="chart-note">Typical screens never repaint fully: a keystroke repaints about 20,000 px in 0.15 ms. Full repaints happen on resize and theme changes.</p>
+    </div>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Characteristic</th><th class="n">Dev PC</th><th>Conditions</th></tr></thead>
+        <tbody>
+          <tr><td>First frame on screen</td><td class="n">82–86 ms</td><td>process start to first <code>WM_PAINT</code> presented; from outside, at the bare-window floor</td></tr>
+          <tr><td>Private memory / working set</td><td class="n">7.0 / 14.2 MB</td><td>idle, order form at 1366×768; 4.2 MB of it is the back buffer</td></tr>
+          <tr><td>Exe size</td><td class="n">1.4–2.1 MB</td><td>hello app to order form; static CRT, stripped, no PDF feature</td></tr>
+          <tr><td>Key to screen</td><td class="n">0.58 ms</td><td>p95 0.74 ms; posted key to pixels presented</td></tr>
+          <tr><td>Render a keystroke's damage</td><td class="n">0.15 ms</td><td>about 20,000 px</td></tr>
+          <tr><td>Bar chart 392×210</td><td class="n">0.36 ms</td><td>warm; 0.68 ms first draw</td></tr>
+          <tr><td>Start-up cost of 500 more rows</td><td class="n">≈20 ms</td><td>building a 525-row tree</td></tr>
+          <tr><td>PDF of a page</td><td class="n">9.5 ms</td><td>chart and photo page, same drawing code as the screen</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="two">
+    <div style="display:grid;gap:10px">
+      <h3>What a GPU costs before it draws anything</h3>
+      <p>Measured in fresh processes on the dev PC (NVIDIA driver). The device is the price, not the drawing: Direct2D and a swap chain add almost nothing on top of it. This is why Hyperpane creates a GPU device only for a view that needs one, in the background, and drops it afterwards.</p>
+    </div>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Step</th><th class="n">Time</th><th class="n">Private memory</th></tr></thead>
+        <tbody>
+          <tr><td>D3D11 hardware device</td><td class="n">+201 ms</td><td class="n">+54 MB</td></tr>
+          <tr><td>D3D11 + Direct2D device and context</td><td class="n">+215 ms</td><td class="n">+55 MB</td></tr>
+          <tr><td>wgpu, DX12 device</td><td class="n">+331 ms</td><td class="n">+322 MB</td></tr>
+          <tr><td>wgpu, Vulkan device</td><td class="n">+696 ms</td><td class="n">+258 MB</td></tr>
+          <tr><td>Media Foundation start-up</td><td class="n">+0.5 ms</td><td class="n">+0 MB</td></tr>
+          <tr class="us"><td>All of Hyperpane, first frame</td><td class="n">86 ms</td><td class="n">7.0 MB</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="compared">
+  <div class="sec-head">
+    <span class="eyebrow">4 · Compared</span>
+    <h2>Against the toolkits people would choose instead</h2>
+    <p>GPUI and Slint were built and measured on the dev PC with the same method. The others are described from their public documentation as of late 2026 and are <b>not measured here</b>; check them against the version you would use.</p>
+  </div>
+
+  <div class="two">
+    <div class="chart" role="img" aria-label="First paint from outside: Win32 floor 397 ms, Hyperpane 387 ms, Slint 558 ms, GPUI 582 ms.">
+      <div class="chart-title">First paint, timed from outside (ms)</div>
+      <div class="row"><span class="lab">Bare Win32 window</span><div class="track"><div class="fill" style="width:59.1%"></div><span class="val" style="left:59.1%">397</span></div></div>
+      <div class="row"><span class="lab"><b>Hyperpane</b></span><div class="track"><div class="fill us" style="width:57.6%"></div><span class="val" style="left:57.6%">387</span></div></div>
+      <div class="row"><span class="lab">Slint 1.18, software</span><div class="track"><div class="fill" style="width:83.0%"></div><span class="val" style="left:83%">558</span></div></div>
+      <div class="row"><span class="lab">GPUI</span><div class="track"><div class="fill" style="width:86.6%"></div><span class="val" style="left:86.6%">582</span></div></div>
+      <div class="axis"><span></span><div class="ticks"><span style="left:0">0</span><span style="left:29.8%">200</span><span style="left:59.5%">400</span><span style="left:89.3%">600</span></div></div>
+      <p class="chart-note">Four other builds were running on the PC, so all four are slow in absolute terms; the gaps between them hold. In-process, Hyperpane's first frame is 82–86 ms.</p>
+    </div>
+    <div class="chart" role="img" aria-label="Private memory: Win32 floor 1.5 MB, Hyperpane 7.0 MB, Slint 10.1 MB, GPUI about 104 MB.">
+      <div class="chart-title">Private memory, idle (MB)</div>
+      <div class="row"><span class="lab">Bare Win32 window</span><div class="track"><div class="fill" style="width:1.4%"></div><span class="val" style="left:1.4%">1.5</span></div></div>
+      <div class="row"><span class="lab"><b>Hyperpane</b></span><div class="track"><div class="fill us" style="width:6.4%"></div><span class="val" style="left:6.4%">7.0</span></div></div>
+      <div class="row"><span class="lab">Slint 1.18, software</span><div class="track"><div class="fill" style="width:9.2%"></div><span class="val" style="left:9.2%">10.1</span></div></div>
+      <div class="row"><span class="lab">GPUI</span><div class="track"><div class="fill" style="width:94.5%"></div><span class="val" style="left:76%">≈104</span></div></div>
+      <div class="axis"><span></span><div class="ticks"><span style="left:0">0</span><span style="left:45.5%">50</span><span style="left:90.9%">100</span></div></div>
+      <p class="chart-note">Exe: Hyperpane 2.0 MB, Slint 19 MB, bare window 0.12 MB.</p>
+    </div>
+  </div>
+
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Toolkit</th><th>How you write UI</th><th>Draws with</th><th>Platforms</th><th>Screen readers</th><th>Licence</th><th>What you ship</th><th>Data</th></tr></thead>
+      <tbody>
+        <tr class="us"><td>Hyperpane</td><td>Rust builder calls on a retained tree</td><td>CPU (tiny-skia), damaged rects only; GPU per heavy view, planned</td><td>Windows</td><td>Not yet (AccessKit next)</td><td>Parts BSD/MIT/Apache; its own not chosen</td><td>One 2 MB exe</td><td><span class="tag m">measured</span></td></tr>
+        <tr><td>GPUI (Zed)</td><td>Rust, <code>render()</code> per view, elements rebuilt per frame</td><td>GPU every frame (DirectX 11, Metal, Vulkan)</td><td>Windows, macOS, Linux</td><td>Not documented</td><td>Apache-2.0</td><td>Exe; GPU driver loaded at start</td><td><span class="tag m">measured</span></td></tr>
+        <tr><td>Slint</td><td><code>.slint</code> markup compiled to Rust/C++, property bindings</td><td>Software (partial), FemtoVG or Skia</td><td>Desktop, embedded, mobile, web</td><td>Yes (AccessKit)</td><td>GPLv3, royalty-free with conditions, or paid</td><td>19 MB exe here</td><td><span class="tag m">measured</span></td></tr>
+        <tr><td>egui</td><td>Rust, immediate mode: the UI is code run every frame</td><td>GPU (wgpu or OpenGL via eframe); repaints the whole window on change</td><td>Windows, macOS, Linux, web, Android</td><td>Yes (AccessKit)</td><td>MIT / Apache-2.0</td><td>One exe; GPU driver loaded at start</td><td><span class="tag p">public facts</span></td></tr>
+        <tr><td>iced</td><td>Rust, Elm-style: state, messages, <code>view()</code></td><td>wgpu, with a tiny-skia software fallback</td><td>Windows, macOS, Linux, web</td><td>Not yet (planned)</td><td>MIT</td><td>One exe</td><td><span class="tag p">public facts</span></td></tr>
+        <tr><td>Tauri 2 + WebView2</td><td>HTML, CSS and JS for the UI, Rust for the back end</td><td>The system web view (Chromium-based Edge WebView2 on Windows)</td><td>Windows, macOS, Linux, iOS, Android</td><td>Yes, the browser's</td><td>MIT / Apache-2.0</td><td>Small exe; WebView2 runtime processes at run time</td><td><span class="tag p">public facts</span></td></tr>
+        <tr><td>WinUI 3</td><td>XAML with C# or C++</td><td>GPU composition (DirectX)</td><td>Windows 10 1809+ and 11</td><td>Yes (UI Automation)</td><td>MIT</td><td>Exe plus the Windows App SDK runtime, or a larger self-contained bundle</td><td><span class="tag p">public facts</span></td></tr>
+        <tr><td>Qt 6</td><td>C++ (or Python), Widgets or QML</td><td>Widgets: raster CPU; QML: GPU through Qt's RHI</td><td>Desktop, mobile, embedded</td><td>Yes</td><td>LGPLv3 / GPL, or commercial</td><td>Exe plus Qt's DLLs (tens of MB)</td><td><span class="tag p">public facts</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="two">
+    <div style="display:grid;gap:10px">
+      <h3>Where Hyperpane wins</h3>
+      <ul class="plain">
+        <li><b>Start-up and memory:</b> at the empty-window floor, a fifteenth of GPUI's memory. No GPU device, no web runtime, no framework DLLs.</li>
+        <li><b>Keystroke latency:</b> 0.58 ms to the screen, because a key repaints only its field.</li>
+        <li><b>One exe and free licences:</b> 2 MB, permissive parts, no attribution asked of apps.</li>
+        <li><b>Screen and PDF from one drawing:</b> none of the others prints its own drawing code to PDF.</li>
+        <li><b>Old laptops:</b> the CPU path works the same on any Windows PC, remote desktop included, with no driver issues.</li>
+      </ul>
+    </div>
+    <div style="display:grid;gap:10px">
+      <h3>Where the others win, today</h3>
+      <ul class="plain">
+        <li><b>Accessibility:</b> egui, Slint, WinUI 3, Qt and web views all reach screen readers; Hyperpane does not yet.</li>
+        <li><b>Reach:</b> every other toolkit here runs on more than Windows.</li>
+        <li><b>Whole-window motion:</b> GPU toolkits (GPUI, WinUI 3, QML) handle full-screen animation at 4K better until GPU layers land.</li>
+        <li><b>Breadth and tooling:</b> Qt, WinUI 3 and web views bring years of widgets, rich text, designers and documentation. Slint has a declarative language and live preview.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="gaps">
+  <div class="sec-head">
+    <span class="eyebrow">5 · What it cannot do yet</span>
+    <h2>Gaps, and what closing each one costs</h2>
+    <p>Work estimates come from <code>docs/roadmap.md</code> and <code>docs/first-measurements.md</code>, except those marked <span class="tag e">estimate</span>, which are new on this page. Run-time costs are measured on the dev PC.</p>
+  </div>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Gap</th><th>Who needs it</th><th>Plan</th><th class="n">Work</th><th>Run-time cost</th></tr></thead>
+      <tbody>
+        <tr><td><b>Screen readers</b></td><td>Everyone shipping to government, healthcare, large companies; InvoiceApp asked next</td><td>AccessKit: roles and names on nodes, a tree update from the damage pass, actions, text runs for fields; a tree dump tested like a picture</td><td class="n">1.5–2 weeks<br><small>600–900 lines</small></td><td>Only when a screen reader asks for the tree</td></tr>
+        <tr><td><b>GPU layers</b> for heavy views</td><td>Dashboards on old laptops, maps, diagrams, full-screen motion at 4K</td><td>Direct2D canvas on a composition swap chain for one node; the rest stays CPU; promoted by measured frame times</td><td class="n">2–3 weeks<br><small>+2 for vello</small></td><td>Only on screens that have one: ≈200 ms in the background, +55 MB</td></tr>
+        <tr><td><b>macOS and Linux</b></td><td>Anyone not only on Windows</td><td>A second <code>platform/</code> backend each (AppKit with a CoreGraphics blit; Wayland/X11 shared memory) behind the same <code>run</code> and <code>Ctx</code>. Today's Win32 layer is 963 lines</td><td class="n">3–5 weeks each <span class="tag e">estimate</span></td><td>—</td></tr>
+        <tr><td><b>Rich text</b></td><td>Editors, mail, chat, notes</td><td>Styled runs in one paragraph (bold, colour, links), then right-to-left and bidirectional text</td><td class="n">2–3 weeks <span class="tag e">estimate</span></td><td>—</td></tr>
+        <tr><td><b>Opacity and transitions</b></td><td>Dialogs and overlays fading, polished motion</td><td>The frame clock is done; add tweens of node properties and opacity layers in <code>Canvas</code></td><td class="n">1–1.5 weeks</td><td>A pixmap per fading layer; ≈4 ms per frame for a full 1080p cross-fade</td></tr>
+        <tr><td><b>Video</b></td><td>Media, kiosks, training</td><td>Media Foundation: CPU path up to 720p, GPU path for larger</td><td class="n">1.5–2 weeks</td><td>0.5 ms to start; the decoder when a video opens</td></tr>
+        <tr><td><b>Diagrams</b></td><td>Site plans, flows, SCADA, maps</td><td>A scene node with a spatial index, pan and zoom from a cached pixmap</td><td class="n">2–3 weeks</td><td>One cache pixmap the size of the node (4.2 MB at 1366×768)</td></tr>
+        <tr><td><b>More widget kinds</b></td><td>Kanban, file managers, editors</td><td>Drag and drop, splitters, tree view, date picker, tabs</td><td class="n">days each <span class="tag e">estimate</span></td><td>—</td></tr>
+        <tr><td><b>Small fixes</b></td><td>Every app</td><td>Ellipsis for clipped labels; a password field treated as one word</td><td class="n">a day or two</td><td>—</td></tr>
+        <tr><td><b>Low-end numbers</b></td><td>Deciding Direct2D or vello, honest claims</td><td>Run the benches on the ASUS F555L</td><td class="n">an afternoon</td><td>—</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="next">
+  <div class="sec-head">
+    <span class="eyebrow">6 · Next</span>
+    <h2>Proposed order</h2>
+  </div>
+  <p class="callout">A proposal, to agree before building. Each step lands in small commits with picture tests, behaviour tests and its own numbers.</p>
+  <ol class="order">
+    <li><b>Screen readers with AccessKit.</b> The gap every competitor has closed, and InvoiceApp's open request.</li>
+    <li><b>The two small fixes:</b> ellipsis, and password fields as one word.</li>
+    <li><b>Demos that open new sectors, each with its own look:</b> a car dashboard (arcs, needles, smooth motion), a trading terminal (hundreds of cells changing every second), a code editor (forces styled runs), a Kanban board (drag and drop), a SCADA panel (diagrams, clicks on shapes).</li>
+    <li><b>GPU layers with Direct2D</b>, after the F555L is measured.</li>
+    <li><b>macOS and Linux</b>, the largest step.</li>
+  </ol>
+</section>
+
+<footer>
+  <p>Sources: <code>docs/first-measurements.md</code> (Slint and GPUI on the same PC, same method), <code>docs/roadmap.md</code>, <code>docs/wiki/</code>, <code>out/bench.jsonl</code>, <code>out/gpu-cost.jsonl</code>, <code>out/monitor.jsonl</code>, <code>out/dashboard.jsonl</code>, <code>out/ledger.jsonl</code>, <code>out/motion.jsonl</code>. Rows for egui, iced, Tauri, WinUI 3 and Qt come from their public documentation and are not measured here.</p>
+  <p>To build an app with Hyperpane, read <code>docs/guide.md</code> in the repository.</p>
+</footer>
+
+</div>
