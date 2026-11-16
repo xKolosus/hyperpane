@@ -281,6 +281,17 @@ pub trait Canvas {
     fn draw_text(&mut self, run: &TextRun, x: f32, baseline: f32, color: Color);
     /// Draws `image` scaled into `dest`.
     fn draw_image(&mut self, image: &Image, dest: Rect);
+    /// Draws a picture that changes rarely (a gauge's face, a chart's grid, a map's land)
+    /// through a cache: a backend that can keep bitmaps draws it once per `key`, size and
+    /// position, then copies it, clipped to what is being repainted. Change `key` when the
+    /// picture changes. Others (PDF) just draw it.
+    fn draw_cached(&mut self, key: u64, r: Rect, draw: &dyn Fn(&mut dyn Canvas, Rect)) {
+        let _ = key;
+        draw(self.as_dyn(), r);
+    }
+    /// This canvas as a trait object (for default methods that hand it on).
+    fn as_dyn(&mut self) -> &mut dyn Canvas;
+
     /// What is worth drawing, in current coordinates (`None`: everything). Lets big
     /// widgets skip work outside the region being repainted.
     fn visible(&self) -> Option<Rect> {

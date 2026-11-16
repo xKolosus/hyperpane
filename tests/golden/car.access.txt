@@ -1,0 +1,19 @@
+Window "Car dashboard" FOCUSED
+  Image "Left indicator" @24,6 34x28
+  Label value="21:47  ·  14 °C" @74,11 1056x18
+  Image "Right indicator on" @1146,6 34x28
+  Button "Minimize" @1196,0 46x40
+  Button "Maximize" @1258,0 46x40
+  Button "Close" @1320,0 46x40
+  Image "Speed 109 km/h" @24,48 493x616
+  Label value="D" @533,229 300x120
+  Label value="Comfort" @533,359 300x18
+  Label value="Trip A" @551,402 195x17
+  Label value="128.7 km" @746,401 69x19
+  Label value="Range" @551,431 208x17
+  Label value="482 km" @759,430 56x19
+  Image "Fuel" @551,459 264x10
+  Image "2848 rpm, gear 6" @849,48 493x616
+  Button "Eco" @414,690 170x60
+  Button "Comfort" @598,690 170x60
+  Button "Sport" @782,690 170x60

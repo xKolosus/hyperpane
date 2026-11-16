@@ -61,6 +61,10 @@ impl<'s, 'd> PdfCanvas<'s, 'd> {
 }
 
 impl Canvas for PdfCanvas<'_, '_> {
+    fn as_dyn(&mut self) -> &mut dyn Canvas {
+        self
+    }
+
     fn save(&mut self) {
         self.pushes.push(0);
         self.stack.push((self.clip, self.ctm));

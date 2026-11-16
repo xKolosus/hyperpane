@@ -595,3 +595,86 @@ fn subpixel_text_has_coloured_edges_and_a_change_clears_the_glyph_cache() {
     set_text_rendering(TextRendering::default());
     check("text_subpixel", &pm);
 }
+
+#[path = "../examples/common/car.rs"]
+mod car;
+
+/// The car dashboard 15 s into its scripted drive (cruising, the right indicator lit),
+/// in Comfort and then in Sport; two seconds of frames repainted from damage only must
+/// equal a full repaint.
+#[test]
+fn car_dashboard_while_cruising_in_comfort_and_sport() {
+    let (mut ui, ids, state) = car::build();
+    for _ in 0..900 {
+        car::frame(&mut ui, &ids, &state, 1.0 / 60.0);
+    }
+    assert!(state.borrow().signal_lit(), "15 s in, the right indicator is lit");
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    check("car_comfort", &pm);
+
+    // Sport: the accent turns red, the gear shows S and its number, the needles move faster.
+    let sport = ids.modes[2];
+    assert!(car::handle_click(&mut ui, &ids, &state, sport));
+    car::frame(&mut ui, &ids, &state, 1.0 / 60.0);
+    assert!(ui.nodes[ids.gear].text().starts_with('S'), "{}", ui.nodes[ids.gear].text());
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    check("car_sport", &pm);
+
+    // Partial repaints over 2 s of driving match a full repaint.
+    ui.size = (1366.0, 768.0);
+    let (_, mut part) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    ui.layout();
+    ui.take_damage();
+    for _ in 0..120 {
+        car::frame(&mut ui, &ids, &state, 1.0 / 60.0);
+        repaint_damage(&mut ui, &mut part);
+    }
+    let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    let bad: Vec<(usize, usize)> = part.data().chunks(4).zip(full.data().chunks(4)).enumerate().filter(|(_, (a, b))| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).map(|(i, _)| (i % 1366, i / 1366)).collect();
+    assert!(bad.is_empty(), "partial repaints left {} pixels behind, first at {:?}", bad.len(), bad.first());
+}
+
+/// A picture drawn through `Canvas::draw_cached` looks like the same picture drawn directly,
+/// at a fractional position and scale, clipped to a repaint region; a new key draws again.
+#[test]
+fn cached_pictures_match_direct_drawing_and_follow_their_key() {
+    use hyperpane::canvas::{Fill, Path};
+    use hyperpane::skia::{clear_layer_cache, layer_cache_size};
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let f = screen::fonts();
+    let draws = Rc::new(Cell::new(0));
+    let picture = move |c: &mut dyn Canvas, r: Rect, hue: u32| {
+        c.fill_path_with(&Path::round_rect(r, 18.0), &Fill::Radial { center: (r.x + r.w / 2.0, r.y + r.h / 2.0), radius: r.w / 2.0, stops: vec![(0.0, Color::hex(hue)), (1.0, Color::hex(0x05070B))] });
+        c.draw_text(&shape(f.sans_med, 15.0, "Cached face 120 km/h"), r.x + 14.0, r.y + 30.0, Color::WHITE);
+    };
+    let scene = |cached: bool, key: u64, hue: u32| {
+        let d = draws.clone();
+        let mut ui = Ui::new(screen::theme());
+        ui.custom(ui.root, Rc::new(move |c: &mut dyn Canvas, r: Rect| {
+            let r = Rect::new(r.x + 10.3, r.y + 7.6, 220.0, 120.0);
+            if cached {
+                c.draw_cached(key, r, &|c, r| { d.set(d.get() + 1); picture(c, r, hue) });
+            } else {
+                picture(c, r, hue);
+            }
+        }), Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+        ui
+    };
+    clear_layer_cache();
+    let (_, direct) = render_offscreen(&mut scene(false, 0, 0x2F5BD3), 375, 210, 1.5);
+    let mut ui = scene(true, 7, 0x2F5BD3);
+    let (_, cached) = render_offscreen(&mut ui, 375, 210, 1.5);
+    let bad = direct.data().chunks(4).zip(cached.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 3)).count();
+    assert!(bad < 40, "cached and direct differ in {bad} pixels");
+    // Drawn again from the cache: the picture function did not run.
+    let before = draws.get();
+    let _ = render_offscreen(&mut ui, 375, 210, 1.5);
+    assert_eq!(draws.get(), before, "the second frame copies the cached picture");
+    let (n, bytes) = layer_cache_size();
+    assert_eq!(n, 1);
+    assert!(bytes > 0);
+    // A new key draws again.
+    let _ = render_offscreen(&mut scene(true, 8, 0xFF5A6E), 375, 210, 1.5);
+    assert_eq!(draws.get(), before + 1);
+}

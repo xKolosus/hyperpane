@@ -340,3 +340,16 @@ fn a_modal_overlay_with_nothing_to_focus_gets_the_focus_and_captions_follow_the_
     let close = &up.nodes.iter().find(|(n, _)| *n == node_id(ids.bar.close)).unwrap().1;
     assert_eq!(close.label(), Some("Cerrar"));
 }
+
+#[path = "../examples/common/car.rs"]
+mod car;
+
+#[test]
+fn car_dashboard_tree() {
+    let (mut ui, ids, state) = car::build();
+    for _ in 0..900 {
+        car::frame(&mut ui, &ids, &state, 1.0 / 60.0);
+    }
+    let ui = laid_out(ui, 1366.0, 768.0);
+    check("car", &dump(&ui, "Car dashboard"));
+}

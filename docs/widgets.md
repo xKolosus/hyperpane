@@ -207,6 +207,19 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   exe +0.6 MB (skrifa, already used by the PDF feature).
 - Not yet: sub-pixel text on a transparent layer (none exists yet; it will use grayscale).
 
+## Cached pictures: `Canvas::draw_cached`
+
+- `c.draw_cached(key, rect, &|c, r| draw_face(c, r))` inside a custom node: the screen
+  backend draws the picture once into a bitmap at the exact device size, position and
+  scale, keeps it under `key`, and copies it (clipped to the repaint) on later frames; PDF
+  just draws it. Change `key` when the picture changes. Text in a cached picture is
+  grayscale (sub-pixel needs the background). `skia::clear_layer_cache`,
+  `skia::layer_cache_size`.
+- **Breaking for `Canvas` implementors:** a required `fn as_dyn(&mut self) -> &mut dyn
+  Canvas { self }`. (No implementor outside Hyperpane today.)
+- The car dashboard's gauge faces: 7.0 to 1.8 ms a frame at 1366x768, 15.8 to 5.3 ms at
+  1920x1080. The same plumbing will hold GPU layers.
+
 ## Next on main
 
 GPU layers for the heaviest panels. The editable grid stays on

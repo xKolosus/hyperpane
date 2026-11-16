@@ -226,10 +226,10 @@ impl OutlineBuilder for PathOutline<'_> {
     }
 }
 
-fn rasterize(font: Font, id: u16, px: f32, sub: u8) -> GlyphBitmap {
+fn rasterize(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> GlyphBitmap {
     let empty = GlyphBitmap { left: 0, top: 0, w: 0, h: 0, cov: Vec::new(), lcd: false };
     let r = text_rendering();
-    let lcd = r.subpixel != Subpixel::None;
+    let lcd = lcd && r.subpixel != Subpixel::None;
     let off = sub as f32 / SUBPX;
     // The outline in pixels, y down, the baseline at 0, shifted by the sub-pixel offset.
     let hinted = if r.hinting == Hinting::Light && px <= r.hint_max_px { hinted_outline(font, id, px, lcd, 1.0, off, 0.0) } else { None };
@@ -291,9 +291,28 @@ fn rasterize(font: Font, id: u16, px: f32, sub: u8) -> GlyphBitmap {
     GlyphBitmap { left, top, w, h, cov, lcd: true }
 }
 
-fn glyph(font: Font, id: u16, px: f32, sub: u8) -> Rc<GlyphBitmap> {
-    let key = (font, id, (px * 64.0).round() as u32, sub);
-    GLYPHS.with(|g| g.borrow_mut().entry(key).or_insert_with(|| Rc::new(rasterize(font, id, px, sub))).clone())
+fn glyph(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> Rc<GlyphBitmap> {
+    let key = (font, id, (px * 64.0).round() as u32, sub | (lcd as u8) << 7);
+    GLYPHS.with(|g| g.borrow_mut().entry(key).or_insert_with(|| Rc::new(rasterize(font, id, px, sub, lcd))).clone())
+}
+
+/// Cached pictures ([`Canvas::draw_cached`]): per key, what it was drawn for and the pixels.
+type LayerMeta = (u32, u32, i32, i32, u32, bool);
+thread_local! {
+    static LAYERS: RefCell<HashMap<u64, (LayerMeta, sk::Pixmap)>> = RefCell::new(HashMap::new());
+}
+
+/// Drops every cached picture (memory, or after a theme change the keys do not cover).
+pub fn clear_layer_cache() {
+    LAYERS.with(|l| l.borrow_mut().clear());
+}
+
+/// How many pictures are cached, and their bytes.
+pub fn layer_cache_size() -> (usize, usize) {
+    LAYERS.with(|l| {
+        let l = l.borrow();
+        (l.len(), l.values().map(|(_, p)| p.data().len()).sum())
+    })
 }
 
 fn sk_transform(t: &Transform) -> sk::Transform {
@@ -324,6 +343,8 @@ pub struct SkiaCanvas<'a> {
     stack: Vec<(Transform, Clip)>,
     mask: Option<(Clip, sk::Mask)>,
     swap: bool,
+    /// Sub-pixel text is allowed (an opaque target); off inside cached pictures.
+    lcd_ok: bool,
 }
 
 impl<'a> SkiaCanvas<'a> {
@@ -331,7 +352,7 @@ impl<'a> SkiaCanvas<'a> {
     /// region being repainted).
     pub fn new(pix: sk::PixmapMut<'a>, base: Transform, swap_rb: bool) -> SkiaCanvas<'a> {
         let clip = (0, 0, pix.width() as i32, pix.height() as i32);
-        SkiaCanvas { pix, ctm: base, clip, stack: Vec::new(), mask: None, swap: swap_rb }
+        SkiaCanvas { pix, ctm: base, clip, stack: Vec::new(), mask: None, swap: swap_rb, lcd_ok: true }
     }
 
     pub fn clear(&mut self, c: Color) {
@@ -448,7 +469,79 @@ impl<'a> SkiaCanvas<'a> {
     }
 }
 
+impl SkiaCanvas<'_> {
+    /// Source-over copy of a premultiplied pixmap (same channel order) at device (ox, oy),
+    /// inside the clip.
+    fn blit_pixmap(&mut self, src: &sk::Pixmap, ox: i32, oy: i32) {
+        let (cx0, cy0, cx1, cy1) = self.clip;
+        let (w, h) = (src.width() as i32, src.height() as i32);
+        let (x0, x1, y0, y1) = (ox.max(cx0), (ox + w).min(cx1), oy.max(cy0), (oy + h).min(cy1));
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let stride = self.pix.width() as usize * 4;
+        let s = src.data();
+        let d = self.pix.data_mut();
+        for y in y0..y1 {
+            let srow = &s[((y - oy) * w) as usize * 4..][..w as usize * 4];
+            let drow = &mut d[y as usize * stride..][..stride];
+            for x in x0..x1 {
+                let sp = &srow[(x - ox) as usize * 4..][..4];
+                let a = sp[3] as u32;
+                if a == 0 {
+                    continue;
+                }
+                let dp = &mut drow[x as usize * 4..][..4];
+                if a == 255 {
+                    dp.copy_from_slice(sp);
+                } else {
+                    let ia = 255 - a;
+                    for i in 0..4 {
+                        dp[i] = (sp[i] as u32 + (dp[i] as u32 * ia + 127) / 255).min(255) as u8;
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl Canvas for SkiaCanvas<'_> {
+    fn as_dyn(&mut self) -> &mut dyn Canvas {
+        self
+    }
+
+    fn draw_cached(&mut self, key: u64, r: Rect, draw: &dyn Fn(&mut dyn Canvas, Rect)) {
+        let t = self.ctm;
+        // Rotated or skewed: no cache, draw it.
+        if !t.is_axis_aligned() || t.sx <= 0.0 || t.sy <= 0.0 {
+            return draw(self, r);
+        }
+        let dev = t.map_rect(&r);
+        if dev.intersect(&self.clip_rect_f()).is_none() {
+            return;
+        }
+        let (x0, y0) = (dev.x.floor() as i32, dev.y.floor() as i32);
+        let (w, h) = (((dev.right().ceil() as i32) - x0).max(1) as u32, ((dev.bottom().ceil() as i32) - y0).max(1) as u32);
+        // What the pixels depend on: size, the fractional position, scale, channel order.
+        let meta: LayerMeta = (w, h, ((dev.x - x0 as f32) * 64.0) as i32, ((dev.y - y0 as f32) * 64.0) as i32, t.sx.to_bits(), self.swap);
+        let fresh = LAYERS.with(|l| l.borrow().get(&key).is_some_and(|e| e.0 == meta));
+        if !fresh {
+            let Some(mut pm) = sk::Pixmap::new(w, h) else { return draw(self, r) };
+            {
+                let base = Transform { tx: t.tx - x0 as f32, ty: t.ty - y0 as f32, ..t };
+                let mut c = SkiaCanvas::new(pm.as_mut(), base, self.swap);
+                c.lcd_ok = false;
+                draw(&mut c, r);
+            }
+            LAYERS.with(|l| l.borrow_mut().insert(key, (meta, pm)));
+        }
+        LAYERS.with(|l| {
+            let l = l.borrow();
+            let pm = &l.get(&key).unwrap().1;
+            self.blit_pixmap(pm, x0, y0);
+        });
+    }
+
     fn save(&mut self) {
         self.stack.push((self.ctm, self.clip));
     }
@@ -553,7 +646,7 @@ impl Canvas for SkiaCanvas<'_> {
             let fx = t.tx + (x + g.pen + g.dx) * t.sx;
             let ix = fx.floor();
             let sub = (((fx - ix) * SUBPX) as u8).min(SUBPX as u8 - 1);
-            let bm = glyph(g.font, g.id, px, sub);
+            let bm = glyph(g.font, g.id, px, sub, self.lcd_ok);
             let gy = by + (g.dy * t.sy).round() as i32;
             self.blit(&bm, ix as i32 + bm.left, gy + bm.top, color);
         }

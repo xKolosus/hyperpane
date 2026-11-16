@@ -22,13 +22,16 @@ They prove the basics, not the range. The rest come from other sectors, each wit
 | Settings (`hyperpane-settings`) | any app | every control, light and dark |
 | Live dashboard (`hyperpane-dashboard`) | operations | charts redrawn 30 times a second |
 | Ledger (`hyperpane-ledger`) | accounting | a million rows in 143 nodes |
+| Patient monitor (`hyperpane-monitor`) | healthcare | a 60 Hz sweep repainting a sliver; kiosk mode |
+| Mail (`hyperpane-mail`) | office | three panes, wrapped text, multi-line reply |
+| Motion lab (`hyperpane-motion`) | data visualisation | six animated panels: where the CPU stops |
+| Car dashboard (`hyperpane-car`) | automotive | two gauges on springs at 60 Hz: 1.8 ms a frame at 1366x768, 5.3 ms at 1080p, thanks to cached faces |
 
 ### Other sectors, other looks
 
 | Demo | Sector | Visual language | Technical demand |
 |---|---|---|---|
 | **Patient monitor** | healthcare | black, huge coloured numerals, sweeping waveforms, flashing alarms | real-time drawing at 60 Hz, repainting only a sweep strip |
-| **Car dashboard (HMI)** | automotive | full-screen dark, round gauges, needles, big touch targets | arcs, gradients, smooth needle animation |
 | **Smart thermostat** | home / IoT | one big circular dial, soft gradients, very large type | circular sliders, drag on a ring |
 | **Restaurant kiosk** | retail | photo tiles, big buttons, a cart, colourful | image grids, touch-sized targets, a checkout flow |
 | **Trading terminal** | finance | dense, monospace, red/green ticks flashing, order-book depth | hundreds of cells changing per second |
