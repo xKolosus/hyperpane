@@ -9,10 +9,9 @@
 use super::{AdapterInfo, Backend, Refusal};
 use std::time::Instant;
 use windows::core::Interface;
-use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Graphics::Direct2D::{D2D1CreateFactory, ID2D1Device, ID2D1DeviceContext, ID2D1Factory1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_FACTORY_OPTIONS, D2D1_FACTORY_TYPE_MULTI_THREADED};
+use windows::Win32::Graphics::Direct2D::{ID2D1Device, ID2D1DeviceContext, ID2D1Factory1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_FACTORY_OPTIONS, D2D1_FACTORY_TYPE_MULTI_THREADED};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1};
-use windows::Win32::Graphics::Direct3D11::{D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION};
+use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION};
 use windows::Win32::Graphics::Dxgi::{IDXGIAdapter, IDXGIAdapter3, IDXGIDevice, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO};
 
 /// Microsoft's PCI vendor id: the Basic Render Driver and WARP.
@@ -56,9 +55,15 @@ impl Backend for D3d11Backend {
         let t = Instant::now();
         let levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0];
         let driver = if self.warp { D3D_DRIVER_TYPE_WARP } else { D3D_DRIVER_TYPE_HARDWARE };
-        let (mut device, mut context, mut level) = (None, None, D3D_FEATURE_LEVEL::default());
-        unsafe { D3D11CreateDevice(None, driver, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, Some(&levels), D3D11_SDK_VERSION, Some(&mut device), Some(&mut level), Some(&mut context)) }.map_err(fail)?;
-        let (d3d, context) = (device.ok_or(Refusal::Failed("no device".into()))?, context.ok_or(Refusal::Failed("no context".into()))?);
+        // Loaded from d3d11.dll now, not at the process's start (see `dll`).
+        let lv: Vec<i32> = levels.iter().map(|l| l.0).collect();
+        let (mut dev_ptr, mut ctx_ptr, mut level) = (std::ptr::null_mut(), std::ptr::null_mut(), 0i32);
+        unsafe { super::dll::d3d11_create_device(std::ptr::null_mut(), driver.0, D3D11_CREATE_DEVICE_BGRA_SUPPORT.0 as u32, &lv, D3D11_SDK_VERSION, &mut dev_ptr, &mut level, &mut ctx_ptr) }.map_err(fail)?;
+        if dev_ptr.is_null() || ctx_ptr.is_null() {
+            return Err(Refusal::Failed("no device".into()));
+        }
+        let (d3d, context) = unsafe { (ID3D11Device::from_raw(dev_ptr), ID3D11DeviceContext::from_raw(ctx_ptr)) };
+        let level = D3D_FEATURE_LEVEL(level);
         let dxgi: IDXGIDevice = d3d.cast().map_err(fail)?;
         let adapter = unsafe { dxgi.GetAdapter() }.map_err(fail)?;
         let desc = unsafe { adapter.GetDesc() }.map_err(fail)?;
@@ -71,7 +76,8 @@ impl Backend for D3d11Backend {
             let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
             unsafe { a3.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info) }.ok().map(|_| info.Budget)
         });
-        let d2d_factory: ID2D1Factory1 = unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, Some(&D2D1_FACTORY_OPTIONS::default())) }.map_err(fail)?;
+        let options = D2D1_FACTORY_OPTIONS::default();
+        let d2d_factory: ID2D1Factory1 = unsafe { super::dll::d2d1_create_factory(D2D1_FACTORY_TYPE_MULTI_THREADED.0 as u32, &options as *const _ as *const _) }.map_err(fail)?;
         let d2d = unsafe { d2d_factory.CreateDevice(&dxgi) }.map_err(fail)?;
         let d2d_context = unsafe { d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE) }.map_err(fail)?;
         let info = AdapterInfo { name, vendor: desc.VendorId, device: desc.DeviceId, budget: budget.unwrap_or(0), create_ms: t.elapsed().as_secs_f64() * 1000.0 };

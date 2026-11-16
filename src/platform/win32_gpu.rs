@@ -24,7 +24,7 @@ use windows::core::Interface;
 use windows::Win32::Foundation::HWND as WHWND;
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F};
 use windows::Win32::Graphics::Direct2D::{ID2D1Image, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1};
-use windows::Win32::Graphics::DirectComposition::{DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual};
+use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice, IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIFactory2, IDXGISurface, IDXGISwapChain1, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT};
 
@@ -91,7 +91,7 @@ impl GpuLayers {
     fn make_comp(&mut self) -> windows::core::Result<()> {
         let Some(d) = self.devices.device() else { return Ok(()) };
         let dxgi: IDXGIDevice = d.d3d.cast()?;
-        let dev: IDCompositionDevice = unsafe { DCompositionCreateDevice(&dxgi) }?;
+        let dev: IDCompositionDevice = unsafe { crate::gpu::dll_dcomp(&dxgi) }?;
         let target = unsafe { dev.CreateTargetForHwnd(self.hwnd, true) }?;
         let root = unsafe { dev.CreateVisual() }?;
         unsafe { target.SetRoot(&root) }?;

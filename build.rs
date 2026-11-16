@@ -7,4 +7,7 @@ fn main() {
     println!("cargo:rustc-env=HYPERPANE_COMMIT={commit}{}", if dirty { "+dirty" } else { "" });
     println!("cargo:rerun-if-changed=.git/HEAD");
     println!("cargo:rerun-if-changed=.git/index");
+    // Uncommitted changes to the code change "+dirty" too.
+    println!("cargo:rerun-if-changed=src");
+    println!("cargo:rerun-if-changed=examples");
 }

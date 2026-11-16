@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-16T23:30:54",
+ "generated": "2026-11-16T23:49:31",
  "machine": {
   "name": "dev PC",
   "cpu": "Intel Core i5-8600K (6 cores)",
@@ -2515,6 +2515,30 @@
     "key_render_median_ms": 0.64,
     "repaint_1366x768_median_ms": 2.724,
     "runs": 7
+   },
+   "gpu-feature-off": {
+    "source": "out/ab/gpu-feature-off.jsonl",
+    "first_frame_ms": 91.953,
+    "first_render_ms": 11.482,
+    "run_first_render_ms": 38.471,
+    "idle_private_mb": 7.234,
+    "exe_mb": 3.164,
+    "key_to_present_median_ms": 0.625,
+    "key_render_median_ms": 0.17,
+    "repaint_1366x768_median_ms": 3.138,
+    "runs": 9
+   },
+   "gpu-feature-on": {
+    "source": "out/ab/gpu-feature-on.jsonl",
+    "first_frame_ms": 91.408,
+    "first_render_ms": 11.421,
+    "run_first_render_ms": 40.444,
+    "idle_private_mb": 7.242,
+    "exe_mb": 3.236,
+    "key_to_present_median_ms": 0.624,
+    "key_render_median_ms": 0.169,
+    "repaint_1366x768_median_ms": 3.21,
+    "runs": 9
    },
    "text-before-bfc43de": {
     "source": "out/ab/text-before-bfc43de.jsonl",

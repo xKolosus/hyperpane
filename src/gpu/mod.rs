@@ -18,6 +18,14 @@
 #[cfg(all(windows, feature = "gpu"))]
 pub mod d3d11;
 #[cfg(all(windows, feature = "gpu"))]
+mod dll;
+
+/// `DCompositionCreateDevice`, loaded on first use (for the window's GPU layers).
+#[cfg(all(windows, feature = "gpu"))]
+pub unsafe fn dll_dcomp<T: windows::core::Interface>(dxgi: &windows::Win32::Graphics::Dxgi::IDXGIDevice) -> windows::core::Result<T> {
+    unsafe { dll::dcomp_create_device(windows::core::Interface::as_raw(dxgi)) }
+}
+#[cfg(all(windows, feature = "gpu"))]
 pub mod d2d;
 
 use crate::layers::Device;

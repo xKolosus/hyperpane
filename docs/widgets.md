@@ -207,7 +207,12 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   exe +0.6 MB (skrifa, already used by the PDF feature).
 - Not yet: sub-pixel text on a transparent layer (none exists yet; it will use grayscale).
 
-## GPU layers live in the window, phase 4 (feature `gpu`)
+## GPU layers live in the window, phase 4 (feature `gpu`, on by default)
+
+- On by default since the GPU DLLs are loaded on first use (`gpu/dll.rs`): with them in the
+  import table a screen that never used the GPU started in 204 ms instead of 102; now 91.4
+  vs 92.0 ms (`out/ab/gpu-feature-*.jsonl`). Build with `--no-default-features --features
+  access` to leave GPU layers out.
 
 - The window keeps a `gpu::Devices` and, once a frame after the CPU frame, gives every paint
   node the policy puts on the GPU a DirectComposition visual holding a composition swap

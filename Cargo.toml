@@ -10,9 +10,9 @@ publish = false
 pdf = ["dep:krilla"]
 # Screen readers (Narrator, NVDA, JAWS) through AccessKit and UI Automation. On by default.
 access = ["dep:accesskit", "dep:accesskit_windows"]
-default = ["access"]
-# GPU layers (docs/gpu-layers.md): the device manager's Windows backend (D3D11 + Direct2D).
-# Off by default until GPU layers draw.
+default = ["access", "gpu"]
+# GPU layers (docs/gpu-layers.md): the device manager, Direct2D canvas and layers on Windows.
+# On by default: a screen that never needs the GPU loads none of its DLLs (out/ab/gpu-*).
 gpu = ["dep:windows", "dep:windows-numerics"]
 
 [dependencies]

@@ -37,7 +37,7 @@ fn face(font: Font) -> Option<IDWriteFontFace> {
         let made = DWRITE.with(|d| {
             let mut d = d.borrow_mut();
             if d.is_none() {
-                let factory: IDWriteFactory5 = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.ok()?;
+                let factory: IDWriteFactory5 = unsafe { super::dll::dwrite_create_factory(DWRITE_FACTORY_TYPE_SHARED.0) }.ok()?;
                 let loader = unsafe { factory.CreateInMemoryFontFileLoader() }.ok()?;
                 unsafe { factory.RegisterFontFileLoader(&loader) }.ok()?;
                 *d = Some((factory, loader));
