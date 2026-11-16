@@ -51,6 +51,7 @@ Window "Markets" FOCUSED
     Button "YEWS, 79.28, -0.15%, 304.9K" @8,1002 430x24
   Label value="NWND" @458,48 51x19
   Label value="168.70   -8.41%" @521,50 571x17
+  Image "Chart" @458,76 634x674
   Label value="Order book" @1116,42 61x14
   Image "Order book" @1116,58 238x389
   Label value="Trades" @1116,468 36x14

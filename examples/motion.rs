@@ -43,7 +43,8 @@ fn bench() {
         let (_, mut pm) = render_offscreen(&mut ui, w, h, s);
         ui.layout();
         ui.take_damage();
-        let n = if w > 2000 { 90 } else { 300 };
+        // Enough frames for the layer policy to decide (it needs a sustained second).
+        let n = if w > 2000 { 150 } else { 300 };
         let mut ms = Vec::new();
         let mut px = 0u64;
         for _ in 0..n {
@@ -53,6 +54,7 @@ fn bench() {
             ms.push(t.elapsed().as_secs_f64() * 1000.0);
         }
         let (m, p95, mx) = stats(&ms[5..]);
+        fields.push(format!("\"{name}_layers\":{}", screen::layer_summary(&ui)));
         fields.push(format!("\"{name}_frame_median_ms\":{m:.2},\"{name}_frame_p95_ms\":{p95:.2},\"{name}_frame_max_ms\":{mx:.2},\"{name}_pixels\":{px}"));
         if w == 1366 {
             // Each panel alone: its rectangle repainted, 60 times.

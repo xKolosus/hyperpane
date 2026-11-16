@@ -207,6 +207,22 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   exe +0.6 MB (skrifa, already used by the PDF feature).
 - Not yet: sub-pixel text on a transparent layer (none exists yet; it will use grayscale).
 
+## Layer policy, phase 1 of GPU layers (`docs/gpu-layers.md`)
+
+- `hyperpane::layers`: `Render::{Auto, Cpu, Gpu}`, `LayerState::{Cpu, Wanting, Gpu, Frozen}`,
+  `Device`, `Track`, `decide(track, hint, context)`, the constants (60-frame window, drawn on
+  40, promote over a quarter of the frame budget for a sustained second, demote under a
+  tenth or after 2 s still, release the device after 10 s).
+- `Ui`: every paint node is timed while it draws; `Ui::end_frame()` (the window and
+  `skia::repaint_damage` call it) records the frame and runs the policy;
+  `Ui::set_render(id, Render)`, `Ui::set_layer_context(budget_ms, device)`,
+  `Ui::layer_report() -> Vec<LayerInfo>`.
+- First verdicts (dev PC, `--bench`): the motion lab's flow field (5.9 ms) and interference
+  (5.6 ms) would move to the GPU at 1366x768 and 1080p, four of its six panels at 4K; the
+  car's cached gauges (0.8-1.7 ms) and every trading panel stay on the CPU.
+- Not yet: nothing draws on a GPU (phases 2 to 4); history advances per drawn frame, so the
+  window will feed wall-clock time for the 2 s and 10 s waits when GPU layers exist.
+
 ## System accessibility settings (EN 301 549 / WCAG 2.1 AA work, asked for by InvoiceApp)
 
 - `platform::SystemSettings { high_contrast: Option<SystemColors>, text_scale, animations }`,

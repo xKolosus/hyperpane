@@ -1,0 +1,250 @@
+//! Where each paint node is drawn: the CPU, or (soon) a GPU layer. The policy of
+//! `docs/gpu-layers.md` as a pure function of measured frame times, so it is tested on
+//! recorded traces and behaves the same on every machine and operating system.
+//!
+//! Each paint node keeps its last [`WINDOW`] frames: drawn or not, and the CPU milliseconds
+//! it took. [`decide`] moves it between [`LayerState`]s:
+//!
+//! - **Cpu → Wanting:** drawn on at least [`DRAWN_MIN`] of the last [`WINDOW`] frames, its
+//!   median CPU time over a quarter of the frame budget, and both held for
+//!   [`SUSTAIN_S`] seconds (or the app said `Render::Gpu`).
+//! - **Wanting → Gpu:** a device is ready. **Wanting → Cpu:** none can be had.
+//! - **Gpu → Cpu:** [`STILL_S`] seconds without a redraw, or its CPU time would now be
+//!   under a tenth of the budget.
+//! - **Any → Frozen:** an overlay covers it (a dialog over a GPU layer would be hidden);
+//!   back when it closes.
+//!
+//! The gap between a quarter and a tenth, and the waits, stop a node from flapping.
+
+use std::collections::VecDeque;
+
+/// Frames of history per paint node.
+pub const WINDOW: usize = 60;
+/// Frames out of [`WINDOW`] a node must have been drawn on to count as animating.
+pub const DRAWN_MIN: usize = 40;
+/// Promote above this share of the frame budget (a quarter: ≈4 ms at 60 Hz).
+pub const PROMOTE_SHARE: f32 = 0.25;
+/// Demote below this share (a tenth: ≈1.7 ms at 60 Hz).
+pub const DEMOTE_SHARE: f32 = 0.10;
+/// Seconds the need must hold before a device is worth creating (it costs ≈200 ms and
+/// +55 MB here).
+pub const SUSTAIN_S: f32 = 1.0;
+/// Seconds without a redraw before a GPU layer goes back to the CPU.
+pub const STILL_S: f32 = 2.0;
+/// Seconds with no GPU layer before the device is released.
+pub const RELEASE_S: f32 = 10.0;
+
+/// What a paint node asks for (`Ui::set_render`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Render {
+    /// The policy decides from measured frame times.
+    #[default]
+    Auto,
+    /// Always the CPU: stills, and anything that must match its PDF exactly.
+    Cpu,
+    /// Needs a GPU (video above 720p, 3D, shaders): wanted from the start, drawn on the CPU
+    /// as a still until a device is ready, and if none can be had.
+    Gpu,
+}
+
+/// Where a paint node is drawn now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LayerState {
+    #[default]
+    Cpu,
+    /// It would be faster on the GPU: a device is being made (the CPU keeps drawing it).
+    Wanting,
+    Gpu,
+    /// On the GPU, but an overlay covers it: shown as a CPU snapshot until it closes.
+    Frozen,
+}
+
+/// The GPU device, as far as the policy is concerned.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Device {
+    /// Not made (none needed yet, or released).
+    #[default]
+    None,
+    Creating,
+    Ready,
+    /// Failed, refused (remote session, software adapter) or turned off: the CPU only.
+    Unavailable,
+}
+
+/// A paint node's recent frames and its standing.
+#[derive(Clone, Debug, Default)]
+pub struct Track {
+    /// The last [`WINDOW`] frames: `Some(ms)` when drawn, `None` when not.
+    pub frames: VecDeque<Option<f32>>,
+    pub state: LayerState,
+    /// Consecutive frames on which the promotion test held.
+    pub qualifying: u32,
+    /// Frames since it was last drawn.
+    pub still: u32,
+}
+
+impl Track {
+    /// Records one frame.
+    pub fn push(&mut self, drawn_ms: Option<f32>) {
+        if self.frames.len() == WINDOW {
+            self.frames.pop_front();
+        }
+        self.frames.push_back(drawn_ms);
+        self.still = if drawn_ms.is_some() { 0 } else { self.still.saturating_add(1) };
+    }
+
+    /// Frames it was drawn on, of the last [`WINDOW`].
+    pub fn drawn(&self) -> usize {
+        self.frames.iter().filter(|f| f.is_some()).count()
+    }
+
+    /// The median CPU milliseconds of the frames it was drawn on.
+    pub fn median_ms(&self) -> f32 {
+        let mut v: Vec<f32> = self.frames.iter().flatten().copied().collect();
+        if v.is_empty() {
+            return 0.0;
+        }
+        v.sort_by(f32::total_cmp);
+        v[v.len() / 2]
+    }
+}
+
+/// What the policy needs besides the node's own history.
+#[derive(Clone, Copy, Debug)]
+pub struct Context {
+    /// The display's frame budget in milliseconds (16.7 at 60 Hz).
+    pub budget_ms: f32,
+    pub device: Device,
+    /// An overlay (dialog, popup, menu) covers the node.
+    pub covered: bool,
+}
+
+impl Default for Context {
+    fn default() -> Context {
+        Context { budget_ms: 1000.0 / 60.0, device: Device::None, covered: false }
+    }
+}
+
+/// Updates `t.qualifying` for this frame and returns the node's next state.
+pub fn decide(t: &mut Track, hint: Render, cx: Context) -> LayerState {
+    let fps = 1000.0 / cx.budget_ms.max(1.0);
+    let sustain = (SUSTAIN_S * fps).round() as u32;
+    let still = (STILL_S * fps).round() as u32;
+    let busy = t.drawn() >= DRAWN_MIN && t.median_ms() > cx.budget_ms * PROMOTE_SHARE;
+    t.qualifying = if busy { t.qualifying.saturating_add(1) } else { 0 };
+    if hint == Render::Cpu || cx.device == Device::Unavailable {
+        return LayerState::Cpu;
+    }
+    let on_gpu = matches!(t.state, LayerState::Gpu | LayerState::Frozen);
+    if on_gpu {
+        if t.still >= still || (t.drawn() >= DRAWN_MIN && t.median_ms() < cx.budget_ms * DEMOTE_SHARE && hint != Render::Gpu) {
+            return LayerState::Cpu;
+        }
+        return if cx.covered { LayerState::Frozen } else { LayerState::Gpu };
+    }
+    let wants = hint == Render::Gpu || t.qualifying >= sustain || (t.state == LayerState::Wanting && busy);
+    if !wants {
+        return LayerState::Cpu;
+    }
+    match cx.device {
+        Device::Ready if !cx.covered => LayerState::Gpu,
+        _ => LayerState::Wanting,
+    }
+}
+
+/// Whether the device should go: no node on the GPU or wanting it for [`RELEASE_S`].
+pub fn release_device(idle_frames: u32, budget_ms: f32) -> bool {
+    idle_frames as f32 * budget_ms >= RELEASE_S * 1000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(t: &mut Track, hint: Render, cx: Context, frames: usize, ms: Option<f32>) -> LayerState {
+        for _ in 0..frames {
+            t.push(ms);
+            t.state = decide(t, hint, cx);
+        }
+        t.state
+    }
+
+    #[test]
+    fn an_expensive_animation_is_promoted_after_a_sustained_second_and_not_before() {
+        let mut t = Track::default();
+        let cx = Context::default();
+        // 5 ms every frame (the motion lab's flow field): over a quarter of 16.7 ms.
+        // Busy from its 40th frame (drawn on 40 of 60); wanted a sustained second later.
+        assert_eq!(run(&mut t, Render::Auto, cx, 98, Some(5.0)), LayerState::Cpu, "not before a sustained second");
+        assert_eq!(run(&mut t, Render::Auto, cx, 1, Some(5.0)), LayerState::Wanting);
+        assert_eq!(run(&mut t, Render::Auto, cx, 25, Some(5.0)), LayerState::Wanting, "and it stays wanted");
+        // The device arrives: on the GPU.
+        let ready = Context { device: Device::Ready, ..cx };
+        assert_eq!(run(&mut t, Render::Auto, ready, 1, Some(5.0)), LayerState::Gpu);
+    }
+
+    #[test]
+    fn cheap_or_static_nodes_stay_on_the_cpu_however_large() {
+        let cx = Context { device: Device::Ready, ..Context::default() };
+        // The car's cached gauges: 2.5 ms a frame.
+        let mut t = Track::default();
+        assert_eq!(run(&mut t, Render::Auto, cx, 300, Some(2.5)), LayerState::Cpu);
+        // A big still chart: 14 ms, but drawn once.
+        let mut t = Track::default();
+        t.push(Some(14.0));
+        assert_eq!(run(&mut t, Render::Auto, cx, 300, None), LayerState::Cpu);
+        // Expensive but only on some frames (a chart updating 20 times a second).
+        let mut t = Track::default();
+        for i in 0..600 {
+            t.push(if i % 3 == 0 { Some(9.0) } else { None });
+            t.state = decide(&mut t, Render::Auto, cx);
+        }
+        assert_eq!(t.state, LayerState::Cpu, "drawn on 20 of 60 frames");
+    }
+
+    #[test]
+    fn a_gpu_layer_goes_back_when_still_or_cheap_and_does_not_flap() {
+        let ready = Context { device: Device::Ready, ..Context::default() };
+        let mut t = Track::default();
+        run(&mut t, Render::Auto, ready, 200, Some(6.0));
+        assert_eq!(t.state, LayerState::Gpu);
+        // Hovering around the promotion line stays on the GPU (it demotes only under a tenth).
+        assert_eq!(run(&mut t, Render::Auto, ready, 300, Some(3.0)), LayerState::Gpu);
+        // Still for two seconds: back to the CPU.
+        assert_eq!(run(&mut t, Render::Auto, ready, 119, None), LayerState::Gpu);
+        assert_eq!(run(&mut t, Render::Auto, ready, 1, None), LayerState::Cpu);
+        // Animating again but cheap now: stays on the CPU.
+        assert_eq!(run(&mut t, Render::Auto, ready, 300, Some(1.0)), LayerState::Cpu);
+    }
+
+    #[test]
+    fn hints_overlays_and_a_missing_device() {
+        let ready = Context { device: Device::Ready, ..Context::default() };
+        // Render::Cpu never moves; Render::Gpu wants a device from the first frame.
+        let mut t = Track::default();
+        assert_eq!(run(&mut t, Render::Cpu, ready, 300, Some(12.0)), LayerState::Cpu);
+        let mut t = Track::default();
+        assert_eq!(run(&mut t, Render::Gpu, Context::default(), 1, Some(1.0)), LayerState::Wanting);
+        assert_eq!(run(&mut t, Render::Gpu, ready, 1, Some(1.0)), LayerState::Gpu);
+        // A dialog over it: frozen, and back when it closes.
+        let covered = Context { covered: true, ..ready };
+        assert_eq!(run(&mut t, Render::Gpu, covered, 1, Some(1.0)), LayerState::Frozen);
+        assert_eq!(run(&mut t, Render::Gpu, ready, 1, Some(1.0)), LayerState::Gpu);
+        // No device to be had (remote desktop, a failed driver): the CPU, whatever it costs.
+        let none = Context { device: Device::Unavailable, ..Context::default() };
+        let mut t = Track::default();
+        assert_eq!(run(&mut t, Render::Auto, none, 300, Some(12.0)), LayerState::Cpu);
+        let mut t = Track::default();
+        assert_eq!(run(&mut t, Render::Gpu, none, 5, Some(12.0)), LayerState::Cpu);
+    }
+
+    #[test]
+    fn the_thresholds_follow_the_display_rate() {
+        // At 144 Hz (6.9 ms a frame) 2 ms is already over a quarter.
+        let cx = Context { budget_ms: 1000.0 / 144.0, ..Context::default() };
+        let mut t = Track::default();
+        assert_eq!(run(&mut t, Render::Auto, cx, 300, Some(2.0)), LayerState::Wanting);
+        assert!(!release_device(599, 1000.0 / 60.0));
+        assert!(release_device(600, 1000.0 / 60.0));
+    }
+}

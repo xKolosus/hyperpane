@@ -108,6 +108,19 @@ pub const DARK: Palette = Palette {
     dialog_border: Some(Color::hex(0x3A3F47)),
 };
 
+/// The layer policy's view of every paint node, as a JSON array for the benches: its name
+/// (or id), where the policy puts it (Cpu, Wanting = would move to the GPU), its median CPU
+/// ms and how many of the last 60 frames drew it.
+pub fn layer_summary(ui: &hyperpane::Ui) -> String {
+    let items: Vec<String> = ui
+        .layer_report()
+        .iter()
+        .filter(|l| l.drawn > 0)
+        .map(|l| format!("{{\"node\":{:?},\"state\":\"{:?}\",\"median_ms\":{:.2},\"drawn\":{}}}", ui.name(l.id).map(str::to_string).unwrap_or_else(|| format!("#{}", l.id)), l.state, l.median_ms, l.drawn))
+        .collect();
+    format!("[{}]", items.join(","))
+}
+
 /// The palette in the system's contrast colours: backgrounds `window`, text and lines
 /// `window_text`, accents and selection `highlight` (with `highlight_text` on them), links
 /// and errors `hotlight`. Hover fills stay the button face: in a contrast theme the outline

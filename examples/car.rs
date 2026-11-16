@@ -47,6 +47,7 @@ fn bench() {
         }
         let (m, p95, mx) = stats(&ms[10..]);
         let share = stats(&px).0 / (w * h) as f64 * 100.0;
+        fields.push(format!("\"{name}_layers\":{}", screen::layer_summary(&ui)));
         fields.push(format!("\"{name}_first_render_ms\":{first:.2},\"{name}_frame_median_ms\":{m:.2},\"{name}_frame_p95_ms\":{p95:.2},\"{name}_frame_max_ms\":{mx:.2},\"{name}_repainted_pct\":{share:.1}"));
     }
     let line = format!("{{{}}}", fields.join(","));

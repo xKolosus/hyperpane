@@ -807,6 +807,25 @@ pub struct Ui {
     pub(crate) high_contrast: bool,
     /// Times each node was asked to announce itself again ([`Ui::announce`]).
     pub(crate) announced: std::collections::HashMap<Id, u32>,
+    /// Paint nodes' hints ([`Ui::set_render`]).
+    pub(crate) render: std::collections::HashMap<Id, crate::layers::Render>,
+    /// CPU milliseconds each paint node took in the frame being drawn.
+    paint_ms: RefCell<std::collections::HashMap<Id, f32>>,
+    /// Each paint node's last frames and where it stands ([`crate::layers`]).
+    tracks: std::collections::HashMap<Id, crate::layers::Track>,
+    /// The frame budget and the GPU device, for the layer policy.
+    pub(crate) layer_cx: crate::layers::Context,
+}
+
+/// One paint node's standing in the layer policy ([`Ui::layer_report`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerInfo {
+    pub id: Id,
+    pub state: crate::layers::LayerState,
+    /// Median CPU milliseconds on the frames it was drawn.
+    pub median_ms: f32,
+    /// Frames it was drawn on, of the last `layers::WINDOW`.
+    pub drawn: usize,
 }
 
 /// How a screen reader announces a node's changes ([`Ui::set_live`]).
@@ -859,7 +878,7 @@ impl CaptionNames {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default() }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), tracks: Default::default(), layer_cx: Default::default() }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -944,6 +963,8 @@ impl Ui {
             self.controls.remove(&n);
             self.active.remove(&n);
             self.announced.remove(&n);
+            self.render.remove(&n);
+            self.tracks.remove(&n);
             self.free.push(n);
         }
         for p in popups {
@@ -1005,6 +1026,46 @@ impl Ui {
             Some(i) => self.active.insert(input, i),
             None => self.active.remove(&input),
         };
+    }
+
+    /// What a paint node asks of the layer policy: `Render::Auto` (the default: decided from
+    /// measured frame times), `Render::Cpu` (always the CPU), `Render::Gpu` (needs a GPU).
+    pub fn set_render(&mut self, id: Id, r: crate::layers::Render) {
+        self.render.insert(id, r);
+    }
+
+    /// The display's frame budget in milliseconds (16.7 at 60 Hz) and the GPU device's
+    /// state, as the platform knows them.
+    pub fn set_layer_context(&mut self, budget_ms: f32, device: crate::layers::Device) {
+        self.layer_cx.budget_ms = budget_ms;
+        self.layer_cx.device = device;
+    }
+
+    /// Ends a drawn frame: each paint node's CPU time (or that it was not drawn) goes into
+    /// its history, and the policy updates where it should be drawn. The window calls it
+    /// after rendering a frame, `skia::repaint_damage` too.
+    pub fn end_frame(&mut self) {
+        let drawn = std::mem::take(&mut *self.paint_ms.borrow_mut());
+        let top = self.open.last().map(|l| self.nodes[l.root].rect);
+        for id in 0..self.nodes.len() {
+            if !matches!(self.nodes[id].kind, Kind::Paint(_)) || !self.nodes[id].visible {
+                continue;
+            }
+            let covered = top.is_some_and(|t| t.intersect(&self.nodes[id].vis).is_some());
+            let hint = self.render.get(&id).copied().unwrap_or_default();
+            let cx = crate::layers::Context { covered, ..self.layer_cx };
+            let t = self.tracks.entry(id).or_default();
+            t.push(drawn.get(&id).copied());
+            t.state = crate::layers::decide(t, hint, cx);
+        }
+    }
+
+    /// Every paint node's standing: where the policy puts it, its median CPU time and how
+    /// often it is drawn (for benchmarks and a debug overlay).
+    pub fn layer_report(&self) -> Vec<LayerInfo> {
+        let mut v: Vec<LayerInfo> = self.tracks.iter().map(|(&id, t)| LayerInfo { id, state: t.state, median_ms: t.median_ms(), drawn: t.drawn() }).collect();
+        v.sort_by_key(|i| i.id);
+        v
     }
 
     /// Says a live node's text again even when it has not changed (the same toast twice).
@@ -2147,7 +2208,10 @@ impl Ui {
             Kind::Paint(p) => {
                 c.save();
                 c.clip_rect(r);
+                // Timed for the layer policy: what this node costs the CPU each frame.
+                let t = std::time::Instant::now();
                 p(c, content);
+                *self.paint_ms.borrow_mut().entry(id).or_insert(0.0) += t.elapsed().as_secs_f32() * 1000.0;
                 c.restore();
             }
             Kind::List { thumb, .. } => {

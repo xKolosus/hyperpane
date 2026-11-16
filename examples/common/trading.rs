@@ -467,6 +467,7 @@ pub fn build() -> (Ui, Ids, Rc<RefCell<State>>) {
     ui.text(tapep, Label::new("Trades", f.sans_med, 12.0, DIM), Style::new());
     let st = state.clone();
     let tape = ui.custom(tapep, Rc::new(move |c: &mut dyn Canvas, r: Rect| draw_tape(c, r, &st.borrow())), Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+    ui.set_name(chart, "Chart");
     ui.set_name(book, "Order book");
     ui.set_name(tape, "Trades");
 

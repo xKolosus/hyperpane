@@ -741,6 +741,12 @@ pub fn render_rect(ui: &Ui, target: &mut [u8], w: u32, h: u32, rect: (i32, i32, 
 /// Lays the tree out, takes its damage, merges it and repaints only that into `pm`, exactly as
 /// the window does (for headless benchmarks and tests). Returns (rectangles, pixels).
 pub fn repaint_damage(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize, u64) {
+    let r = repaint_damage_inner(ui, pm, scale);
+    ui.end_frame();
+    r
+}
+
+fn repaint_damage_inner(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize, u64) {
     ui.layout();
     let damage = crate::damage::merge(ui.take_damage(), crate::damage::MAX_RECTS);
     let (w, h) = (pm.width(), pm.height());

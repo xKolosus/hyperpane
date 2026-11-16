@@ -274,6 +274,8 @@ impl Win {
             unsafe { InvalidateRect(self.hwnd, &r, 0) };
         }
         self.render_ms += t.elapsed().as_secs_f64() * 1000.0;
+        // Each paint node's cost this frame, for the layer policy.
+        self.ui.end_frame();
         self.sync_ime();
     }
 

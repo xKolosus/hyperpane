@@ -11,6 +11,7 @@
 //! - [`platform`]: window, event loop, presenting, DPI, IME, clipboard (Win32 today).
 //! - [`chart`], [`image`]: a bar chart and PNG thumbnails, drawn through the canvas.
 //! - `access` (feature `access`, on by default): the tree for screen readers (AccessKit).
+//! - [`layers`]: where each paint node is drawn (CPU, or a GPU layer), from measured frame times.
 //! - [`table`]: editable tables from rows of nodes: columns, header, moving between cells.
 
 #[cfg(feature = "access")]
@@ -20,6 +21,7 @@ pub mod anim;
 pub mod chart;
 pub mod damage;
 pub mod image;
+pub mod layers;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 pub mod platform;

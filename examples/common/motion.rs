@@ -263,6 +263,7 @@ pub fn build() -> (Ui, Ids, Rc<RefCell<State>>) {
             let st = state.clone();
             let draw = panels[k].1;
             ids[k] = ui.custom(card, Rc::new(move |c: &mut dyn Canvas, r: Rect| draw(c, r, &st.borrow())), Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+            ui.set_name(ids[k], panels[k].0);
         }
     }
     (ui, Ids { bar: TitleBar { height: 40.0, min, max, close }, stats, panels: ids }, state)

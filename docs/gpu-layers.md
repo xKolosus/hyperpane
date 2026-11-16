@@ -1,6 +1,6 @@
 # GPU layers: design
 
-Status: **design, to agree before building** (2026-11-16). It replaces the sketch in
+Status: **agreed; phase 1 built** (2026-11-16): `layers` (the policy, tested on traces), per-node timing in `Ui`, `Ui::set_render`, `Ui::layer_report`, and the verdicts in `--bench` output. It replaces the sketch in
 [`wiki/cpu-and-gpu.md`](wiki/cpu-and-gpu.md) and the GPU sections of [`roadmap.md`](roadmap.md)
 where they differ. Numbers are from the dev PC (i5-8600K, GTX-class NVIDIA); the ASUS F555L
 (Intel HD 5500) is still to be measured, and the thresholds below are written so that
