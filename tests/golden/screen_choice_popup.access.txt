@@ -14,13 +14,16 @@ Window "Order 2026-0142"
   Label value="Order 2026-0142" @217,61 178x36
   Label value="Draft" @405,69 44x20
   Label value="Customer" @217,109 54x14
-  TextInput "Customer" value="Northwind Renovations Ltd." @217,128 474x34
+  TextInput "Customer" value="Northwind Renovations Ltd." selection=run0:0..run0:26 @217,128 474x34
+    TextRun value="Northwind Renovations Ltd." @227,137 175x17
   Label value="Reference" @705,109 56x14
-  TextInput "Reference" value="Kitchen, 2nd floor" @705,128 355x34
+  TextInput "Reference" value="Kitchen, 2nd floor" caret=run0:18 @705,128 355x34
+    TextRun value="Kitchen, 2nd floor" @715,137 111x17
   Label value="Tax" @1074,109 18x14
   ComboBox "Tax" value="21 %" expanded @1074,128 120x34
   Label value="Quantity, line 1" @1208,109 80x14
-  TextInput "Quantity, line 1" value="1" @1208,128 130x34
+  TextInput "Quantity, line 1" value="1" caret=run0:1 @1208,128 130x34
+    TextRun value="1" @1319,137 9x17
   Label value="Description" @217,184 835x14
   Label value="Qty" @1064,184 60x14
   Label value="Price" @1136,184 90x14

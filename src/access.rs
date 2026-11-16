@@ -235,6 +235,8 @@ impl Builder<'_> {
                 }
                 node.add_action(Action::SetValue);
                 node.add_action(Action::ReplaceSelectedText);
+                node.add_action(Action::SetTextSelection);
+                self.text_runs(id, &mut node);
                 self.push(id, node)
             }
             Kind::Choice(c) => {
@@ -274,6 +276,84 @@ impl Builder<'_> {
                 }
                 None => Vec::new(),
             },
+        }
+    }
+}
+
+/// Text runs: a field's text in pieces of at most 255 characters (AccessKit's limit), one
+/// or more per visual line, with every character's place and width, so screen readers can
+/// move by character, word and line and follow the caret. Ids: [`text_run_id`].
+const MAX_RUN: usize = 255;
+
+/// The id of a field's `k`-th text run (never a `Ui` id).
+pub fn text_run_id(field: Id, k: usize) -> NodeId {
+    NodeId(1 << 62 | (field as u64) << 16 | k as u64)
+}
+
+impl Builder<'_> {
+    fn text_runs(&mut self, id: Id, field_node: &mut Node) {
+        let n = &self.ui.nodes[id];
+        let Kind::Field(f) = &n.kind else { return };
+        let content = n.rect.inset(n.style.pad[0], n.style.pad[1], n.style.pad[2], n.style.pad[3]);
+        let lh = f.font.line_height(f.size);
+        let s = self.scale;
+        // (the line's text as shown, its x and top, a line break after it)
+        let mut lines: Vec<(crate::text::TextRun, f32, f32, bool)> = Vec::new();
+        if f.multiline {
+            let (display, _) = f.edit.display();
+            for (i, l) in f.wrapped(content.w.max(1.0)).iter().enumerate() {
+                let hard = display[l.end..].starts_with('\n');
+                lines.push((l.run.clone(), content.x, content.y + i as f32 * lh - f.scroll_y, hard));
+            }
+        } else {
+            let run = match f.mask {
+                Some(m) => crate::text::shape(f.font, f.size, &std::iter::repeat_n(m, f.edit.text.chars().count()).collect::<String>()),
+                None => crate::text::shape(f.font, f.size, &f.edit.text),
+            };
+            lines.push((run, f.origin(content), content.y + (content.h - lh) / 2.0, false));
+        }
+        // Each run: its id and the global index of its first character.
+        let mut runs: Vec<(NodeId, usize, usize)> = Vec::new();
+        let mut kids = Vec::new();
+        let mut global = 0usize;
+        for (run, x0, top, hard) in &lines {
+            let mut chars: Vec<(char, f32, f32)> = run.text.char_indices().map(|(b, c)| {
+                let x = run.x_of(b);
+                (c, x, run.x_of(b + c.len_utf8()) - x)
+            }).collect();
+            if *hard {
+                chars.push(('\n', run.width, 0.0));
+            }
+            let pieces: Vec<&[(char, f32, f32)]> = if chars.is_empty() { vec![&chars[..]] } else { chars.chunks(MAX_RUN).collect() };
+            for piece in pieces {
+                let k = runs.len();
+                let rid = text_run_id(id, k);
+                let left = piece.first().map_or(0.0, |c| c.1);
+                let right = piece.last().map_or(0.0, |c| c.1 + c.2);
+                let mut node = Node::new(Role::TextRun);
+                node.set_bounds(accesskit::Rect { x0: ((x0 + left) * s) as f64, y0: (top * s) as f64, x1: ((x0 + right.max(left)) * s) as f64, y1: ((top + lh) * s) as f64 });
+                node.set_value(piece.iter().map(|c| c.0).collect::<String>());
+                node.set_character_lengths(piece.iter().map(|c| c.0.len_utf8() as u8).collect::<Vec<u8>>());
+                node.set_character_positions(piece.iter().map(|c| (c.1 - left) * s).collect::<Vec<f32>>());
+                node.set_character_widths(piece.iter().map(|c| c.2 * s).collect::<Vec<f32>>());
+                let words: Vec<u8> = (0..piece.len()).filter(|&i| !piece[i].0.is_whitespace() && (i == 0 || piece[i - 1].0.is_whitespace())).map(|i| i as u8).collect();
+                node.set_word_starts(words);
+                node.set_text_direction(accesskit::TextDirection::LeftToRight);
+                self.nodes.push((rid, node));
+                runs.push((rid, global, piece.len()));
+                kids.push(rid);
+                global += piece.len();
+            }
+        }
+        field_node.set_children(kids);
+        if f.edit.preedit.is_empty() {
+            let text = &f.edit.text;
+            let at = |b: usize| {
+                let c = text.get(..b.min(text.len())).map_or(0, |p| p.chars().count());
+                let (rid, start, len) = runs.iter().copied().find(|&(_, st, len)| c < st + len).unwrap_or(*runs.last().unwrap());
+                accesskit::TextPosition { node: rid, character_index: (c - start).min(len) }
+            };
+            field_node.set_text_selection(accesskit::TextSelection { anchor: at(f.edit.anchor), focus: at(f.edit.caret) });
         }
     }
 }
@@ -430,6 +510,31 @@ pub fn apply(ui: &mut Ui, req: &ActionRequest) -> Vec<UiEvent> {
                 ev.push(UiEvent::Changed(id));
             }
         }
+        Action::SetTextSelection => {
+            if let (Kind::Field(_), Some(ActionData::SetTextSelection(sel))) = (&ui.nodes[id].kind, &req.data) {
+                // The runs as the reader saw them: where each starts, in characters.
+                let mut b = Builder { ui, scale: 1.0, nodes: Vec::new(), emitted: Vec::new() };
+                let mut scratch = Node::new(Role::TextInput);
+                b.text_runs(id, &mut scratch);
+                let mut starts = std::collections::HashMap::new();
+                let mut total = 0usize;
+                for &k in scratch.children() {
+                    starts.insert(k, total);
+                    total += b.nodes.iter().find(|(n, _)| *n == k).and_then(|(_, n)| n.value()).map_or(0, |v| v.chars().count());
+                }
+                let byte = |p: &accesskit::TextPosition| -> Option<usize> {
+                    let c = starts.get(&p.node)? + p.character_index;
+                    let Kind::Field(f) = &ui.nodes[id].kind else { return None };
+                    Some(f.edit.text.char_indices().nth(c).map_or(f.edit.text.len(), |(i, _)| i))
+                };
+                if let (Some(a), Some(c)) = (byte(&sel.anchor), byte(&sel.focus)) {
+                    if ui.focused != Some(id) {
+                        ui.focus(Some(id), true);
+                    }
+                    ui.set_field_selection(id, a, c);
+                }
+            }
+        }
         Action::ReplaceSelectedText => {
             if let (Kind::Field(_), Some(ActionData::Value(v))) = (&ui.nodes[id].kind, &req.data) {
                 if ui.focused != Some(id) {
@@ -490,6 +595,14 @@ pub fn dump(ui: &Ui, title: &str) -> String {
         }
         if let (Some(p), Some(s)) = (n.position_in_set(), n.size_of_set()) {
             let _ = write!(out, " {p}/{s}");
+        }
+        if let Some(sel) = n.text_selection() {
+            let at = |p: accesskit::TextPosition| format!("{:?}:{}", p.node, p.character_index).replace(&format!("{:?}", text_run_id(ui_id(id).unwrap_or(0), 0)), "run0");
+            if sel.anchor == sel.focus {
+                let _ = write!(out, " caret={}", at(sel.focus));
+            } else {
+                let _ = write!(out, " selection={}..{}", at(sel.anchor), at(sel.focus));
+            }
         }
         if n.invalid().is_some() {
             out.push_str(" invalid");

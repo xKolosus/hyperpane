@@ -67,6 +67,15 @@ $vp.SetValue("Robin Doe")
 Start-Sleep -Milliseconds 300
 $nameAfter = $vp.Current.Value
 
+# Read it through TextPattern: the whole text, the first word, the caret.
+$text = $name.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
+$docText = $text.DocumentRange.GetText(-1)
+$word = $text.DocumentRange.Clone()
+$word.ExpandToEnclosingUnit([System.Windows.Automation.Text.TextUnit]::Word)
+$firstWord = $word.GetText(-1)
+$sel = $text.GetSelection()
+$caretRanges = $sel.Length
+
 # Pick the Teal swatch.
 $teal = Find "Teal" $CT::RadioButton
 $sp = $teal.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
@@ -92,6 +101,9 @@ $result = [ordered]@{
     first_read_ms = [math]::Round($firstReadMs, 1)
     toggle_before = "$before"; toggle_after = "$after"
     name_after = $nameAfter
+    text_pattern_text = $docText
+    text_pattern_first_word = $firstWord
+    text_pattern_selection_ranges = $caretRanges
     teal_selected = $tealSelected
     dialog = $dialogName
     private_mb_before = [math]::Round($memBefore / 1MB, 2)

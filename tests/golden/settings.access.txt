@@ -31,7 +31,9 @@ Window "Hyperpane settings"
     Switch "Weekly summary" on @804,554 36x20
     Label value="Account" @60,644 58x28
     Label value="Name" @60,694 38x17
-    TextInput "Name" value="Alex Moreno" @560,685 280x34
+    TextInput "Name" value="Alex Moreno" caret=run0:11 @560,685 280x34
+      TextRun value="Alex Moreno" @570,694 79x17
     Label value="Email" @60,750 34x17
-    TextInput "Email" value="alex@example.com" @560,741 280x34
+    TextInput "Email" value="alex@example.com" caret=run0:16 @560,741 280x34
+      TextRun value="alex@example.com" @570,750 121x17
     Button "Reset to defaults" @728,822 132x34

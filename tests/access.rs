@@ -204,3 +204,68 @@ fn building_the_tree_is_cheap_enough_to_do_after_every_update() {
     let (ui, _, _) = ledger::build(1_000_000, &screen::LIGHT);
     time("ledger, 1,000,000 rows", &laid_out(ui, 1366.0, 768.0));
 }
+
+#[test]
+fn fields_expose_text_runs_with_the_caret_for_reading_by_character_word_and_line() {
+    use hyperpane::access::text_run_id;
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).pad_all(10.0).gap(8.0));
+    let notes = ui.field(col, Field::new("Deliver on Thursday between 8 and 10.\nSide entrance.", f.sans, 14.0, screen::INK).multiline(), Style::new().w(Len::Px(160.0)).h(Len::Auto));
+    let pw = ui.field(col, Field::new("ab cd", f.sans, 14.0, screen::INK).password(), Style::new().w(Len::Px(160.0)).h(Len::Px(30.0)));
+    let mut ui = laid_out(ui, 400.0, 300.0);
+    ui.focus(Some(notes), true);
+    ui.key(Key::End, Mods::CTRL, &mut NoClip);
+    ui.layout();
+    let up = tree_update(&ui, 1.0, "t");
+    let get = |id| &up.nodes.iter().find(|(n, _)| *n == id).unwrap().1;
+
+    // The runs of the notes, in order, add up to the text, line break included.
+    let field = get(node_id(notes));
+    let runs: Vec<_> = field.children().to_vec();
+    assert!(runs.len() >= 3, "wrapped into several lines: {}", runs.len());
+    let joined: String = runs.iter().map(|r| get(*r).value().unwrap().to_string()).collect();
+    assert_eq!(joined, "Deliver on Thursday between 8 and 10.\nSide entrance.");
+    for r in &runs {
+        let n = get(*r);
+        assert_eq!(n.role(), Role::TextRun);
+        let chars = n.value().unwrap().chars().count();
+        assert_eq!(n.character_lengths().len(), chars);
+        assert_eq!(n.character_positions().unwrap().len(), chars);
+    }
+    // Ctrl+End: the caret at the end of the last run.
+    let sel = field.text_selection().unwrap();
+    let last = *runs.last().unwrap();
+    assert_eq!(sel.focus.node, last);
+    assert_eq!(sel.focus.character_index, get(last).value().unwrap().chars().count());
+    // Words start where they should in the first line.
+    let first = get(runs[0]);
+    let v: Vec<char> = first.value().unwrap().chars().collect();
+    assert!(first.word_starts().iter().all(|&i| i == 0 || v[i as usize - 1] == ' '));
+
+    // A password's run is dots, one per character, never the text.
+    let p = get(text_run_id(pw, 0));
+    assert_eq!(p.value().unwrap().chars().count(), 5);
+    assert!(!p.value().unwrap().contains('a'));
+}
+
+#[test]
+fn a_screen_reader_moves_the_caret_and_selects_a_word() {
+    use accesskit::{TextPosition, TextSelection};
+    use hyperpane::access::text_run_id;
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).pad_all(10.0));
+    let field = ui.field(col, Field::new("Añadir línea nueva", f.sans, 14.0, screen::INK), Style::new().w(Len::Px(300.0)).h(Len::Px(30.0)));
+    let mut ui = laid_out(ui, 400.0, 100.0);
+    let at = |i| TextPosition { node: text_run_id(field, 0), character_index: i };
+    // Select "línea" (characters 7..12; "ñ" and "í" are two bytes each).
+    apply(&mut ui, &req(Action::SetTextSelection, field, Some(ActionData::SetTextSelection(TextSelection { anchor: at(7), focus: at(12) }))));
+    assert_eq!(ui.focused, Some(field));
+    let e = &ui.field_ref(field).unwrap().edit;
+    assert_eq!(e.selected_text(), "línea");
+    // Typing replaces the selection, as it would with the keyboard.
+    let ev = apply(&mut ui, &req(Action::ReplaceSelectedText, field, Some(ActionData::Value("fila".into()))));
+    assert!(ev.contains(&UiEvent::Changed(field)));
+    assert_eq!(ui.field_text(field), "Añadir fila nueva");
+}

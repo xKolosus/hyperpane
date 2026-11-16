@@ -185,7 +185,7 @@ pub struct Field {
     run: TextRun,
     scroll: f32,
     /// Multi-line: how far the text is scrolled up.
-    scroll_y: f32,
+    pub(crate) scroll_y: f32,
     /// Multi-line: the wrapped display text, for a width.
     lines: RefCell<Option<(f32, String, Vec<WrappedLine>)>>,
 }
@@ -216,7 +216,7 @@ impl Field {
         self
     }
     /// The display text (with the pre-edit) wrapped to `width`, cached.
-    fn wrapped(&self, width: f32) -> Ref<'_, Vec<WrappedLine>> {
+    pub(crate) fn wrapped(&self, width: f32) -> Ref<'_, Vec<WrappedLine>> {
         let (text, _) = self.edit.display();
         let fresh = matches!(&*self.lines.borrow(), Some((w, t, _)) if (*w - width).abs() < 0.01 && *t == text);
         if !fresh {
@@ -276,7 +276,7 @@ impl Field {
         }
     }
     /// Left edge of the text in the field's content box.
-    fn origin(&self, content: Rect) -> f32 {
+    pub(crate) fn origin(&self, content: Rect) -> f32 {
         if self.align == Align::End && self.run.width <= content.w {
             content.right() - self.run.width
         } else {
@@ -2142,6 +2142,18 @@ impl Ui {
             n.dirty = true;
         }
         self.caret_on = true;
+    }
+
+    /// Sets a field's selection by byte offsets in its text (the caret at `caret`).
+    pub(crate) fn set_field_selection(&mut self, id: Id, anchor: usize, caret: usize) {
+        if let Some(f) = self.field_mut(id) {
+            let len = f.edit.text.len();
+            let fix = |b: usize, t: &str| (0..=b.min(len)).rev().find(|&i| t.is_char_boundary(i)).unwrap_or(0);
+            let (a, c) = (fix(anchor, &f.edit.text), fix(caret, &f.edit.text));
+            f.edit.anchor = a;
+            f.edit.caret = c;
+        }
+        self.reshape_field(id);
     }
 
     fn field_mut(&mut self, id: Id) -> Option<&mut Field> {

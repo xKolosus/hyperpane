@@ -5,7 +5,8 @@ Window "Ledger"
   Button "Close" @1320,0 46x40
   Label value="Invoices" @28,54 88x36
   Label value="1,000,000 invoices  ·  1,000,000 shown" @130,64 1208x16
-  TextInput "Filter by client or number" value="" placeholder="Filter by client or number" @28,102 340x34
+  TextInput "Filter by client or number" value="" placeholder="Filter by client or number" caret=run0:0 @28,102 340x34
+    TextRun value="" @38,110 0x17
   ComboBox "Sort" value="Newest first" collapsed @1158,102 180x34
   Label value="Number" @28,155 110x14
   Label value="Date" @154,155 100x14
