@@ -151,6 +151,11 @@ struct Win {
     /// An Alt shortcut was handled: drop the WM_SYSCHAR that follows (it would beep).
     ate_syskey: bool,
     mode: WindowMode,
+    /// The modifiers last reported to `App::modifiers`.
+    mods: Mods,
+    /// A key was taken (by the app, or Space by a button-like control): drop the WM_CHAR
+    /// TranslateMessage makes of it, which would type a stray space.
+    eat_char: bool,
     /// Where the window was before fullscreen or kiosk, to go back to.
     saved: Option<WINDOWPLACEMENT>,
 }
@@ -446,6 +451,7 @@ impl Win {
         let ctx = self.ctx();
         if self.app.key(&mut self.ui, key, mods, &ctx) {
             self.ate_syskey = alt;
+            self.eat_char = true;
             self.restart_blink();
             self.update();
             return true;
@@ -456,6 +462,10 @@ impl Win {
             return false;
         }
         self.ate_syskey = alt;
+        // Space activates a button, choice, toggle, swatch or list row; only a text field
+        // types it.
+        let text_field = self.ui.focused_field().is_some();
+        self.eat_char = key == Key::Space && !text_field && self.ui.focused.is_some();
         let ev = self.ui.key(key, mods, &mut WinClipboard(self.hwnd));
         self.dispatch(ev);
         self.restart_blink();
@@ -472,6 +482,18 @@ impl Win {
         }
         let ev = self.ui.insert_text(s);
         self.dispatch(ev);
+    }
+
+    /// Reports the modifiers to the app when they changed.
+    fn sync_mods(&mut self, released_all: bool) {
+        let down = |vk: u16| unsafe { GetKeyState(vk as i32) } < 0;
+        let now = if released_all { Mods::NONE } else { Mods { shift: down(VK_SHIFT), ctrl: down(VK_CONTROL), alt: down(VK_MENU) } };
+        if now != self.mods {
+            self.mods = now;
+            let ctx = self.ctx();
+            self.app.modifiers(&mut self.ui, now, &ctx);
+            self.update();
+        }
     }
 
     fn restart_blink(&self) {
@@ -678,15 +700,23 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_SYSCHAR if std::mem::take(&mut st.ate_syskey) => return 0,
         WM_KEYDOWN | WM_SYSKEYDOWN => {
+            st.eat_char = false;
+            if matches!(wp as u16, VK_SHIFT | VK_CONTROL | VK_MENU) {
+                st.sync_mods(false);
+            }
             if st.key_down(wp as u16) {
                 return 0;
             }
+        }
+        WM_KEYUP | WM_SYSKEYUP if matches!(wp as u16, VK_SHIFT | VK_CONTROL | VK_MENU) => {
+            st.sync_mods(false);
         }
         WM_HP_KEY => {
             let m = Mods { shift: lp & 1 != 0, ctrl: lp & 2 != 0, alt: lp & 4 != 0 };
             st.key_with(wp as u16, m);
             return 0;
         }
+        WM_CHAR if std::mem::take(&mut st.eat_char) => return 0,
         WM_CHAR => {
             let u = wp as u16;
             if (0xD800..0xDC00).contains(&u) {
@@ -749,6 +779,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             return 0;
         }
         WM_KILLFOCUS => {
+            st.sync_mods(true);
             st.ui.caret_on = false;
         }
         // A kiosk stays on top whatever reorders the windows.
@@ -868,6 +899,8 @@ pub fn run_mode(opts: Options, mode: WindowMode, ui: Ui, bar: TitleBar, app: Box
             cursor: Cursor::Arrow,
             ate_syskey: false,
             mode: WindowMode::Normal,
+            mods: Mods::NONE,
+            eat_char: false,
             saved: None,
         });
         let ptr = Box::into_raw(st);

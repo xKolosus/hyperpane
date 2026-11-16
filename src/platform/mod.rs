@@ -87,6 +87,9 @@ pub trait App {
     /// the app may start an edit with it.
     fn text(&mut self, _ui: &mut Ui, _text: &str, _ctx: &Ctx) {}
     fn event(&mut self, ui: &mut Ui, ev: UiEvent, ctx: &Ctx);
+    /// Ctrl, Shift or Alt was pressed or released (and all count as released when the window
+    /// loses the keyboard): for hints shown while Ctrl is held, say.
+    fn modifiers(&mut self, _ui: &mut Ui, _mods: crate::widgets::Mods, _ctx: &Ctx) {}
     /// Once per display frame while animating (`Ctx::animate(true)`), paced by the
     /// compositor: `t` seconds since animating started, `dt` since the last frame. Change the
     /// tree or mark custom nodes dirty; only what changed is repainted.

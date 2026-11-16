@@ -530,3 +530,22 @@ fn motion_lab_after_two_seconds_and_frames_repaint_cleanly() {
     assert_eq!(bad, 0, "{bad} pixels left behind after 120 frames");
     check("motion", &full);
 }
+
+#[test]
+fn font_fallback_draws_every_script() {
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).pad_all(16.0).gap(8.0));
+    for line in ["Japanese  東京の工事現場 · 見積書", "Chinese  厨房瓷砖 · 发票", "Korean  주방 타일 · 견적서", "Greek  Ωμέγα · Αθήνα", "Cyrillic  Москва · счёт", "Hindi  नमस्ते · चालान", "Symbols  ⚠ ✓ ★ → ← ↑ ↓ ☎ ✉ ⌘ ∑ ≈ ≠ ∞"] {
+        ui.text(col, Label::new(line, f.sans, 16.0, screen::INK), Style::new());
+    }
+    // An IME pre-edit in Japanese, the case the first field picture could not show.
+    let fld = ui.field(col, Field::new("Obra en ", f.sans, 16.0, screen::INK), Style::new().w(Len::Px(360.0)).h(Len::Px(36.0)).pad(10.0, 0.0, 10.0, 0.0).radius(7.0).border(1.0, screen::LINE));
+    ui.size = (560.0, 340.0);
+    ui.layout();
+    ui.focus(Some(fld), false);
+    ui.key(Key::End, Mods::NONE, &mut NoClip);
+    ui.set_preedit("とうきょう");
+    let (_, pm) = render_offscreen(&mut ui, 560, 340, 1.0);
+    check("fallback", &pm);
+}

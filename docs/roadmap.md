@@ -248,11 +248,8 @@ What it teaches:
 
 ## Gaps found by the test harness
 
-- **Font fallback.** A character missing from the app's fonts draws as an empty box: the
-  picture tests showed it for Japanese in an IME pre-edit and for Greek and some symbols in
-  the sans fonts. A fallback list is needed: the app's fonts first, then system fonts found
-  through DirectWrite's `IDWriteFontFallback` (shaped by rustybuzz with the bytes DirectWrite
-  returns). Required before a real IME is tested. About 1 week.
+- **Font fallback: done (6947cd4).** Missing characters come from Windows' own fonts, mapped
+  on first need (+0.58 MB private, 62 ms once).
 - **A stray control character deleted the selection** (`TextEdit::insert`). Fixed, with a test.
 - **Partial repaints left pixels behind**: borders stroked across a node's edge and focus
   rings outside it were not in its damage, and a scroll left the old scrollbar thumb. Found

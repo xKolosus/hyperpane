@@ -1077,3 +1077,52 @@ fn long_text_wraps_scrolls_to_the_caret_and_clicks_land_on_lines() {
     ui.key(Key::Tab, NONE, &mut Clip::default());
     assert_ne!(ui.focused, Some(b));
 }
+
+// ---- Removing overlays and rebuilt rows -------------------------------------------------
+
+#[test]
+fn rebuilding_rows_with_choices_does_not_pile_up_popups() {
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    ui.size = (600.0, 400.0);
+    let list = ui.column(ui.root, Style::new().w(Len::Fill(1.0)));
+    let mut baseline = 0;
+    for round in 0..20 {
+        ui.clear(list);
+        let row = ui.row(list, Style::new().w(Len::Fill(1.0)).h(Len::Px(36.0)));
+        let c = ui.choice(row, hyperpane::widgets::Choice::new(&["21 %", "10 %", "4 %"], 0, f.sans, 14.0, screen::INK), Style::new().size(120.0, 32.0));
+        ui.layout();
+        // Open its popup (that builds the overlay), then close it.
+        let (x, y) = center(&ui, c);
+        ui.mouse_down(x, y, false, false);
+        ui.mouse_up(x, y);
+        assert!(ui.top_overlay().is_some());
+        ui.key(Key::Escape, NONE, &mut Clip::default());
+        ui.layout();
+        if round == 1 {
+            baseline = ui.live_nodes();
+        }
+        if round > 1 {
+            assert_eq!(ui.live_nodes(), baseline, "round {round}: the old popup went with its row");
+        }
+    }
+}
+
+#[test]
+fn an_overlay_can_be_removed_and_its_nodes_reused() {
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    ui.size = (600.0, 400.0);
+    let before = ui.live_nodes();
+    let o = ui.overlay(hyperpane::widgets::Overlay::dialog(), Style::new().size(200.0, 100.0));
+    let b = ui.button(o, screen::button("OK", f.sans, 13.0, screen::INK, screen::CHIP), Style::new().size(80.0, 30.0));
+    ui.open(o);
+    ui.layout();
+    assert_eq!(ui.focused, Some(b));
+    ui.remove_overlay(o);
+    assert!(!ui.is_open(o) && ui.top_overlay().is_none());
+    assert_eq!(ui.focused, None);
+    assert_eq!(ui.live_nodes(), before, "its nodes are free again");
+    ui.layout();
+    assert!(!ui.take_damage().is_empty(), "the window repaints where it was");
+}

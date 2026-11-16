@@ -116,6 +116,21 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   system menu ignored unless `allow_close`; display kept on). `Ctx::set_mode` switches while
   running; `Ctx::close` always closes. Windows' Assigned Access is what locks a device down.
 
+## Font fallback (6947cd4)
+
+- Automatic: characters a run's font lacks are drawn from the app's fallbacks
+  (`text::add_fallback(font)`) or Windows' own fonts by script (Segoe UI, Segoe UI Symbol,
+  Microsoft YaHei, Yu Gothic, Malgun Gothic, Nirmala UI, Ebrima), memory-mapped on first need
+  (+0.58 MB private for CJK, 62 ms once). PDF output embeds the fallback fonts too.
+- `Glyph` gains `font`; `text::register_font_face(bytes, index)` for .ttc collections.
+
+## Motion (2ff7b96)
+
+- `Ctx::animate(true)`: `App::frame(ui, t, dt, ctx)` once per display refresh (DwmFlush);
+  idle again with `false`. `anim::Ease`, `anim::Tween`, `anim::mix`.
+- `Canvas::fill_path_with` / `stroke_path_with` take `Fill::Solid`, `Fill::Linear`,
+  `Fill::Radial`.
+
 ## Password fields (branch `invoiceapp-forms`)
 
 - `Field::new(text, …).password()`: draws a dot per character (`Field::mask`, `Option<char>`);
@@ -125,5 +140,5 @@ rebuilding them. All additions are additive; nothing existing changed its signat
 
 ## Next on main
 
-A frame clock and a motion lab, ellipsis for clipped labels, font fallback, AccessKit. The editable grid stays on
+AccessKit (screen readers), ellipsis for clipped labels, GPU layers for the heaviest panels. The editable grid stays on
 `stage1-editor`.

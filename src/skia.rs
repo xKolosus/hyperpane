@@ -354,10 +354,10 @@ impl Canvas for SkiaCanvas<'_> {
         }
         if !t.is_axis_aligned() || (t.sx - t.sy).abs() > 1e-4 || t.sx <= 0.0 {
             // Rotated or stretched text: fill the outlines as paths.
-            let face = run.font.ttf();
-            let s = run.size / face.units_per_em() as f32;
             let mut path = Path::new();
             for g in &run.glyphs {
+                let face = g.font.ttf();
+                let s = run.size / face.units_per_em() as f32;
                 let mut o = PathOutline { path: &mut path, s, ox: x + g.pen + g.dx, oy: baseline + g.dy };
                 face.outline_glyph(GlyphId(g.id), &mut o);
             }
@@ -369,7 +369,7 @@ impl Canvas for SkiaCanvas<'_> {
             let fx = t.tx + (x + g.pen + g.dx) * t.sx;
             let ix = fx.floor();
             let sub = (((fx - ix) * SUBPX) as u8).min(SUBPX as u8 - 1);
-            let bm = glyph(run.font, g.id, px, sub);
+            let bm = glyph(g.font, g.id, px, sub);
             let gy = by + (g.dy * t.sy).round() as i32;
             self.blit(&bm, ix as i32 + bm.left, gy + bm.top, color);
         }
