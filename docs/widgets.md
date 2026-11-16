@@ -161,7 +161,20 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   once one listens, +2.9 MB and 0.02 ms per update to rebuild the tree of a normal screen
   (1.06 ms for 2,000 plain nodes).
 
+## Ellipsis and password words
+
+- Labels (text and button labels) too long for their box end with "…" by default, cut after
+  whole characters with the space before the dots dropped. `Label::ellipsis(Ellipsis::Middle)`
+  keeps both ends (paths, references); `Ellipsis::None` cuts at the edge as before.
+  `Label::shown(width)` is the run as drawn; `Label::text()` stays the full text (screen
+  readers read it). New: `widgets::Ellipsis`, `widgets::Shown`, `Label::ellipsis` (a pub
+  field and a builder). The shortened run is cached per width and text.
+- Password fields treat their whole text as one word: Ctrl+Left/Right go to the start or
+  end, a double-click selects everything, Ctrl+Backspace/Delete clear to the start or end,
+  so word lengths and spaces are not revealed. `TextEdit::one_word`, set by
+  `Field::password()`.
+
 ## Next on main
 
-Ellipsis for clipped labels, password word boundaries, GPU layers for the heaviest panels. The editable grid stays on
+GPU layers for the heaviest panels. The editable grid stays on
 `stage1-editor`.

@@ -549,3 +549,20 @@ fn font_fallback_draws_every_script() {
     let (_, pm) = render_offscreen(&mut ui, 560, 340, 1.0);
     check("fallback", &pm);
 }
+
+#[test]
+fn labels_too_long_for_their_box_end_with_an_ellipsis() {
+    use hyperpane::widgets::Ellipsis;
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)).pad_all(12.0).gap(6.0).fill(Color::WHITE));
+    let cell = Style::new().w(Len::Px(170.0)).h(Len::Px(22.0)).pad(6.0, 0.0, 6.0, 0.0).border(1.0, screen::LINE);
+    for t in ["Northwind Renovations Ltd.", "Humongous Insurance Company", "Fourth Coffee Fitouts and Interiors", "Fits in the box"] {
+        ui.text(col, Label::new(t, f.sans, 14.0, screen::INK), cell.clone());
+    }
+    ui.text(col, Label::new("Right-aligned and far too long", f.sans, 14.0, screen::INK).align(Align::End), cell.clone());
+    ui.text(col, Label::new(r"D:\Facturas\2026\Northwind\F-0142.pdf", f.sans, 14.0, screen::INK).ellipsis(Ellipsis::Middle), cell.clone());
+    ui.text(col, Label::new("Cut at the edge, as before", f.sans, 14.0, screen::INK).ellipsis(Ellipsis::None), cell);
+    let (_, pm) = render_offscreen(&mut ui, 400, 440, 2.0);
+    check("ellipsis_2x", &pm);
+}

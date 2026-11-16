@@ -111,21 +111,57 @@ impl Style {
     }
 }
 
+/// What a label too long for its box shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ellipsis {
+    /// "Northwind Renovati…": the usual way, for names, subjects, descriptions.
+    #[default]
+    End,
+    /// "D:\Facturas\…\F-0142.pdf": keeps both ends, for paths and references whose end tells
+    /// them apart.
+    Middle,
+    /// Cut at the box's edge.
+    None,
+}
+
 pub struct Label {
     pub font: Font,
     pub size: f32,
     pub color: Color,
     pub align: Align,
     pub run: TextRun,
+    /// When the text is wider than its box ([`Ellipsis::End`] unless set).
+    pub ellipsis: Ellipsis,
+    /// The shortened run last drawn: (box width, full text, shortened run).
+    fitted: RefCell<Option<(f32, String, TextRun)>>,
 }
 
 impl Label {
     pub fn new(text: &str, font: Font, size: f32, color: Color) -> Label {
-        Label { font, size, color, align: Align::Start, run: shape(font, size, text) }
+        Label { font, size, color, align: Align::Start, run: shape(font, size, text), ellipsis: Ellipsis::End, fitted: RefCell::new(None) }
     }
     pub fn align(mut self, a: Align) -> Label {
         self.align = a;
         self
+    }
+    /// How the label shortens when its box is too narrow: `Ellipsis::Middle` for paths and
+    /// references, `Ellipsis::None` to cut at the edge.
+    pub fn ellipsis(mut self, e: Ellipsis) -> Label {
+        self.ellipsis = e;
+        self
+    }
+    /// The text as drawn in a box `width` wide: the whole text when it fits, else shortened
+    /// with "…". The full text stays in [`Label::text`] (and goes to screen readers).
+    pub fn shown(&self, width: f32) -> Shown<'_> {
+        if self.run.width <= width + 0.5 || self.ellipsis == Ellipsis::None {
+            return Shown::Whole(&self.run);
+        }
+        let fresh = matches!(&*self.fitted.borrow(), Some((w, t, _)) if (*w - width).abs() < 0.01 && *t == self.run.text);
+        if !fresh {
+            let run = fit(self.font, self.size, &self.run, width, self.ellipsis);
+            *self.fitted.borrow_mut() = Some((width, self.run.text.clone(), run));
+        }
+        Shown::Fitted(Ref::map(self.fitted.borrow(), |f| &f.as_ref().unwrap().2))
     }
     pub fn text(&self) -> &str {
         &self.run.text
@@ -136,12 +172,60 @@ impl Label {
     fn draw_as(&self, c: &mut dyn Canvas, r: Rect, color: Color, align: Align) {
         let lh = self.font.line_height(self.size);
         let baseline = r.y + (r.h - lh) / 2.0 + self.font.ascent(self.size);
+        let run = self.shown(r.w);
         let x = match align {
             Align::Start => r.x,
-            Align::Center => r.x + (r.w - self.run.width) / 2.0,
-            Align::End => r.right() - self.run.width,
+            Align::Center => r.x + (r.w - run.width) / 2.0,
+            Align::End => r.right() - run.width,
         };
-        c.draw_text(&self.run, x, baseline, color);
+        c.draw_text(&run, x, baseline, color);
+    }
+}
+
+/// A label's text as drawn: the whole run, or the shortened one ([`Label::shown`]).
+pub enum Shown<'a> {
+    Whole(&'a TextRun),
+    Fitted(Ref<'a, TextRun>),
+}
+
+impl std::ops::Deref for Shown<'_> {
+    type Target = TextRun;
+    fn deref(&self) -> &TextRun {
+        match self {
+            Shown::Whole(r) => r,
+            Shown::Fitted(r) => r,
+        }
+    }
+}
+
+/// The run shortened with "…" to fit `width`: cut after whole characters, spaces next to the
+/// "…" dropped; for `Middle`, the room split evenly between both ends.
+fn fit(font: Font, size: f32, run: &TextRun, width: f32, how: Ellipsis) -> TextRun {
+    const DOTS: &str = "\u{2026}";
+    let t = &run.text;
+    let bounds: Vec<usize> = t.char_indices().map(|(i, _)| i).chain(std::iter::once(t.len())).collect();
+    let room = (width - shape(font, size, DOTS).width).max(0.0);
+    let make = |head: usize, tail: usize| format!("{}{DOTS}{}", t[..head].trim_end(), t[tail..].trim_start());
+    let mut keep = match how {
+        Ellipsis::Middle => bounds.iter().rposition(|&b| run.x_of(b) <= room / 2.0).unwrap_or(0),
+        _ => bounds.iter().rposition(|&b| run.x_of(b) <= room).unwrap_or(0),
+    };
+    // Shaping the shortened text can come out a little wider (kerning): step back until it fits.
+    loop {
+        let head = bounds[keep];
+        let text = match how {
+            Ellipsis::Middle => {
+                let left = room - run.x_of(head);
+                let tail = bounds.iter().copied().find(|&b| b >= head && run.width - run.x_of(b) <= left).unwrap_or(t.len());
+                make(head, tail)
+            }
+            _ => make(head, t.len()),
+        };
+        let shaped = shape(font, size, &text);
+        if shaped.width <= width + 0.5 || keep == 0 {
+            return shaped;
+        }
+        keep -= 1;
     }
 }
 
@@ -244,6 +328,8 @@ impl Field {
     /// A password field: shows a dot for every character; copy and cut do nothing.
     pub fn password(mut self) -> Field {
         self.mask = Some('•');
+        // Word jumps and double-click take the whole password, as Windows' own boxes do.
+        self.edit.one_word = true;
         self.run = shape(self.font, self.size, &self.shown(&self.edit.text.clone()));
         self
     }
@@ -1337,6 +1423,7 @@ impl Ui {
         };
         if label.run.text != text {
             label.run = shape(label.font, label.size, text);
+            *label.fitted.borrow_mut() = None;
             n.dirty = true;
         }
     }
@@ -2935,5 +3022,77 @@ mod tests {
         assert_eq!(ui.field_text(fields[5]), "712");
         ui.key(Key::Z, Mods::CTRL, &mut NoClip);
         assert_eq!(ui.field_text(fields[5]), "7");
+    }
+    #[test]
+    fn labels_too_long_for_their_box_end_with_an_ellipsis() {
+        let font = crate::text::tests::sans();
+        let l = Label::new("Northwind Renovations Ltd.", font, 14.0, Color::hex(0));
+        // Fits: drawn whole.
+        assert_eq!(l.shown(400.0).text, "Northwind Renovations Ltd.");
+        // Too long: cut after whole characters, the space before the dots dropped, and it fits.
+        let s = l.shown(150.0);
+        assert!(s.text.ends_with('\u{2026}') && s.text.starts_with("Northwind"), "{}", s.text);
+        assert!(!s.text.contains(" \u{2026}"), "{}", s.text);
+        assert!(s.width <= 150.5, "{}", s.width);
+        drop(s);
+        // The full text is still the label's (screen readers read it).
+        assert_eq!(l.text(), "Northwind Renovations Ltd.");
+        // Middle keeps both ends.
+        let m = Label::new(r"D:\Facturas\2026\Northwind\F-0142.pdf", font, 14.0, Color::hex(0)).ellipsis(Ellipsis::Middle);
+        let s = m.shown(170.0);
+        assert!(s.text.starts_with("D:") && s.text.ends_with(".pdf") && s.text.contains('\u{2026}'), "{}", s.text);
+        assert!(s.width <= 170.5);
+        drop(s);
+        // None: unchanged, clipped at the box as before.
+        let n = Label::new("Northwind Renovations Ltd.", font, 14.0, Color::hex(0)).ellipsis(Ellipsis::None);
+        assert_eq!(n.shown(150.0).text, "Northwind Renovations Ltd.");
+        // A box narrower than the dots: just the dots.
+        assert_eq!(l.shown(4.0).text, "\u{2026}");
+    }
+
+    #[test]
+    fn set_text_redraws_the_ellipsis_for_the_new_text() {
+        use crate::skia::render_offscreen;
+        let font = crate::text::tests::sans();
+        let mut ui = Ui::new(Theme::neutral(font));
+        let t = ui.text(ui.root, Label::new("Humongous Insurance Company", font, 14.0, Color::hex(0)), Style::new().w(Len::Px(120.0)));
+        ui.size = (300.0, 50.0);
+        let (_, _) = render_offscreen(&mut ui, 300, 50, 1.0);
+        ui.set_text(t, "Fourth Coffee Fitouts and Interiors");
+        let (_, _) = render_offscreen(&mut ui, 300, 50, 1.0);
+        let Kind::Text(l) = &ui.nodes[t].kind else { panic!() };
+        assert!(l.shown(120.0).text.starts_with("Fourth"), "{}", l.shown(120.0).text);
+    }
+
+    #[test]
+    fn a_password_is_one_word_for_word_jumps_double_click_and_word_deletes() {
+        let font = crate::text::tests::sans();
+        let mut ui = Ui::new(Theme::neutral(font));
+        let pw = ui.field(ui.root, Field::new("correct horse battery", font, 14.0, Color::hex(0)).password(), Style::new().w(Len::Px(260.0)).h(Len::Px(30.0)));
+        ui.size = (300.0, 50.0);
+        ui.layout();
+        ui.focus(Some(pw), true);
+        // Ctrl+Left from the end goes to the start, not to the start of "battery".
+        ui.key(Key::End, Mods::NONE, &mut NoClip);
+        ui.key(Key::Left, Mods::CTRL, &mut NoClip);
+        assert_eq!(ui.field_ref(pw).unwrap().edit.caret, 0);
+        ui.key(Key::Right, Mods::CTRL, &mut NoClip);
+        assert_eq!(ui.field_ref(pw).unwrap().edit.caret, 21);
+        // A double-click in the middle selects all of it.
+        let r = ui.nodes[pw].rect;
+        ui.mouse_down(r.x + 70.0, r.y + 15.0, false, true);
+        ui.mouse_up(r.x + 70.0, r.y + 15.0);
+        assert_eq!(ui.field_ref(pw).unwrap().edit.selection(), (0, 21));
+        // Ctrl+Backspace from the end clears it all.
+        ui.key(Key::End, Mods::NONE, &mut NoClip);
+        ui.key(Key::Backspace, Mods::CTRL, &mut NoClip);
+        assert_eq!(ui.field_text(pw), "");
+        // An ordinary field still stops at words.
+        let f = ui.field(ui.root, Field::new("correct horse battery", font, 14.0, Color::hex(0)), Style::new().w(Len::Px(260.0)).h(Len::Px(30.0)));
+        ui.layout();
+        ui.focus(Some(f), true);
+        ui.key(Key::End, Mods::NONE, &mut NoClip);
+        ui.key(Key::Left, Mods::CTRL, &mut NoClip);
+        assert_eq!(ui.field_ref(f).unwrap().edit.caret, 14);
     }
 }

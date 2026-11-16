@@ -104,7 +104,8 @@ pub fn build(p: &Palette) -> (Ui, Ids) {
         ui.set_text(from, m.from);
         ui.set_text(when, m.when);
         ui.set_text(subject, m.subject);
-        let first: String = m.body.split('\n').find(|l| l.len() > 12).unwrap_or("").chars().take(70).collect();
+        // The whole first line: the label ends it with "…" where the row is too narrow.
+        let first = m.body.split('\n').find(|l| l.len() > 12).unwrap_or("");
         ui.set_text(preview, &first);
     });
     let list = ui.virtual_list(msgs, MESSAGES.len(), 78.0, make, bind, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));

@@ -23,6 +23,9 @@ pub struct TextEdit {
     pub anchor: usize,
     /// IME composition shown at the caret, not yet part of `text`.
     pub preedit: String,
+    /// The whole text counts as one word (a password: word jumps and double-click must not
+    /// reveal where its spaces are). Set by `Field::password`.
+    pub one_word: bool,
     undo: Vec<Snap>,
     redo: Vec<Snap>,
     last: Last,
@@ -60,7 +63,7 @@ fn word_right(s: &str, i: usize) -> usize {
 
 impl TextEdit {
     pub fn new(text: &str) -> TextEdit {
-        TextEdit { text: text.into(), caret: text.len(), anchor: text.len(), preedit: String::new(), undo: Vec::new(), redo: Vec::new(), last: Last::Other }
+        TextEdit { text: text.into(), caret: text.len(), anchor: text.len(), preedit: String::new(), one_word: false, undo: Vec::new(), redo: Vec::new(), last: Last::Other }
     }
 
     pub fn selection(&self) -> (usize, usize) {
@@ -84,6 +87,22 @@ impl TextEdit {
         let mut s = self.text.clone();
         s.insert_str(self.caret, &self.preedit);
         (s, self.caret + self.preedit.len())
+    }
+
+    fn word_left(&self, i: usize) -> usize {
+        if self.one_word {
+            0
+        } else {
+            word_left(&self.text, i)
+        }
+    }
+
+    fn word_right(&self, i: usize) -> usize {
+        if self.one_word {
+            self.text.len()
+        } else {
+            word_right(&self.text, i)
+        }
     }
 
     fn snapshot(&mut self, kind: Last) {
@@ -147,7 +166,7 @@ impl TextEdit {
             if self.caret == 0 {
                 return false;
             }
-            self.anchor = if word { word_left(&self.text, self.caret) } else { prev_boundary(&self.text, self.caret) };
+            self.anchor = if word { self.word_left(self.caret) } else { prev_boundary(&self.text, self.caret) };
         }
         self.snapshot(Last::Deleting);
         self.replace_selection("");
@@ -159,7 +178,7 @@ impl TextEdit {
             if self.caret >= self.text.len() {
                 return false;
             }
-            self.anchor = if word { word_right(&self.text, self.caret) } else { next_boundary(&self.text, self.caret) };
+            self.anchor = if word { self.word_right(self.caret) } else { next_boundary(&self.text, self.caret) };
         }
         self.snapshot(Last::Deleting);
         self.replace_selection("");
@@ -189,7 +208,7 @@ impl TextEdit {
         let to = if self.has_selection() && !extend {
             self.selection().0
         } else if word {
-            word_left(&self.text, self.caret)
+            self.word_left(self.caret)
         } else {
             prev_boundary(&self.text, self.caret)
         };
@@ -200,7 +219,7 @@ impl TextEdit {
         let to = if self.has_selection() && !extend {
             self.selection().1
         } else if word {
-            word_right(&self.text, self.caret)
+            self.word_right(self.caret)
         } else {
             next_boundary(&self.text, self.caret)
         };
@@ -223,6 +242,10 @@ impl TextEdit {
 
     /// Selects the word around a byte offset (double-click).
     pub fn select_word(&mut self, at: usize) {
+        if self.one_word {
+            self.select_all();
+            return;
+        }
         let at = at.min(self.text.len());
         let mut a = at;
         while a > 0 && !self.text[..a].ends_with(char::is_whitespace) {

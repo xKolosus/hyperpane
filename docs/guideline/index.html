@@ -144,7 +144,7 @@ footer p { max-width: none; }
 <header class="spec">
   <div class="spec-top">
     <span class="eyebrow">Rust UI toolkit · Windows · datasheet</span>
-    <span class="eyebrow">Rev. 2026-11-16 · main 570473f</span>
+    <span class="eyebrow">Rev. 2026-11-16 · main, after 739559a</span>
   </div>
   <h1>Hyperpane</h1>
   <p class="lede">A light, fast UI toolkit in Rust. The CPU draws by default and repaints only what changed; the GPU is kept for the few views that need it. The same drawing code also writes PDF.</p>
@@ -294,7 +294,7 @@ sequenceDiagram
           <dt>+0.58 MB</dt><dd>private memory for Chinese, Japanese and Korean</dd>
           <dt>IME</dt><dd>composition for CJK input, undo, clipboard, word jumps</dd>
         </dl>
-        <p class="uses">Not yet: styled runs (bold inside a line, links), right-to-left text, ellipsis for clipped labels.</p>
+        <p class="uses">Long labels end with “…” (or keep both ends, for paths). Not yet: styled runs (bold inside a line, links), right-to-left text.</p>
       </div>
     </article>
 
@@ -477,7 +477,6 @@ sequenceDiagram
         <tr><td><b>Video</b></td><td>Media, kiosks, training</td><td>Media Foundation: CPU path up to 720p, GPU path for larger</td><td class="n">1.5–2 weeks</td><td>0.5 ms to start; the decoder when a video opens</td></tr>
         <tr><td><b>Diagrams</b></td><td>Site plans, flows, SCADA, maps</td><td>A scene node with a spatial index, pan and zoom from a cached pixmap</td><td class="n">2–3 weeks</td><td>One cache pixmap the size of the node (4.2 MB at 1366×768)</td></tr>
         <tr><td><b>More widget kinds</b></td><td>Kanban, file managers, editors</td><td>Drag and drop, splitters, tree view, date picker, tabs</td><td class="n">days each <span class="tag e">estimate</span></td><td>—</td></tr>
-        <tr><td><b>Small fixes</b></td><td>Every app</td><td>Ellipsis for clipped labels; a password field treated as one word</td><td class="n">a day or two</td><td>—</td></tr>
         <tr><td><b>Low-end numbers</b></td><td>Deciding Direct2D or vello, honest claims</td><td>Run the benches on the ASUS F555L</td><td class="n">an afternoon</td><td>—</td></tr>
       </tbody>
     </table>
@@ -489,9 +488,8 @@ sequenceDiagram
     <span class="eyebrow">6 · Next</span>
     <h2>Proposed order</h2>
   </div>
-  <p class="callout">Screen readers, first on the list, are done (below). The rest is a proposal, to agree before building. Each step lands in small commits with picture tests, behaviour tests and its own numbers.</p>
+  <p class="callout">Screen readers and the two small fixes (ellipsis, password fields as one word) are done. The rest is a proposal, to agree before building. Each step lands in small commits with picture tests, behaviour tests and its own numbers.</p>
   <ol class="order">
-    <li><b>The two small fixes:</b> ellipsis, and password fields as one word.</li>
     <li><b>Demos that open new sectors, each with its own look:</b> a car dashboard (arcs, needles, smooth motion), a trading terminal (hundreds of cells changing every second), a code editor (forces styled runs), a Kanban board (drag and drop), a SCADA panel (diagrams, clicks on shapes).</li>
     <li><b>GPU layers with Direct2D</b>, after the F555L is measured.</li>
     <li><b>macOS and Linux</b>, the largest step.</li>

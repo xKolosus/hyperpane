@@ -12,12 +12,12 @@ Window "Mail" FOCUSED
   Button "Sent" @221,54 50x28
   Button "Archive" @277,54 67x28
   ListBox "Messages" @68,93 380x675
-    ListBoxOption "LG, Laura Gómez, 09:41, Kitchen tiles: delivery moved to Thursday, The supplier called this morning: the 60×60 porcelain tiles for the se" selected 1/6 @68,93 380x78
+    ListBoxOption "LG, Laura Gómez, 09:41, Kitchen tiles: delivery moved to Thursday, The supplier called this morning: the 60×60 porcelain tiles for the second-floor kitchen will now arrive on Thursday between 8 and 10, not Wednesday. They apologised and will waive the delivery fee." selected 1/6 @68,93 380x78
     ListBoxOption "NR, Northwind Renovations, 08:15, Quote 2026-0142 accepted, Good morning," 2/6 @68,171 380x78
-    ListBoxOption "CE, Coho Electrics, Yesterday, Re: rewiring schedule, We can start the rewiring on the 24th if the plasterers are done by th" 3/6 @68,249 380x78
-    ListBoxOption "B, Bank, Yesterday, Payment received: 4,118.40, A payment of 4,118.40 from Contoso Builders has been credited to your " 4/6 @68,327 380x78
-    ListBoxOption "MR, Mario Rossi, Mon, Photos from the site visit, Attached are the photos from Monday's visit. The damp patch behind the" 5/6 @68,405 380x78
-    ListBoxOption "A, Accountant, Mon, Quarterly VAT figures, Please send the purchase invoices for the quarter by Friday so I can p" 6/6 @68,483 380x78
+    ListBoxOption "CE, Coho Electrics, Yesterday, Re: rewiring schedule, We can start the rewiring on the 24th if the plasterers are done by then. Two electricians, three days. The consumer unit will be swapped on the last day, so the power will be off for about four hours." 3/6 @68,249 380x78
+    ListBoxOption "B, Bank, Yesterday, Payment received: 4,118.40, A payment of 4,118.40 from Contoso Builders has been credited to your account ending 0412." 4/6 @68,327 380x78
+    ListBoxOption "MR, Mario Rossi, Mon, Photos from the site visit, Attached are the photos from Monday's visit. The damp patch behind the boiler is worse than we thought; I would add a line for the extra plaster work before we send the final invoice." 5/6 @68,405 380x78
+    ListBoxOption "A, Accountant, Mon, Quarterly VAT figures, Please send the purchase invoices for the quarter by Friday so I can prepare the VAT return. Electronic copies are fine." 6/6 @68,483 380x78
   ScrollView @449,40 917x728
     Label value="Kitchen tiles: delivery moved to Thursday" @481,64 853x38
     Label value="Laura Gómez  ·  09:41" @481,120 774x16
