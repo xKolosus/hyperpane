@@ -1,6 +1,13 @@
 //! The CPU backend of [`Canvas`]: tiny-skia (BSD-3) for paths and images, plus our own glyph
-//! cache: outlines from ttf-parser are filled by tiny-skia once per (font, glyph, pixel
-//! size, quarter-pixel offset) and then blended as coverage masks.
+//! cache: outlines are filled by tiny-skia once per (font, glyph, pixel size, quarter-pixel
+//! offset) and then blended as coverage masks.
+//!
+//! Text quality is set by [`TextRendering`], the same on every operating system: outlines
+//! hinted by skrifa's automatic hinter
+//! so stems and the x-height land on whole pixels, and optionally sub-pixel (LCD) coverage,
+//! one value per colour channel, smoothed with FreeType's default LCD filter. The platform
+//! layer only says what the screen wants (sub-pixel order, contrast); the defaults are fixed
+//! so pictures are the same on every machine.
 //!
 //! The target can be BGRA (the window's DIB section, so presenting is a plain `BitBlt`) or
 //! RGBA (PNG output): `swap_rb` swaps red and blue at this boundary only.
@@ -10,7 +17,7 @@ use crate::text::{Font, TextRun};
 use crate::widgets::Ui;
 use std::time::Instant;
 use rustybuzz::ttf_parser::{GlyphId, OutlineBuilder};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use tiny_skia as sk;
@@ -18,23 +25,148 @@ use tiny_skia as sk;
 /// Horizontal sub-pixel positions per pixel in the glyph cache.
 const SUBPX: f32 = 4.0;
 
+/// Whether glyph outlines are fitted to the pixel grid before they are filled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hinting {
+    /// The exact outline: soft at small sizes on a 100 % screen, right at 200 %.
+    None,
+    /// Vertical fitting (baseline, x-height, horizontal stems on whole pixels), horizontal
+    /// positions and advances untouched, as FreeType's light mode and DirectWrite's natural
+    /// mode do.
+    #[default]
+    Light,
+}
+
+/// Sub-pixel (LCD) text: coverage per colour channel, for the screen's stripe order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Subpixel {
+    /// Grayscale coverage: any screen, any background, rotated or scaled text.
+    #[default]
+    None,
+    /// Red, green, blue from left to right (most LCD monitors).
+    Rgb,
+    /// Blue, green, red.
+    Bgr,
+}
+
+/// How text is rasterised: [`set_text_rendering`] changes it for this thread.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextRendering {
+    pub hinting: Hinting,
+    pub subpixel: Subpixel,
+    /// How much light coverage is lifted so small text keeps its weight (0: none, 0.25:
+    /// the default, 0.5: strong).
+    pub contrast: f32,
+    /// Sizes above this many device pixels are not hinted (they gain nothing from it).
+    pub hint_max_px: f32,
+}
+
+impl Default for TextRendering {
+    fn default() -> TextRendering {
+        TextRendering { hinting: Hinting::Light, subpixel: Subpixel::None, contrast: 0.25, hint_max_px: 48.0 }
+    }
+}
+
+thread_local! {
+    static RENDERING: Cell<TextRendering> = Cell::new(TextRendering::default());
+}
+
+/// Sets how text is rasterised on this thread (the window's), clearing the glyph cache when
+/// it changes. The platform calls it with what the screen wants; tests keep the default.
+pub fn set_text_rendering(r: TextRendering) {
+    if RENDERING.with(|c| c.replace(r)) != r {
+        clear_glyph_cache();
+    }
+}
+
+/// How text is rasterised on this thread.
+pub fn text_rendering() -> TextRendering {
+    RENDERING.with(|c| c.get())
+}
+
 pub struct GlyphBitmap {
     left: i32,
     top: i32,
     w: i32,
     h: i32,
+    /// Coverage per pixel, or per pixel and channel (red, green, blue) when `lcd`.
     cov: Vec<u8>,
+    lcd: bool,
 }
 
 type GlyphKey = (Font, u16, u32, u8);
 
 thread_local! {
     static GLYPHS: RefCell<HashMap<GlyphKey, Rc<GlyphBitmap>>> = RefCell::new(HashMap::new());
+    /// skrifa's outlines per font, and hinting instances per (font, size, LCD).
+    static OUTLINES: RefCell<HashMap<Font, skrifa::OutlineGlyphCollection<'static>>> = RefCell::new(HashMap::new());
+    static HINTERS: RefCell<HashMap<(Font, u32, bool), Option<skrifa::outline::HintingInstance>>> = RefCell::new(HashMap::new());
 }
 
-/// Drop every cached glyph bitmap (after a DPI change).
+/// Drop every cached glyph bitmap (after a DPI or text-rendering change).
 pub fn clear_glyph_cache() {
     GLYPHS.with(|g| g.borrow_mut().clear());
+}
+
+/// A skrifa pen building a tiny-skia path: pixels, y down, shifted by (ox, oy).
+struct HintedPen<'p> {
+    pb: &'p mut sk::PathBuilder,
+    sx: f32,
+    ox: f32,
+    oy: f32,
+}
+
+impl skrifa::outline::OutlinePen for HintedPen<'_> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.pb.move_to(x * self.sx + self.ox, -y + self.oy);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.pb.line_to(x * self.sx + self.ox, -y + self.oy);
+    }
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.pb.quad_to(cx * self.sx + self.ox, -cy + self.oy, x * self.sx + self.ox, -y + self.oy);
+    }
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        let (sx, ox, oy) = (self.sx, self.ox, self.oy);
+        self.pb.cubic_to(cx0 * sx + ox, -cy0 + oy, cx1 * sx + ox, -cy1 + oy, x * sx + ox, -y + oy);
+    }
+    fn close(&mut self) {
+        self.pb.close();
+    }
+}
+
+/// The glyph's hinted outline at `px` pixels, its x scaled by `sx` and shifted by (ox, oy);
+/// `None` when the font cannot be hinted (the caller uses the exact outline).
+fn hinted_outline(font: Font, id: u16, px: f32, lcd: bool, sx: f32, ox: f32, oy: f32) -> Option<sk::Path> {
+    use skrifa::outline::{DrawSettings, HintingInstance, SmoothMode, Target};
+    use skrifa::prelude::{LocationRef, Size};
+    use skrifa::MetadataProvider;
+    OUTLINES.with(|o| {
+        let mut o = o.borrow_mut();
+        if !o.contains_key(&font) {
+            let r = skrifa::FontRef::from_index(font.bytes(), font.index()).ok()?;
+            o.insert(font, r.outline_glyphs());
+        }
+        let outlines = o.get(&font)?;
+        let glyph = outlines.get(skrifa::GlyphId::new(id as u32))?;
+        HINTERS.with(|h| {
+            let mut h = h.borrow_mut();
+            let key = (font, (px * 64.0).round() as u32, lcd);
+            let hinter = h.entry(key).or_insert_with(|| {
+                let mode = if lcd { SmoothMode::Lcd } else { SmoothMode::Light };
+                let target = Target::Smooth { mode, symmetric_rendering: true, preserve_linear_metrics: true };
+                // skrifa's automatic hinter: a third of the cost of running the font's own
+                // TrueType instructions (2 vs 7 ms on a cold first frame of the order form),
+                // the same look, and it also hints fonts that carry no instructions.
+                let options = skrifa::outline::HintingOptions { engine: skrifa::outline::Engine::Auto(None), target };
+                HintingInstance::new(outlines, Size::new(px), LocationRef::default(), options).ok()
+            });
+            let hinter = hinter.as_ref()?;
+            let mut pb = sk::PathBuilder::new();
+            glyph.draw(DrawSettings::hinted(hinter, false), &mut HintedPen { pb: &mut pb, sx, ox, oy }).ok()?;
+            pb.finish()
+        })
+    })
 }
 
 pub fn glyph_cache_len() -> usize {
@@ -95,41 +227,69 @@ impl OutlineBuilder for PathOutline<'_> {
 }
 
 fn rasterize(font: Font, id: u16, px: f32, sub: u8) -> GlyphBitmap {
-    let empty = GlyphBitmap { left: 0, top: 0, w: 0, h: 0, cov: Vec::new() };
-    let face = font.ttf();
-    let Some(bb) = face.glyph_bounding_box(GlyphId(id)) else { return empty };
-    let s = px / face.units_per_em() as f32;
+    let empty = GlyphBitmap { left: 0, top: 0, w: 0, h: 0, cov: Vec::new(), lcd: false };
+    let r = text_rendering();
+    let lcd = r.subpixel != Subpixel::None;
     let off = sub as f32 / SUBPX;
-    let left = (bb.x_min as f32 * s + off).floor() as i32 - 1;
-    let right = (bb.x_max as f32 * s + off).ceil() as i32 + 1;
-    let top = (-(bb.y_max as f32) * s).floor() as i32 - 1;
-    let bottom = (-(bb.y_min as f32) * s).ceil() as i32 + 1;
-    let (w, h) = (right - left, bottom - top);
-    let Some(mut pm) = sk::Pixmap::new(w.max(1) as u32, h.max(1) as u32) else { return empty };
-    let mut pb = sk::PathBuilder::new();
-    face.outline_glyph(GlyphId(id), &mut Outline { pb: &mut pb, s, ox: off - left as f32, oy: -top as f32 });
-    let Some(path) = pb.finish() else { return empty };
+    // The outline in pixels, y down, the baseline at 0, shifted by the sub-pixel offset.
+    let hinted = if r.hinting == Hinting::Light && px <= r.hint_max_px { hinted_outline(font, id, px, lcd, 1.0, off, 0.0) } else { None };
+    let path = match hinted {
+        Some(p) => p,
+        None => {
+            let face = font.ttf();
+            let s = px / face.units_per_em() as f32;
+            let mut pb = sk::PathBuilder::new();
+            face.outline_glyph(GlyphId(id), &mut Outline { pb: &mut pb, s, ox: off, oy: 0.0 });
+            let Some(p) = pb.finish() else { return empty };
+            p
+        }
+    };
+    let b = path.bounds();
+    let left = b.left().floor() as i32 - 1;
+    let right = b.right().ceil() as i32 + 1;
+    let top = b.top().floor() as i32 - 1;
+    let bottom = b.bottom().ceil() as i32 + 1;
+    let (w, h) = ((right - left).max(1), (bottom - top).max(1));
+    // LCD: three samples per pixel across, filtered so no colour fringe is too strong.
+    let sx = if lcd { 3 } else { 1 };
+    let Some(mut pm) = sk::Pixmap::new((w * sx) as u32, h as u32) else { return empty };
+    let ts = sk::Transform::from_row(sx as f32, 0.0, 0.0, 1.0, -(left * sx) as f32, -top as f32);
     let mut paint = sk::Paint::default();
     paint.set_color_rgba8(255, 255, 255, 255);
     paint.anti_alias = true;
-    pm.fill_path(&path, &paint, sk::FillRule::Winding, sk::Transform::identity(), None);
-    // A light gamma lift so small dark-on-light text keeps its weight, as Windows does.
-    let cov = pm.data().chunks_exact(4).map(|p| GAMMA[p[3] as usize]).collect();
-    GlyphBitmap { left, top, w, h, cov }
-}
-
-static GAMMA: [u8; 256] = {
-    let mut t = [0u8; 256];
-    let mut i = 0;
-    while i < 256 {
-        // c' = c + 0.25·c·(1 − c), in integers.
-        let c = i as u32;
-        let v = c + c * (255 - c) / (255 * 4);
-        t[i] = if v > 255 { 255 } else { v as u8 };
-        i += 1;
+    pm.fill_path(&path, &paint, sk::FillRule::Winding, ts, None);
+    // A gamma lift so small dark-on-light text keeps its weight: c' = c + k·c·(1 − c).
+    let k = (r.contrast.clamp(0.0, 1.0) * 256.0) as u32;
+    let lift = |c: u32| (c + c * (255 - c) * k / (255 * 256)).min(255) as u8;
+    if !lcd {
+        let cov = pm.data().chunks_exact(4).map(|p| lift(p[3] as u32)).collect();
+        return GlyphBitmap { left, top, w, h, cov, lcd: false };
     }
-    t
-};
+    // FreeType's default LCD filter (0x08 0x4D 0x56 0x4D 0x08), over each row's samples.
+    const F: [u32; 5] = [8, 77, 86, 77, 8];
+    let n = (w * sx) as usize;
+    let mut cov = Vec::with_capacity((w * h * 3) as usize);
+    let mut row = vec![0u32; n];
+    for y in 0..h as usize {
+        for (i, p) in pm.data()[y * n * 4..(y + 1) * n * 4].chunks_exact(4).enumerate() {
+            row[i] = p[3] as u32;
+        }
+        let at = |i: isize| if i >= 0 && (i as usize) < n { row[i as usize] } else { 0 };
+        for x in 0..w as usize {
+            let mut ch = [0u8; 3];
+            for (c, slot) in ch.iter_mut().enumerate() {
+                let i = (x * 3 + c) as isize;
+                let v: u32 = (0..5).map(|t| F[t] * at(i + t as isize - 2)).sum::<u32>() / 256;
+                *slot = lift(v.min(255));
+            }
+            if r.subpixel == Subpixel::Bgr {
+                ch.swap(0, 2);
+            }
+            cov.extend_from_slice(&ch);
+        }
+    }
+    GlyphBitmap { left, top, w, h, cov, lcd: true }
+}
 
 fn glyph(font: Font, id: u16, px: f32, sub: u8) -> Rc<GlyphBitmap> {
     let key = (font, id, (px * 64.0).round() as u32, sub);
@@ -244,6 +404,30 @@ impl<'a> SkiaCanvas<'a> {
         let s = if self.swap { [c.b as u32, c.g as u32, c.r as u32] } else { [c.r as u32, c.g as u32, c.b as u32] };
         let ca = c.a as u32;
         let data = self.pix.data_mut();
+        if bm.lcd {
+            // One coverage per channel (red, green, blue), blended channel by channel: the
+            // target is opaque (the window's buffer), so its alpha stays as it is.
+            let order: [usize; 3] = if self.swap { [2, 1, 0] } else { [0, 1, 2] };
+            for y in y0..y1 {
+                let row = &bm.cov[((y - oy) * bm.w * 3) as usize..][..(bm.w * 3) as usize];
+                let line = &mut data[y as usize * stride..][..stride];
+                for x in x0..x1 {
+                    let cv = &row[((x - ox) * 3) as usize..][..3];
+                    if cv == [0, 0, 0] {
+                        continue;
+                    }
+                    let px = &mut line[x as usize * 4..][..4];
+                    let mut amax = 0;
+                    for i in 0..3 {
+                        let a = cv[order[i]] as u32 * ca / 255;
+                        amax = amax.max(a);
+                        px[i] = ((s[i] * a + px[i] as u32 * (255 - a) + 127) / 255) as u8;
+                    }
+                    px[3] = (amax + (px[3] as u32 * (255 - amax) + 127) / 255) as u8;
+                }
+            }
+            return;
+        }
         for y in y0..y1 {
             let row = &bm.cov[((y - oy) * bm.w) as usize..][..bm.w as usize];
             let line = &mut data[y as usize * stride..][..stride];

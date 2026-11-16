@@ -588,6 +588,31 @@ fn ime_string(himc: HIMC, kind: u32) -> String {
     }
 }
 
+/// What this screen wants for text, from Windows' font smoothing settings (ClearType on or
+/// off, stripe order, contrast). The drawing itself is the platform-free one in `skia`.
+fn screen_text_rendering() -> crate::skia::TextRendering {
+    use crate::skia::{Subpixel, TextRendering};
+    let mut r = TextRendering::default();
+    unsafe {
+        let mut on: i32 = 0;
+        let mut kind: u32 = 0;
+        let mut order: u32 = 1;
+        let mut contrast: u32 = 1400;
+        SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &mut on as *mut i32 as *mut _, 0);
+        SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &mut kind as *mut u32 as *mut _, 0);
+        SystemParametersInfoW(SPI_GETFONTSMOOTHINGORIENTATION, 0, &mut order as *mut u32 as *mut _, 0);
+        SystemParametersInfoW(SPI_GETFONTSMOOTHINGCONTRAST, 0, &mut contrast as *mut u32 as *mut _, 0);
+        // Remote Desktop compresses the picture: coloured fringes only hurt there.
+        let remote = GetSystemMetrics(SM_REMOTESESSION) != 0;
+        if on != 0 && kind == FE_FONTSMOOTHINGCLEARTYPE && !remote {
+            r.subpixel = if order == 0 { Subpixel::Bgr } else { Subpixel::Rgb };
+        }
+        // Windows' contrast runs 1000 to 2200 (1400 by default): the default keeps ours.
+        r.contrast = (0.25 * contrast as f32 / 1400.0).clamp(0.0, 0.5);
+    }
+    r
+}
+
 unsafe fn state(hwnd: HWND) -> Option<&'static mut Win> {
     (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Win).as_mut()
 }
@@ -650,6 +675,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let m = &mut *(lp as *mut MINMAXINFO);
             m.ptMinTrackSize = POINT { x: (st.min_size.0 * st.scale) as i32, y: (st.min_size.1 * st.scale) as i32 };
             return 0;
+        }
+        WM_SETTINGCHANGE => {
+            // ClearType turned on or off, or tuned: draw the text again the new way.
+            let r = screen_text_rendering();
+            if r != crate::skia::text_rendering() {
+                crate::skia::set_text_rendering(r);
+                st.ui.damage_all();
+                st.update();
+            }
         }
         WM_DPICHANGED => {
             st.scale = (wp >> 16 & 0xFFFF) as f32 / 96.0;
@@ -876,6 +910,9 @@ pub fn run(opts: Options, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
 /// `run`, starting fullscreen or as a kiosk (see [`WindowMode`]).
 pub fn run_mode(opts: Options, mode: WindowMode, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
     let t0 = Instant::now();
+    // Windows' first font-smoothing query costs tens of milliseconds (90 ms seen on the dev
+    // PC): ask on another thread while the window is created, and wait just before drawing.
+    let text_settings = std::thread::spawn(screen_text_rendering);
     let mark = |name: &'static str| MARKS.with(|m| m.borrow_mut().push((name, t0.elapsed().as_secs_f64() * 1000.0)));
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -953,6 +990,8 @@ pub fn run_mode(opts: Options, mode: WindowMode, ui: Ui, bar: TitleBar, app: Box
         if mode != WindowMode::Normal {
             (*ptr).apply_mode(mode);
         }
+        crate::skia::set_text_rendering(text_settings.join().unwrap_or_default());
+        mark("text_settings");
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         (*ptr).resize(rc.right, rc.bottom);

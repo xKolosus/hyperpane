@@ -174,6 +174,26 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   so word lengths and spaces are not revealed. `TextEdit::one_word`, set by
   `Field::password()`.
 
+## Text quality: hinting and sub-pixel text
+
+- Platform-free, in `skia`: glyph outlines are hinted by skrifa's automatic hinter
+  (vertical fitting only, as FreeType's light mode and DirectWrite's natural mode: baselines,
+  x-height and horizontal stems on whole pixels; advances and layout unchanged), and drawn
+  as grayscale or as sub-pixel (LCD) coverage per colour channel with FreeType's default
+  LCD filter, blended channel by channel.
+- `skia::TextRendering { hinting: Hinting::{None, Light}, subpixel: Subpixel::{None, Rgb,
+  Bgr}, contrast, hint_max_px }`, `set_text_rendering`, `text_rendering`; a change clears
+  the glyph cache. The default (light hinting, grayscale, contrast 0.25, hinting up to
+  48 px) is fixed, so picture tests are the same on every machine.
+- The platform only says what the screen wants: on Windows, ClearType on or off, the stripe
+  order and the contrast from `SystemParametersInfo`, read on a thread while the window is
+  created (the first query costs up to 90 ms), again on `WM_SETTINGCHANGE`; no sub-pixel
+  over Remote Desktop. A macOS or Linux backend fills the same struct.
+- Cost on the dev PC (interleaved runs): hinting none measurable; sub-pixel about +4 ms on
+  the first render (each glyph drawn three times wider and filtered), nothing after (cached).
+  exe +0.6 MB (skrifa, already used by the PDF feature).
+- Not yet: sub-pixel text on a transparent layer (none exists yet; it will use grayscale).
+
 ## Next on main
 
 GPU layers for the heaviest panels. The editable grid stays on

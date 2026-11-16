@@ -566,3 +566,32 @@ fn labels_too_long_for_their_box_end_with_an_ellipsis() {
     let (_, pm) = render_offscreen(&mut ui, 400, 440, 2.0);
     check("ellipsis_2x", &pm);
 }
+
+/// Text as the screen draws it with ClearType on (sub-pixel, RGB stripes) and light hinting,
+/// next to grayscale; the picture tests otherwise keep the fixed default (grayscale), so they
+/// are the same on every machine whatever its settings.
+#[test]
+fn subpixel_text_has_coloured_edges_and_a_change_clears_the_glyph_cache() {
+    use hyperpane::skia::{glyph_cache_len, set_text_rendering, Subpixel, TextRendering};
+    let f = screen::fonts();
+    let build = || {
+        let mut ui = Ui::new(screen::theme());
+        let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)).pad_all(10.0).gap(4.0).fill(Color::WHITE));
+        for (t, size) in [("Northwind Renovations Ltd. 17,028.18", 12.0), ("Northwind Renovations Ltd. 17,028.18", 14.0), ("Añadir línea — ¿Qué? «sí»", 17.0)] {
+            ui.text(col, Label::new(t, f.sans, size, screen::INK), Style::new());
+        }
+        ui.text(col, Label::new("Light on dark: Tile adhesive C2TE", f.sans, 14.0, Color::WHITE), Style::new().fill(screen::BAR).pad(6.0, 3.0, 6.0, 3.0));
+        ui
+    };
+    let _ = render_offscreen(&mut build(), 330, 110, 1.0);
+    assert!(glyph_cache_len() > 0);
+    set_text_rendering(TextRendering { subpixel: Subpixel::Rgb, ..TextRendering::default() });
+    assert_eq!(glyph_cache_len(), 0, "glyphs drawn the old way are dropped");
+    let mut ui = build();
+    let (_, pm) = render_offscreen(&mut ui, 330, 110, 1.0);
+    // Sub-pixel coverage: some text pixels are coloured (red and blue differ).
+    let fringe = pm.data().chunks(4).filter(|p| p[0].abs_diff(p[2]) > 40).count();
+    assert!(fringe > 100, "coloured edges: {fringe}");
+    set_text_rendering(TextRendering::default());
+    check("text_subpixel", &pm);
+}

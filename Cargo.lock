@@ -220,6 +220,7 @@ dependencies = [
  "krilla",
  "png",
  "rustybuzz",
+ "skrifa",
  "tiny-skia",
  "windows-sys",
 ]

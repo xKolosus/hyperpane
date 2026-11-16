@@ -19,6 +19,8 @@ tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "
 rustybuzz = "0.20.1"
 # MIT OR Apache-2.0.
 png = "0.18"
+# MIT OR Apache-2.0. Hinted glyph outlines (TrueType instructions, or its automatic hinter).
+skrifa = { version = "0.42", default-features = false, features = ["std"] }
 # MIT OR Apache-2.0.
 krilla = { version = "0.8", optional = true }
 # MIT OR Apache-2.0. The accessibility tree, and its UI Automation provider on Windows.
