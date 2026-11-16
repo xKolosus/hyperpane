@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-16T22:51:31",
+ "generated": "2026-11-16T23:30:54",
  "machine": {
   "name": "dev PC",
   "cpu": "Intel Core i5-8600K (6 cores)",
@@ -2648,27 +2648,11 @@
    "source": "out/gpu-selftest.json",
    "note": "hyperpane-motion --gpu-selftest (feature gpu): a real window; the policy promotes panels to Direct2D layers placed by DirectComposition; frame rate and window-thread costs before and after",
    "latest": {
-    "commit": "155b3b5+dirty",
+    "commit": "e5d1d77",
     "device": "ready",
     "adapter": "NVIDIA GeForce GTX 1070 Ti",
-    "device_create_ms": 235.1,
+    "device_create_ms": 145.2,
     "layers": [
-     {
-      "node": "Flow field · 2,000 particles",
-      "at": [
-       477,
-       75,
-       412,
-       307
-      ],
-      "node_px": [
-       477,
-       75,
-       412,
-       307
-      ],
-      "exact": true
-     },
      {
       "node": "Interference · 5,184 cells",
       "at": [
@@ -2680,6 +2664,22 @@
       "node_px": [
        928,
        437,
+       412,
+       307
+      ],
+      "exact": true
+     },
+     {
+      "node": "Flow field · 2,000 particles",
+      "at": [
+       477,
+       75,
+       412,
+       307
+      ],
+      "node_px": [
+       477,
+       75,
        412,
        307
       ],
@@ -2690,41 +2690,106 @@
      {
       "node": "Easing",
       "state": "Cpu",
-      "cpu_median_ms": 0.25
+      "cpu_median_ms": 0.26
      },
      {
       "node": "Flow field · 2,000 particles",
       "state": "Gpu",
-      "cpu_median_ms": 6.22
+      "cpu_median_ms": 5.96
      },
      {
       "node": "Morphing bars",
       "state": "Cpu",
-      "cpu_median_ms": 1.13
+      "cpu_median_ms": 1.11
      },
      {
       "node": "Gauges",
       "state": "Cpu",
-      "cpu_median_ms": 0.89
+      "cpu_median_ms": 0.69
      },
      {
       "node": "Curves · 1,200 points",
       "state": "Cpu",
-      "cpu_median_ms": 1.51
+      "cpu_median_ms": 1.58
      },
      {
       "node": "Interference · 5,184 cells",
       "state": "Gpu",
-      "cpu_median_ms": 5.5
+      "cpu_median_ms": 5.64
      }
     ],
-    "presents": 154,
-    "frames": 182,
-    "render_ms_median_cpu_only": 18.46,
-    "render_ms_median_with_gpu_layers": 6.01,
-    "gpu_layers_ms_median": 5.69,
-    "fps_cpu_only": 28.8,
-    "fps_with_gpu_layers": 57.6
+    "presents": 420,
+    "frames": 390,
+    "render_ms_median_cpu_only": 18.2,
+    "render_ms_median_with_gpu_layers": 6.23,
+    "gpu_layers_ms_median": 5.67,
+    "fps_cpu_only": 29.3,
+    "fps_with_gpu_layers": 50.1,
+    "all_checks_ok": true,
+    "checks": [
+     {
+      "step": "before_dialog",
+      "ok": true,
+      "t": 4.07,
+      "device": "ready",
+      "layers": [
+       "Interference · 5,184 cells",
+       "Flow field · 2,000 particles"
+      ],
+      "flow_field": "Gpu"
+     },
+     {
+      "step": "dialog_open",
+      "ok": true,
+      "t": 4.87,
+      "device": "ready",
+      "layers": [
+       "Interference · 5,184 cells"
+      ],
+      "flow_field": "Frozen"
+     },
+     {
+      "step": "dialog_closed",
+      "ok": true,
+      "t": 6.07,
+      "device": "ready",
+      "layers": [
+       "Interference · 5,184 cells",
+       "Flow field · 2,000 particles"
+      ],
+      "flow_field": "Gpu"
+     },
+     {
+      "step": "device_lost_at",
+      "ok": true,
+      "t": 6.37,
+      "device": "ready",
+      "layers": [
+       "Interference · 5,184 cells",
+       "Flow field · 2,000 particles"
+      ],
+      "flow_field": "Gpu"
+     },
+     {
+      "step": "after_loss",
+      "ok": true,
+      "t": 6.58,
+      "device": "none",
+      "layers": [],
+      "flow_field": "Wanting"
+     },
+     {
+      "step": "after_retry",
+      "ok": true,
+      "t": 9.58,
+      "device": "ready",
+      "layers": [
+       "Interference · 5,184 cells",
+       "Flow field · 2,000 particles"
+      ],
+      "flow_field": "Gpu"
+     }
+    ]
    }
   }
  },
