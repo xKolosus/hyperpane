@@ -24,6 +24,9 @@ and in a document.
 **How it works, how it uses the CPU and GPU, and how it compares with GPUI and Slint:
 [`docs/wiki`](docs/wiki/README.md).**
 
+**Building an app with it (set up, layout, widgets, events, drawing, testing, shipping):
+[`docs/guide.md`](docs/guide.md).**
+
 First measurements against Slint and a bare Win32 window: `docs/first-measurements.md`.
 Used by InvoiceApp: the measured Factura screen (`tools\hyperpane-factura`) and, from the branch
 `stage1-editor`, the document editor (`crates\invoiceapp-ui-hp`, `invoiceapp-slint.exe --ui hyperpane`).
