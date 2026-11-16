@@ -1,0 +1,994 @@
+{
+ "generated": "2026-11-16T22:10:32",
+ "machine": {
+  "name": "dev PC",
+  "cpu": "Intel Core i5-8600K (6 cores)",
+  "gpu": "NVIDIA GeForce GTX 1070 Ti",
+  "os": "Windows 10 Pro 19045",
+  "display": "one monitor at 100 %"
+ },
+ "pending": [
+  "ASUS F555L (Intel HD 5500), the low end: not measured yet"
+ ],
+ "startup": {
+  "source": "out/bench.jsonl.summary.json",
+  "note": "scripts/bench.ps1: medians of the runs",
+  "first_frame_ms": 85.878,
+  "first_render_ms": 7.611,
+  "idle_private_mb": 7.004,
+  "idle_working_set_mb": 14.203,
+  "exe_mb": 2.011,
+  "key_to_present_median_ms": 0.578,
+  "key_to_present_p95_ms": 0.736,
+  "key_render_median_ms": 0.153,
+  "key_pixels_median": 19662,
+  "repaint_1366x768_median_ms": 2.74,
+  "repaint_1920x1080_median_ms": 3.897,
+  "repaint_3840x2160_200pct_median_ms": 12.401,
+  "chart_392x210_median_ms": 0.362,
+  "chart_3840x2160_200pct_median_ms": 13.652,
+  "runs": 7,
+  "label": "dev PC (i5-8600K)"
+ },
+ "demos": {
+  "car": {
+   "source": "out/car.jsonl",
+   "note": "hyperpane-car --bench: 600 frames of the scripted drive; first row before cached gauge faces",
+   "latest": {
+    "bench": "hyperpane-car 1",
+    "1366x768_layers": [
+     {
+      "node": "Speed 112 km/h",
+      "state": "Cpu",
+      "median_ms": 0.91,
+      "drawn": 60
+     },
+     {
+      "node": "2885 rpm, gear 6",
+      "state": "Cpu",
+      "median_ms": 0.82,
+      "drawn": 60
+     }
+    ],
+    "1366x768_first_render_ms": 12.85,
+    "1366x768_frame_median_ms": 2.54,
+    "1366x768_frame_p95_ms": 40.81,
+    "1366x768_frame_max_ms": 101.05,
+    "1366x768_repainted_pct": 58.3,
+    "1920x1080_layers": [
+     {
+      "node": "Speed 112 km/h",
+      "state": "Cpu",
+      "median_ms": 1.75,
+      "drawn": 60
+     },
+     {
+      "node": "Fuel",
+      "state": "Cpu",
+      "median_ms": 0.08,
+      "drawn": 60
+     },
+     {
+      "node": "2885 rpm, gear 6",
+      "state": "Cpu",
+      "median_ms": 1.58,
+      "drawn": 60
+     }
+    ],
+    "1920x1080_first_render_ms": 22.95,
+    "1920x1080_frame_median_ms": 8.61,
+    "1920x1080_frame_p95_ms": 61.71,
+    "1920x1080_frame_max_ms": 124.9,
+    "1920x1080_repainted_pct": 84.0
+   },
+   "first": {
+    "bench": "hyperpane-car 1",
+    "1366x768_first_render_ms": 9.23,
+    "1366x768_frame_median_ms": 7.06,
+    "1366x768_frame_p95_ms": 12.77,
+    "1366x768_frame_max_ms": 45.99,
+    "1366x768_repainted_pct": 58.3,
+    "1920x1080_first_render_ms": 15.58,
+    "1920x1080_frame_median_ms": 15.97,
+    "1920x1080_frame_p95_ms": 18.45,
+    "1920x1080_frame_max_ms": 29.16,
+    "1920x1080_repainted_pct": 84.0
+   },
+   "runs": 7
+  },
+  "trading": {
+   "source": "out/trading.jsonl",
+   "note": "hyperpane-trading --bench: 600 frames, ~400 price updates a second; early rows before the chart's damage strips",
+   "latest": {
+    "bench": "hyperpane-trading 1",
+    "1366x768_layers": [
+     {
+      "node": "Chart",
+      "state": "Cpu",
+      "median_ms": 0.31,
+      "drawn": 60
+     },
+     {
+      "node": "Order book",
+      "state": "Cpu",
+      "median_ms": 0.49,
+      "drawn": 60
+     },
+     {
+      "node": "Trades",
+      "state": "Cpu",
+      "median_ms": 0.36,
+      "drawn": 60
+     }
+    ],
+    "1366x768_first_render_ms": 10.41,
+    "1366x768_frame_median_ms": 2.58,
+    "1366x768_frame_p95_ms": 22.38,
+    "1366x768_frame_max_ms": 43.45,
+    "1366x768_repainted_pct": 28.0,
+    "1920x1080_layers": [
+     {
+      "node": "Chart",
+      "state": "Cpu",
+      "median_ms": 0.45,
+      "drawn": 60
+     },
+     {
+      "node": "Order book",
+      "state": "Cpu",
+      "median_ms": 0.62,
+      "drawn": 60
+     },
+     {
+      "node": "Trades",
+      "state": "Cpu",
+      "median_ms": 0.37,
+      "drawn": 60
+     }
+    ],
+    "1920x1080_first_render_ms": 51.74,
+    "1920x1080_frame_median_ms": 3.18,
+    "1920x1080_frame_p95_ms": 39.57,
+    "1920x1080_frame_max_ms": 86.9,
+    "1920x1080_repainted_pct": 20.6
+   },
+   "first": {
+    "bench": "hyperpane-trading 1",
+    "1366x768_first_render_ms": 8.04,
+    "1366x768_frame_median_ms": 1.65,
+    "1366x768_frame_p95_ms": 4.84,
+    "1366x768_frame_max_ms": 10.03,
+    "1366x768_repainted_pct": 19.9,
+    "1920x1080_first_render_ms": 7.1,
+    "1920x1080_frame_median_ms": 1.88,
+    "1920x1080_frame_p95_ms": 7.99,
+    "1920x1080_frame_max_ms": 21.99,
+    "1920x1080_repainted_pct": 14.5
+   },
+   "runs": 8
+  },
+  "motion": {
+   "source": "out/motion.jsonl",
+   "note": "hyperpane-motion --bench: six animated panels, the CPU's limit",
+   "latest": {
+    "bench": "hyperpane-motion 1",
+    "1366x768_layers": [
+     {
+      "node": "Easing",
+      "state": "Cpu",
+      "median_ms": 0.26,
+      "drawn": 60
+     },
+     {
+      "node": "Flow field · 2,000 particles",
+      "state": "Wanting",
+      "median_ms": 5.9,
+      "drawn": 60
+     },
+     {
+      "node": "Morphing bars",
+      "state": "Cpu",
+      "median_ms": 1.23,
+      "drawn": 60
+     },
+     {
+      "node": "Gauges",
+      "state": "Cpu",
+      "median_ms": 1.02,
+      "drawn": 60
+     },
+     {
+      "node": "Curves · 1,200 points",
+      "state": "Cpu",
+      "median_ms": 1.62,
+      "drawn": 60
+     },
+     {
+      "node": "Interference · 5,184 cells",
+      "state": "Wanting",
+      "median_ms": 5.6,
+      "drawn": 60
+     }
+    ],
+    "1366x768_frame_median_ms": 22.2,
+    "1366x768_frame_p95_ms": 54.7,
+    "1366x768_frame_max_ms": 72.92,
+    "1366x768_pixels": 883036,
+    "panel_easing_ms": 0.3,
+    "panel_flow_ms": 5.135,
+    "panel_bars_ms": 1.404,
+    "panel_gauges_ms": 0.953,
+    "panel_curves_ms": 1.738,
+    "panel_interference_ms": 6.35,
+    "1920x1080_layers": [
+     {
+      "node": "Easing",
+      "state": "Cpu",
+      "median_ms": 0.29,
+      "drawn": 60
+     },
+     {
+      "node": "Flow field · 2,000 particles",
+      "state": "Wanting",
+      "median_ms": 6.42,
+      "drawn": 60
+     },
+     {
+      "node": "Morphing bars",
+      "state": "Cpu",
+      "median_ms": 1.84,
+      "drawn": 60
+     },
+     {
+      "node": "Gauges",
+      "state": "Cpu",
+      "median_ms": 1.37,
+      "drawn": 60
+     },
+     {
+      "node": "Curves · 1,200 points",
+      "state": "Cpu",
+      "median_ms": 2.17,
+      "drawn": 60
+     },
+     {
+      "node": "Interference · 5,184 cells",
+      "state": "Wanting",
+      "median_ms": 7.36,
+      "drawn": 60
+     }
+    ],
+    "1920x1080_frame_median_ms": 39.58,
+    "1920x1080_frame_p95_ms": 79.22,
+    "1920x1080_frame_max_ms": 138.99,
+    "1920x1080_pixels": 1838210,
+    "3840x2160_200pct_layers": [
+     {
+      "node": "Easing",
+      "state": "Cpu",
+      "median_ms": 0.43,
+      "drawn": 60
+     },
+     {
+      "node": "Flow field · 2,000 particles",
+      "state": "Wanting",
+      "median_ms": 14.01,
+      "drawn": 60
+     },
+     {
+      "node": "Morphing bars",
+      "state": "Wanting",
+      "median_ms": 5.61,
+      "drawn": 60
+     },
+     {
+      "node": "Gauges",
+      "state": "Cpu",
+      "median_ms": 1.96,
+      "drawn": 60
+     },
+     {
+      "node": "Curves · 1,200 points",
+      "state": "Wanting",
+      "median_ms": 4.71,
+      "drawn": 60
+     },
+     {
+      "node": "Interference · 5,184 cells",
+      "state": "Wanting",
+      "median_ms": 11.77,
+      "drawn": 60
+     }
+    ],
+    "3840x2160_200pct_frame_median_ms": 140.17,
+    "3840x2160_200pct_frame_p95_ms": 245.91,
+    "3840x2160_200pct_frame_max_ms": 268.46,
+    "3840x2160_200pct_pixels": 7341432
+   },
+   "first": {
+    "bench": "hyperpane-motion 1",
+    "1366x768_frame_median_ms": 23.21,
+    "1366x768_frame_p95_ms": 51.75,
+    "1366x768_frame_max_ms": 110.8,
+    "1366x768_pixels": 883036,
+    "panel_easing_ms": 0.322,
+    "panel_flow_ms": 5.146,
+    "panel_bars_ms": 1.461,
+    "panel_gauges_ms": 1.001,
+    "panel_curves_ms": 1.761,
+    "panel_interference_ms": 5.62,
+    "1920x1080_frame_median_ms": 26.54,
+    "1920x1080_frame_p95_ms": 47.84,
+    "1920x1080_frame_max_ms": 64.47,
+    "1920x1080_pixels": 1838210,
+    "3840x2160_200pct_frame_median_ms": 58.73,
+    "3840x2160_200pct_frame_p95_ms": 86.74,
+    "3840x2160_200pct_frame_max_ms": 111.12,
+    "3840x2160_200pct_pixels": 7341432
+   },
+   "runs": 4
+  },
+  "motion_window": {
+   "source": "out/motion-window.jsonl",
+   "note": "hyperpane-motion --bench-window: a real window on the frame clock",
+   "latest": {
+    "bench": "hyperpane-motion window 1",
+    "window": "1366x768",
+    "scale": 1,
+    "seconds": 5,
+    "fps": 27.7,
+    "interval_median_ms": 33.34,
+    "interval_p95_ms": 50.02,
+    "interval_max_ms": 50.08,
+    "render_median_ms": 18.14,
+    "render_p95_ms": 40.68,
+    "render_max_ms": 48.26,
+    "frames": 140
+   },
+   "first": {
+    "bench": "hyperpane-motion window 1",
+    "window": "1920x1080",
+    "scale": 1,
+    "seconds": 5,
+    "fps": 30.0,
+    "interval_median_ms": 33.33,
+    "interval_p95_ms": 33.42,
+    "interval_max_ms": 33.54,
+    "render_median_ms": 20.89,
+    "render_p95_ms": 22.98,
+    "render_max_ms": 28.31,
+    "frames": 150
+   },
+   "runs": 3
+  },
+  "monitor": {
+   "source": "out/monitor.jsonl",
+   "note": "hyperpane-monitor --bench: a 60 Hz sweep repainting a sliver",
+   "latest": {
+    "bench": "hyperpane-monitor 1",
+    "full_repaint_ms": 14.26,
+    "tick_median_ms": 0.266,
+    "tick_p95_ms": 0.857,
+    "tick_max_ms": 2.917,
+    "tick_pixels_median": 16175,
+    "tick_pixels_max": 126103,
+    "ticks": 600
+   },
+   "first": {
+    "bench": "hyperpane-monitor 1",
+    "full_repaint_ms": 14.15,
+    "tick_median_ms": 0.264,
+    "tick_p95_ms": 0.499,
+    "tick_max_ms": 2.001,
+    "tick_pixels_median": 16175,
+    "tick_pixels_max": 126103,
+    "ticks": 600
+   },
+   "runs": 3
+  },
+  "ledger": {
+   "source": "out/ledger.jsonl",
+   "note": "hyperpane-ledger --bench: a million rows",
+   "latest": {
+    "bench": "hyperpane-ledger 1",
+    "rows": 1000000,
+    "build_ms": 8.79,
+    "nodes": 143,
+    "private_mb_after_build": 9.7,
+    "private_mb_grown": 8.7,
+    "full_repaint_ms": 5.19,
+    "wheel_frame_median_ms": 1.599,
+    "wheel_frame_max_ms": 23.482,
+    "page_down_frame_median_ms": 1.252,
+    "end_jump_ms": 1.46,
+    "filter_keystroke_median_ms": 9.77,
+    "filter_shown": 41535,
+    "sort_by_amount_ms": 98.7
+   },
+   "first": {
+    "bench": "hyperpane-ledger 1",
+    "rows": 1000,
+    "build_ms": 0.66,
+    "nodes": 143,
+    "private_mb_after_build": 5.7,
+    "private_mb_grown": 4.7,
+    "full_repaint_ms": 5.34,
+    "wheel_frame_median_ms": 1.576,
+    "wheel_frame_max_ms": 2.483,
+    "page_down_frame_median_ms": 1.501,
+    "end_jump_ms": 1.31,
+    "filter_keystroke_median_ms": 1.13,
+    "filter_shown": 44,
+    "sort_by_amount_ms": 1.3
+   },
+   "runs": 8
+  },
+  "dashboard": {
+   "source": "out/dashboard.jsonl",
+   "note": "hyperpane-dashboard --bench: charts updated 30 times a second",
+   "latest": {
+    "bench": "hyperpane-dashboard 1",
+    "window": "1920x1040",
+    "scale": 1,
+    "frame_render_ms_median": 8.3,
+    "frame_render_ms_p95": 9.031,
+    "frame_render_ms_max": 17.938,
+    "frame_render_ms_n": 210,
+    "frame_pixels_median": 1438200.0,
+    "frame_pixels_p95": 1438940.0,
+    "frame_pixels_max": 1440432.0,
+    "frame_pixels_n": 210,
+    "tick_to_present_ms_median": 9.384,
+    "tick_to_present_ms_p95": 10.203,
+    "tick_to_present_ms_max": 19.002,
+    "tick_to_present_ms_n": 210,
+    "full_1920x1080_ms_median": 10.715,
+    "full_1920x1080_ms_p95": 39.331,
+    "full_1920x1080_ms_max": 39.331,
+    "full_1920x1080_ms_n": 10,
+    "full_3840x2160_200pct_ms_median": 31.326,
+    "full_3840x2160_200pct_ms_p95": 57.245,
+    "full_3840x2160_200pct_ms_max": 57.245,
+    "full_3840x2160_200pct_ms_n": 10
+   },
+   "first": {
+    "bench": "hyperpane-dashboard 1",
+    "window": "1366x768",
+    "scale": 1,
+    "frame_render_ms_median": 7.146,
+    "frame_render_ms_p95": 9.623,
+    "frame_render_ms_max": 15.38,
+    "frame_render_ms_n": 212,
+    "frame_pixels_median": 841064.0,
+    "frame_pixels_p95": 841064.0,
+    "frame_pixels_max": 841064.0,
+    "frame_pixels_n": 212,
+    "tick_to_present_ms_median": 7.781,
+    "tick_to_present_ms_p95": 10.277,
+    "tick_to_present_ms_max": 16.078,
+    "tick_to_present_ms_n": 212,
+    "full_1920x1080_ms_median": 10.291,
+    "full_1920x1080_ms_p95": 15.587,
+    "full_1920x1080_ms_max": 15.587,
+    "full_1920x1080_ms_n": 10,
+    "full_3840x2160_200pct_ms_median": 31.46,
+    "full_3840x2160_200pct_ms_p95": 51.853,
+    "full_3840x2160_200pct_ms_max": 51.853,
+    "full_3840x2160_200pct_ms_n": 10
+   },
+   "runs": 12
+  }
+ },
+ "ab": {
+  "source": "out/ab/README.md",
+  "note": "compare within a pair only",
+  "pairs": {
+   "access-off": {
+    "source": "out/ab/access-off.jsonl",
+    "first_frame_ms": 79.475,
+    "first_render_ms": 7.062,
+    "run_first_render_ms": 32.419,
+    "idle_private_mb": 7.027,
+    "exe_mb": 2.214,
+    "key_to_present_median_ms": 1.845,
+    "key_render_median_ms": 0.616,
+    "repaint_1366x768_median_ms": 2.664,
+    "runs": 7
+   },
+   "access-on": {
+    "source": "out/ab/access-on.jsonl",
+    "first_frame_ms": 83.514,
+    "first_render_ms": 7.006,
+    "run_first_render_ms": 33.555,
+    "idle_private_mb": 7.129,
+    "exe_mb": 2.538,
+    "key_to_present_median_ms": 1.955,
+    "key_render_median_ms": 0.64,
+    "repaint_1366x768_median_ms": 2.724,
+    "runs": 7
+   },
+   "text-before-bfc43de": {
+    "source": "out/ab/text-before-bfc43de.jsonl",
+    "first_frame_ms": 88.972,
+    "first_render_ms": 7.245,
+    "run_first_render_ms": 34.112,
+    "idle_private_mb": 7.125,
+    "exe_mb": 2.553,
+    "key_to_present_median_ms": 0.678,
+    "key_render_median_ms": 0.169,
+    "repaint_1366x768_median_ms": 2.785,
+    "runs": 9
+   },
+   "text-hinted-gray": {
+    "source": "out/ab/text-hinted-gray.jsonl",
+    "first_frame_ms": 87.787,
+    "first_render_ms": 9.4,
+    "run_first_render_ms": 35.104,
+    "idle_private_mb": 7.156,
+    "exe_mb": 3.129,
+    "key_to_present_median_ms": 0.695,
+    "key_render_median_ms": 0.183,
+    "repaint_1366x768_median_ms": 2.738,
+    "runs": 9
+   },
+   "text-hinted-subpixel": {
+    "source": "out/ab/text-hinted-subpixel.jsonl",
+    "first_frame_ms": 106.338,
+    "first_render_ms": 11.079,
+    "run_first_render_ms": 40.663,
+    "idle_private_mb": 7.238,
+    "exe_mb": 3.129,
+    "key_to_present_median_ms": 0.687,
+    "key_render_median_ms": 0.182,
+    "repaint_1366x768_median_ms": 2.828,
+    "runs": 9
+   },
+   "text-unhinted-gray": {
+    "source": "out/ab/text-unhinted-gray.jsonl",
+    "first_frame_ms": 94.619,
+    "first_render_ms": 7.48,
+    "run_first_render_ms": 34.895,
+    "idle_private_mb": 7.145,
+    "exe_mb": 3.129,
+    "key_to_present_median_ms": 0.687,
+    "key_render_median_ms": 0.178,
+    "repaint_1366x768_median_ms": 2.75,
+    "runs": 9
+   }
+  }
+ },
+ "gpu": {
+  "device_costs": {
+   "source": "out/gpu-cost.jsonl",
+   "note": "probes/gpu-cost: one step per fresh process",
+   "none": {
+    "ms": 0.0,
+    "private_mb": 0.0,
+    "runs": 6
+   },
+   "d3d11": {
+    "ms": 277.395,
+    "private_mb": 54.34,
+    "runs": 6
+   },
+   "d3d11-swapchain": {
+    "ms": 236.115,
+    "private_mb": 54.75,
+    "runs": 6
+   },
+   "d2d": {
+    "ms": 380.775,
+    "private_mb": 55.1,
+    "runs": 6
+   },
+   "wgpu-dx12": {
+    "ms": 354.715,
+    "private_mb": 322.295,
+    "runs": 6
+   },
+   "wgpu-vulkan": {
+    "ms": 784.46,
+    "private_mb": 258.0,
+    "runs": 6
+   },
+   "mf": {
+    "ms": 0.53,
+    "private_mb": 0.03,
+    "runs": 6
+   }
+  },
+  "device_manager": {
+   "source": "out/gpu-device.jsonl",
+   "note": "gpu::Devices with the D3D11 + Direct2D backend, made on a worker thread",
+   "rows": [
+    {
+     "backend": "d3d11+direct2d",
+     "adapter": "NVIDIA GeForce GTX 1070 Ti",
+     "create_ms": 213.3,
+     "budget_mb": 7291,
+     "commit": "d7bb351",
+     "how": "cargo test --release --features gpu --lib software_adapter -- --nocapture"
+    },
+    {
+     "backend": "d3d11+direct2d",
+     "adapter": "NVIDIA GeForce GTX 1070 Ti",
+     "create_ms": 180.2,
+     "budget_mb": 7291,
+     "commit": "d7bb351",
+     "how": "same, second run"
+    },
+    {
+     "backend": "d3d11+direct2d",
+     "adapter": "NVIDIA GeForce GTX 1070 Ti",
+     "create_ms": 183.0,
+     "budget_mb": 7291,
+     "commit": "d7bb351",
+     "how": "same, third run"
+    },
+    {
+     "backend": "d3d11+direct2d (WARP, software)",
+     "adapter": "Microsoft Basic Render Driver",
+     "create_ms": 379.7,
+     "budget_mb": 7507,
+     "commit": "d7bb351",
+     "how": "cargo test --release --features gpu --lib warp -- --nocapture"
+    }
+   ]
+  }
+ },
+ "competitors": {
+  "startup_csv": {
+   "source": "out/startup.csv",
+   "note": "scripts/compare.ps1: first paint from outside and memory, programs alternated",
+   "rows": [
+    {
+     "app": "floor",
+     "run": "1",
+     "paint_ms": "1006",
+     "private_mb": "1,5",
+     "ws_mb": "8,5"
+    },
+    {
+     "app": "slint",
+     "run": "1",
+     "paint_ms": "593",
+     "private_mb": "10,1",
+     "ws_mb": "26,4"
+    },
+    {
+     "app": "invoiceapp-ui",
+     "run": "1",
+     "paint_ms": "2004",
+     "private_mb": "7,5",
+     "ws_mb": "14,8"
+    },
+    {
+     "app": "invoiceapp-ui-500",
+     "run": "1",
+     "paint_ms": "435",
+     "private_mb": "9,2",
+     "ws_mb": "16,2"
+    },
+    {
+     "app": "floor",
+     "run": "2",
+     "paint_ms": "825",
+     "private_mb": "1,5",
+     "ws_mb": "8,5"
+    },
+    {
+     "app": "slint",
+     "run": "2",
+     "paint_ms": "916",
+     "private_mb": "10,1",
+     "ws_mb": "26,2"
+    },
+    {
+     "app": "invoiceapp-ui",
+     "run": "2",
+     "paint_ms": "518",
+     "private_mb": "7,5",
+     "ws_mb": "14,8"
+    },
+    {
+     "app": "invoiceapp-ui-500",
+     "run": "2",
+     "paint_ms": "428",
+     "private_mb": "9,2",
+     "ws_mb": "16,2"
+    },
+    {
+     "app": "floor",
+     "run": "3",
+     "paint_ms": "419",
+     "private_mb": "1,5",
+     "ws_mb": "8,5"
+    },
+    {
+     "app": "slint",
+     "run": "3",
+     "paint_ms": "438",
+     "private_mb": "10,1",
+     "ws_mb": "26,3"
+    },
+    {
+     "app": "invoiceapp-ui",
+     "run": "3",
+     "paint_ms": "403",
+     "private_mb": "7,5",
+     "ws_mb": "14,8"
+    },
+    {
+     "app": "invoiceapp-ui-500",
+     "run": "3",
+     "paint_ms": "445",
+     "private_mb": "9,3",
+     "ws_mb": "16,2"
+    },
+    {
+     "app": "floor",
+     "run": "4",
+     "paint_ms": "393",
+     "private_mb": "1,5",
+     "ws_mb": "8,5"
+    },
+    {
+     "app": "slint",
+     "run": "4",
+     "paint_ms": "599",
+     "private_mb": "10,1",
+     "ws_mb": "26,2"
+    },
+    {
+     "app": "invoiceapp-ui",
+     "run": "4",
+     "paint_ms": "390",
+     "private_mb": "7,5",
+     "ws_mb": "14,8"
+    },
+    {
+     "app": "invoiceapp-ui-500",
+     "run": "4",
+     "paint_ms": "375",
+     "private_mb": "9,2",
+     "ws_mb": "16,2"
+    },
+    {
+     "app": "floor",
+     "run": "5",
+     "paint_ms": "349",
+     "private_mb": "1,5",
+     "ws_mb": "8,5"
+    },
+    {
+     "app": "slint",
+     "run": "5",
+     "paint_ms": "397",
+     "private_mb": "10",
+     "ws_mb": "26,2"
+    },
+    {
+     "app": "invoiceapp-ui",
+     "run": "5",
+     "paint_ms": "387",
+     "private_mb": "7,5",
+     "ws_mb": "14,8"
+    },
+    {
+     "app": "invoiceapp-ui-500",
+     "run": "5",
+     "paint_ms": "403",
+     "private_mb": "9,2",
+     "ws_mb": "16,2"
+    },
+    {
+     "app": "floor",
+     "run": "6",
+     "paint_ms": "396",
+     "private_mb": "1,5",
+     "ws_mb": "8,5"
+    },
+    {
+     "app": "slint",
+     "run": "6",
+     "paint_ms": "393",
+     "private_mb": "10",
+     "ws_mb": "26,2"
+    },
+    {
+     "app": "invoiceapp-ui",
+     "run": "6",
+     "paint_ms": "376",
+     "private_mb": "7,5",
+     "ws_mb": "14,8"
+    },
+    {
+     "app": "invoiceapp-ui-500",
+     "run": "6",
+     "paint_ms": "383",
+     "private_mb": "9,3",
+     "ws_mb": "16,2"
+    },
+    {
+     "app": "floor",
+     "run": "7",
+     "paint_ms": "397",
+     "private_mb": "1,5",
+     "ws_mb": "8,5"
+    },
+    {
+     "app": "slint",
+     "run": "7",
+     "paint_ms": "558",
+     "private_mb": "10,1",
+     "ws_mb": "26,3"
+    },
+    {
+     "app": "invoiceapp-ui",
+     "run": "7",
+     "paint_ms": "344",
+     "private_mb": "7,5",
+     "ws_mb": "14,8"
+    },
+    {
+     "app": "invoiceapp-ui-500",
+     "run": "7",
+     "paint_ms": "551",
+     "private_mb": "9,2",
+     "ws_mb": "16,2"
+    },
+    {
+     "app": "floor",
+     "run": "8",
+     "paint_ms": "415",
+     "private_mb": "1,5",
+     "ws_mb": "8,5"
+    },
+    {
+     "app": "slint",
+     "run": "8",
+     "paint_ms": "478",
+     "private_mb": "10,1",
+     "ws_mb": "26,3"
+    },
+    {
+     "app": "invoiceapp-ui",
+     "run": "8",
+     "paint_ms": "406",
+     "private_mb": "7,5",
+     "ws_mb": "14,8"
+    },
+    {
+     "app": "invoiceapp-ui-500",
+     "run": "8",
+     "paint_ms": "367",
+     "private_mb": "9,2",
+     "ws_mb": "16,2"
+    },
+    {
+     "app": "floor",
+     "run": "9",
+     "paint_ms": "401",
+     "private_mb": "1,5",
+     "ws_mb": "8,5"
+    },
+    {
+     "app": "slint",
+     "run": "9",
+     "paint_ms": "388",
+     "private_mb": "10,1",
+     "ws_mb": "26,3"
+    },
+    {
+     "app": "invoiceapp-ui",
+     "run": "9",
+     "paint_ms": "380",
+     "private_mb": "7,5",
+     "ws_mb": "14,8"
+    },
+    {
+     "app": "invoiceapp-ui-500",
+     "run": "9",
+     "paint_ms": "428",
+     "private_mb": "9,2",
+     "ws_mb": "16,2"
+    },
+    {
+     "app": "floor",
+     "run": "10",
+     "paint_ms": "391",
+     "private_mb": "1,6",
+     "ws_mb": "8,5"
+    },
+    {
+     "app": "slint",
+     "run": "10",
+     "paint_ms": "791",
+     "private_mb": "10,1",
+     "ws_mb": "26,3"
+    },
+    {
+     "app": "invoiceapp-ui",
+     "run": "10",
+     "paint_ms": "378",
+     "private_mb": "7,5",
+     "ws_mb": "14,8"
+    },
+    {
+     "app": "invoiceapp-ui-500",
+     "run": "10",
+     "paint_ms": "400",
+     "private_mb": "9,2",
+     "ws_mb": "16,2"
+    },
+    {
+     "app": "floor",
+     "run": "11",
+     "paint_ms": "332",
+     "private_mb": "1,5",
+     "ws_mb": "8,5"
+    },
+    {
+     "app": "slint",
+     "run": "11",
+     "paint_ms": "627",
+     "private_mb": "10,1",
+     "ws_mb": "26,3"
+    },
+    {
+     "app": "invoiceapp-ui",
+     "run": "11",
+     "paint_ms": "354",
+     "private_mb": "7,5",
+     "ws_mb": "14,8"
+    },
+    {
+     "app": "invoiceapp-ui-500",
+     "run": "11",
+     "paint_ms": "373",
+     "private_mb": "9,2",
+     "ws_mb": "16,2"
+    }
+   ]
+  },
+  "slint": {
+   "source": "out/slint-metrics.jsonl",
+   "note": "Slint 1.18, software renderer, InvoiceApp's --bench",
+   "latest": {
+    "build": "slint-software-offscreen",
+    "full_frame_median_ms": 4.52,
+    "full_frame_p95_ms": 51.89,
+    "full_frame_max_ms": 51.89,
+    "full_frame_n": 10,
+    "keystroke_frame_median_ms": 5.01,
+    "keystroke_frame_p95_ms": 54.95,
+    "keystroke_frame_max_ms": 70.63,
+    "keystroke_frame_n": 30,
+    "stress_full_frame_median_ms": 4.59,
+    "stress_full_frame_p95_ms": 36.72,
+    "stress_full_frame_max_ms": 36.72,
+    "stress_full_frame_n": 10,
+    "stress_keystroke_frame_median_ms": 6.23,
+    "stress_keystroke_frame_p95_ms": 43.08,
+    "stress_keystroke_frame_max_ms": 43.95,
+    "stress_keystroke_frame_n": 20
+   }
+  }
+ },
+ "accessibility": {
+  "source": "out/uia-probe.json",
+  "note": "scripts/uia-probe.ps1: read and driven through UI Automation",
+  "elements": 36,
+  "first_read_ms": 380.6,
+  "toggle_before": "Off",
+  "toggle_after": "On",
+  "name_after": "Robin Doe",
+  "text_pattern_text": "Robin Doe",
+  "text_pattern_first_word": "Robin ",
+  "text_pattern_selection_ranges": 1,
+  "teal_selected": true,
+  "dialog": "Reset all settings?",
+  "private_mb_before": 5.23,
+  "private_mb_after": 8.42
+ }
+}
