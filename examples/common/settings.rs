@@ -91,7 +91,11 @@ pub fn build(st: &State) -> (Ui, Ids) {
     let theme = ui.choice(r, Choice::new(&["Light", "Dark"], st.dark as usize, f.sans, 14.0, p.ink), Style::new().w(Len::Px(160.0)).h(Len::Px(34.0)).pad(10.0, 0.0, 10.0, 0.0).radius(7.0).border(1.0, p.line).fill(p.bg));
     let r = row(&mut ui, look, "Accent colour", "Buttons, focus, selection and charts.");
     let sw_row = ui.row(r, Style::new().gap(10.0).cross(Align::Center));
-    let swatches = ACCENTS.iter().enumerate().map(|(i, a)| ui.swatch(sw_row, Swatch::new(Color::hex(a.1), ACCENT_GROUP, i == st.accent), Style::new().size(24.0, 24.0))).collect();
+    let swatches: Vec<Id> = ACCENTS.iter().enumerate().map(|(i, a)| ui.swatch(sw_row, Swatch::new(Color::hex(a.1), ACCENT_GROUP, i == st.accent), Style::new().size(24.0, 24.0))).collect();
+    // Screen readers say "Blue, radio button" rather than the colour's hex code.
+    for (sw, a) in swatches.iter().zip(ACCENTS) {
+        ui.set_name(*sw, a.0);
+    }
     let r = row(&mut ui, look, "Density", "Spacing of lists and tables.");
     let density = ui.choice(r, Choice::new(&["Compact", "Comfortable", "Spacious"], st.density, f.sans, 14.0, p.ink), Style::new().w(Len::Px(160.0)).h(Len::Px(34.0)).pad(10.0, 0.0, 10.0, 0.0).radius(7.0).border(1.0, p.line).fill(p.bg));
 

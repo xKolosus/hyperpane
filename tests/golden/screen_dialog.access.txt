@@ -1,0 +1,63 @@
+Window "Order 2026-0142"
+  Label value="Hyperpane · Sample workspace" @14,12 183x16
+  Button "Search or run a command   Ctrl K" @961,5 211x30
+  Button "Minimize" @1204,0 46x40
+  Button "Maximize" @1262,0 46x40
+  Button "Close" @1320,0 46x40
+  Button "Home" @10,55 168x32
+  Button "Projects" @10,89 168x32
+  Button "Quotes" @10,123 168x32
+  Button "Orders" @10,157 168x32
+  Button "Customers" @10,191 168x32
+  Button "Payments" @10,225 168x32
+  Button "Expenses" @10,259 168x32
+  Label value="Order 2026-0142" @217,61 178x36
+  Label value="Draft" @405,69 44x20
+  Label value="Customer" @217,109 54x14
+  TextInput "Customer" value="Northwind Renovations Ltd." @217,128 474x34
+  Label value="Reference" @705,109 56x14
+  TextInput "Reference" value="Kitchen, 2nd floor" @705,128 355x34
+  Label value="Tax" @1074,109 18x14
+  ComboBox "Tax" value="21 %" collapsed @1074,128 120x34
+  Label value="Quantity, line 1" @1208,109 80x14
+  TextInput "Quantity, line 1" value="1" @1208,128 130x34
+  Label value="Description" @217,184 835x14
+  Label value="Qty" @1064,184 60x14
+  Label value="Price" @1136,184 90x14
+  Label value="Amount" @1238,184 100x14
+  ScrollView @189,207 837x497
+    Label value="Ceramic floor tiles, 60×60" @217,218 495x16
+    Label value="1" @724,218 60x16
+    Label value="4.50" @796,218 90x16
+    Label value="4.50" @898,218 100x16
+    Label value="Tile adhesive C2TE, 25 kg" @217,249 495x16
+    Label value="8" @724,249 60x16
+    Label value="17.87" @796,249 90x16
+    Label value="142.96" @898,249 100x16
+    Label value="Grout, anthracite" @217,280 495x16
+    Label value="15" @724,280 60x16
+    Label value="31.24" @796,280 90x16
+    Label value="468.60" @898,280 100x16
+    Label value="Levelling compound" @217,311 495x16
+    Label value="22" @724,311 60x16
+    Label value="44.61" @796,311 90x16
+    Label value="981.42" @898,311 100x16
+    Label value="Skirting board, oak" @217,342 495x16
+    Label value="6" @724,342 60x16
+    Label value="57.98" @796,342 90x16
+    Label value="347.88" @898,342 100x16
+    Label value="Labour: tiling, m²" @217,373 495x16
+    Label value="13" @724,373 60x16
+    Label value="71.35" @796,373 90x16
+    Label value="927.55" @898,373 100x16
+  Label value="Invoiced per quarter" @1026,221 120x16
+  Label value="Site photo" @1026,451 62x16
+  Button "Cancel" @217,719 70x34
+  Button "Save order" @301,719 98x34
+  Label value="Subtotal 2,872.91  ·  Tax 21 % 603.31  ·  6 lines" @954,728 275x16
+  Label value="3,476.22" @1243,723 95x26
+  Dialog "Discard this order?" modal @493,315 380x139
+    Label value="Discard this order?" @515,335 145x20
+    Label value="The changes since it was saved will be lost." @515,365 258x16
+    Button "Keep editing" FOCUSED @658,402 105x34
+    Button "Discard" @773,402 78x34

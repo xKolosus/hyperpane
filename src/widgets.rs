@@ -347,7 +347,7 @@ pub struct Virtual {
     make: RowMake,
     bind: RowBind,
     /// The pooled row nodes and the item each shows.
-    slots: Vec<(Id, Option<usize>)>,
+    pub(crate) slots: Vec<(Id, Option<usize>)>,
     /// Rebind every visible row at the next layout.
     stale: bool,
 }
@@ -368,7 +368,7 @@ pub struct Choice {
     pub popup_fill: Option<Color>,
     pub popup_border: Option<Color>,
     label: TextRun,
-    popup: Option<Id>,
+    pub(crate) popup: Option<Id>,
     items: Vec<Id>,
 }
 
@@ -475,9 +475,9 @@ impl Overlay {
     }
 }
 
-struct Layer {
-    root: Id,
-    o: Overlay,
+pub(crate) struct Layer {
+    pub(crate) root: Id,
+    pub(crate) o: Overlay,
     /// Focus before it opened, given back when it closes.
     restore: Option<Id>,
 }
@@ -699,19 +699,21 @@ pub struct Ui {
     /// Dragging a list's scrollbar thumb: the list, and where in the thumb it was grabbed.
     bar_drag: Option<(Id, f32)>,
     overlays: Vec<(Id, Overlay)>,
-    open: Vec<Layer>,
+    pub(crate) open: Vec<Layer>,
     /// Option buttons of choice popups: (choice, index).
-    choice_items: std::collections::HashMap<Id, (Id, usize)>,
+    pub(crate) choice_items: std::collections::HashMap<Id, (Id, usize)>,
     /// Events raised while handling input that returns none (a press that closed a popup),
     /// for the platform to collect with [`Ui::take_events`].
     events: Vec<UiEvent>,
     shortcuts: Vec<(Shortcut, ShortcutTarget)>,
+    /// Names for screen readers set with [`Ui::set_name`] (otherwise derived: see `access`).
+    pub(crate) names: std::collections::HashMap<Id, String>,
 }
 
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new() }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default() }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -791,6 +793,7 @@ impl Ui {
                 self.bar_drag = None;
             }
             self.choice_items.remove(&n);
+            self.names.remove(&n);
             self.free.push(n);
         }
         for p in popups {
@@ -820,6 +823,18 @@ impl Ui {
     pub fn index_in_parent(&self, id: Id) -> Option<usize> {
         let p = self.nodes[id].parent?;
         self.nodes[p].children.iter().position(|&k| k == id)
+    }
+
+    /// The name a screen reader announces for `id` ("Email", "Close", "Revenue by month"),
+    /// instead of the one derived from its text or the label beside it. Use it for icon
+    /// buttons, fields without a label to their left, charts and pictures.
+    pub fn set_name(&mut self, id: Id, name: &str) {
+        self.names.insert(id, name.to_string());
+    }
+
+    /// The name set with [`Ui::set_name`], if any.
+    pub fn name(&self, id: Id) -> Option<&str> {
+        self.names.get(&id).map(|s| s.as_str())
     }
 
     /// How many nodes are alive (for tests and memory checks).
@@ -1225,7 +1240,7 @@ impl Ui {
         std::mem::take(&mut self.events)
     }
 
-    fn open_choice(&mut self, id: Id) {
+    pub(crate) fn open_choice(&mut self, id: Id) {
         let Kind::Choice(c) = &self.nodes[id].kind else { return };
         let th = &self.theme;
         let (n, sel, font, size, color) = (c.options.len(), c.selected, c.font, c.size, c.color);
@@ -2004,7 +2019,7 @@ impl Ui {
         None
     }
 
-    fn is_focusable(&self, id: Id) -> bool {
+    pub(crate) fn is_focusable(&self, id: Id) -> bool {
         match &self.nodes[id].kind {
             Kind::Field(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_) => true,
             Kind::Button(b) => b.focusable,

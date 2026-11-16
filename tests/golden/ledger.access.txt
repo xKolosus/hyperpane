@@ -1,0 +1,33 @@
+Window "Ledger"
+  Label value="Hyperpane · Ledger sample" @14,12 1214x16
+  Button "Minimize" @1228,0 46x40
+  Button "Maximize" @1274,0 46x40
+  Button "Close" @1320,0 46x40
+  Label value="Invoices" @28,54 88x36
+  Label value="1,000,000 invoices  ·  1,000,000 shown" @130,64 1208x16
+  TextInput "Filter by client or number" value="" placeholder="Filter by client or number" @28,102 340x34
+  ComboBox "Sort" value="Newest first" collapsed @1158,102 180x34
+  Label value="Number" @28,155 110x14
+  Label value="Date" @154,155 100x14
+  Label value="Client" @270,155 816x14
+  Label value="Status" @1102,155 90x14
+  Label value="Amount" @1208,155 130x14
+  ListBox "Invoices" FOCUSED @0,179 1366x545
+    ListBoxOption "F-1000000, 2026-10-03, Woodgrove Bank, Draft, 39,297.71" 1/1000000 @0,179 1366x36
+    ListBoxOption "F-0999999, 2026-10-03, Humongous Insurance, Overdue, 34,933.12" 2/1000000 @0,215 1366x36
+    ListBoxOption "F-0999998, 2026-10-03, Lucerne Painting, Overdue, 15,306.16" selected 3/1000000 @0,251 1366x36
+    ListBoxOption "F-0999997, 2026-10-03, Northwind Renovations, Paid, 17,486.29" 4/1000000 @0,287 1366x36
+    ListBoxOption "F-0999996, 2026-10-03, Southridge Video, Paid, 44,320.09" 5/1000000 @0,323 1366x36
+    ListBoxOption "F-0999995, 2026-10-03, Humongous Insurance, Paid, 18,365.10" 6/1000000 @0,359 1366x36
+    ListBoxOption "F-0999994, 2026-10-03, Humongous Insurance, Paid, 34,108.70" 7/1000000 @0,395 1366x36
+    ListBoxOption "F-0999993, 2026-10-03, Fourth Coffee Fitouts, Draft, 32,550.32" 8/1000000 @0,431 1366x36
+    ListBoxOption "F-0999992, 2026-10-03, Margie's Travel Lofts, Paid, 46,413.56" 9/1000000 @0,467 1366x36
+    ListBoxOption "F-0999991, 2026-10-03, Tailspin Tiling, Paid, 47,575.55" 10/1000000 @0,503 1366x36
+    ListBoxOption "F-0999990, 2026-10-03, Adatum Interiors, Draft, 15,962.25" 11/1000000 @0,539 1366x36
+    ListBoxOption "F-0999989, 2026-10-03, Tailspin Tiling, Overdue, 41,257.51" 12/1000000 @0,575 1366x36
+    ListBoxOption "F-0999988, 2026-10-03, Wide World Importers, Overdue, 25,472.50" 13/1000000 @0,611 1366x36
+    ListBoxOption "F-0999987, 2026-10-03, Nod Publishers, Paid, 15,027.16" 14/1000000 @0,647 1366x36
+    ListBoxOption "F-0999986, 2026-10-03, Datum Glazing, Draft, 22,490.51" 15/1000000 @0,683 1366x36
+    ListBoxOption "F-0999985, 2026-10-03, Northwind Renovations, Draft, 28,407.08" 16/1000000 @0,719 1366x36
+    ListBoxOption "F-0999984, 2026-10-03, Blue Yonder Plumbing, Overdue, 46,973.18" 17/1000000 @0,755 1366x36
+  Label value="F-0999998  ·  Lucerne Painting  ·  Overdue  ·  15,306.16" @28,738 1310x16

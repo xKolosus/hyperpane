@@ -10,8 +10,11 @@
 //! - [`textedit`]: the text field's model (caret, selection, pre-edit, undo).
 //! - [`platform`]: window, event loop, presenting, DPI, IME, clipboard (Win32 today).
 //! - [`chart`], [`image`]: a bar chart and PNG thumbnails, drawn through the canvas.
+//! - `access` (feature `access`, on by default): the tree for screen readers (AccessKit).
 //! - [`table`]: editable tables from rows of nodes: columns, header, moving between cells.
 
+#[cfg(feature = "access")]
+pub mod access;
 pub mod canvas;
 pub mod anim;
 pub mod chart;

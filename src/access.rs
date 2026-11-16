@@ -1,0 +1,514 @@
+//! Accessibility: the `Ui` tree as an AccessKit tree, for screen readers (Narrator, NVDA,
+//! JAWS) and anything else that reads UI Automation. Platform-free: the window
+//! (`platform/win32.rs`) hands [`tree_update`] to `accesskit_windows` and feeds the requests
+//! it gets back to [`apply`]; tests compare [`dump`] with an approved text file.
+//!
+//! What each node becomes:
+//!
+//! | Node | Role | Name | Also |
+//! |---|---|---|---|
+//! | text, paragraph | Label | its text | |
+//! | button | Button | [`Ui::set_name`], else its label, else its icon | Click |
+//! | field | TextInput, MultilineTextInput, PasswordInput | name, placeholder, or the label beside it | value (dots for a password), SetValue |
+//! | choice | ComboBox | name or the label beside it | value, expanded, Expand/Collapse |
+//! | toggle | Switch | name or the label beside it | toggled, Click |
+//! | swatch | RadioButton | name, else its colour | toggled when picked, Click |
+//! | list | ScrollView | | its children |
+//! | virtual list | ListBox; rows ListBoxOption | rows: their texts | selected, position in set |
+//! | paint | Image, only when named | name | |
+//! | row, column | flattened into the parent, unless clickable or named (then Button or Group) | | |
+//! | open overlay | Dialog (modal), ListBox (a choice's popup) or Group | its first text | |
+//!
+//! "The label beside it": the first text in the nearest earlier sibling, before any other
+//! control (a form row: label then control; a column: caption then field). Set a name with
+//! [`Ui::set_name`] where there is none or the guess is wrong; lists get no guessed name.
+//!
+//! A password field never puts its text in the tree, only one dot per character.
+
+use crate::canvas::Rect;
+use crate::widgets::{Icon, Id, Key, Kind, Mods, Ui, UiEvent};
+use accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
+use std::fmt::Write;
+
+/// The window: the tree's root.
+pub const WINDOW: NodeId = NodeId(0);
+
+/// A node's id in the AccessKit tree.
+pub fn node_id(id: Id) -> NodeId {
+    NodeId(id as u64 + 1)
+}
+
+/// The `Ui` node behind an AccessKit id (`None` for the window).
+pub fn ui_id(n: NodeId) -> Option<Id> {
+    n.0.checked_sub(1).map(|v| v as usize)
+}
+
+/// The whole tree. `scale` turns logical pixels into the window's device pixels (the
+/// bounds UI Automation wants, relative to the client area); `title` names the window.
+pub fn tree_update(ui: &Ui, scale: f32, title: &str) -> TreeUpdate {
+    let mut b = Builder { ui, scale, nodes: Vec::new(), emitted: Vec::new() };
+    let mut kids = b.children(ui.root);
+    for layer in &ui.open {
+        kids.extend(b.layer(layer.root, layer.o.modal));
+    }
+    let mut win = Node::new(Role::Window);
+    win.set_label(title);
+    win.set_children(kids);
+    b.nodes.push((WINDOW, win));
+    let focus = match ui.focused {
+        Some(f) if b.emitted.contains(&f) => node_id(f),
+        _ => WINDOW,
+    };
+    let mut info = TreeInfo::new(WINDOW);
+    info.toolkit_name = Some("Hyperpane".into());
+    info.toolkit_version = Some(env!("CARGO_PKG_VERSION").into());
+    TreeUpdate { nodes: b.nodes, tree: Some(info), tree_id: TreeId::ROOT, focus }
+}
+
+struct Builder<'a> {
+    ui: &'a Ui,
+    scale: f32,
+    nodes: Vec<(NodeId, Node)>,
+    emitted: Vec<Id>,
+}
+
+impl Builder<'_> {
+    fn children(&mut self, id: Id) -> Vec<NodeId> {
+        let mut out = Vec::new();
+        for &k in &self.ui.nodes[id].children {
+            out.extend(self.visit(k));
+        }
+        out
+    }
+
+    fn push(&mut self, id: Id, mut node: Node) -> Vec<NodeId> {
+        let r = self.ui.nodes[id].rect;
+        let s = self.scale as f64;
+        node.set_bounds(accesskit::Rect { x0: r.x as f64 * s, y0: r.y as f64 * s, x1: r.right() as f64 * s, y1: r.bottom() as f64 * s });
+        if self.ui.is_focusable(id) {
+            node.add_action(Action::Focus);
+        }
+        if inside_list(self.ui, id) {
+            node.add_action(Action::ScrollIntoView);
+        }
+        self.nodes.push((node_id(id), node));
+        self.emitted.push(id);
+        vec![node_id(id)]
+    }
+
+    fn layer(&mut self, root: Id, modal: bool) -> Vec<NodeId> {
+        let ui = self.ui;
+        let popup = has_choice_items(ui, root);
+        let role = if modal {
+            Role::Dialog
+        } else if popup {
+            Role::ListBox
+        } else {
+            Role::Group
+        };
+        let mut node = Node::new(role);
+        if modal {
+            node.set_modal();
+        }
+        if let Some(name) = ui.name(root).map(str::to_string).or_else(|| if popup { None } else { first_text(ui, root) }) {
+            node.set_label(name);
+        }
+        let kids = if popup {
+            // The popup's own scrolling list adds nothing for a listener: options straight in.
+            let mut out = Vec::new();
+            for &k in &ui.nodes[root].children {
+                if matches!(ui.nodes[k].kind, Kind::List { .. }) {
+                    out.extend(self.children(k));
+                } else {
+                    out.extend(self.visit(k));
+                }
+            }
+            out
+        } else {
+            self.children(root)
+        };
+        node.set_children(kids);
+        self.push(root, node)
+    }
+
+    fn visit(&mut self, id: Id) -> Vec<NodeId> {
+        let ui = self.ui;
+        let n = &ui.nodes[id];
+        if !n.visible {
+            return Vec::new();
+        }
+        let named = ui.name(id).map(str::to_string);
+        match &n.kind {
+            Kind::Column | Kind::Row => {
+                if n.style.click {
+                    let mut node = Node::new(Role::Button);
+                    node.set_label(named.unwrap_or_else(|| texts(ui, id).join(", ")));
+                    node.add_action(Action::Click);
+                    self.push(id, node)
+                } else if let Some(name) = named {
+                    let mut node = Node::new(Role::Group);
+                    node.set_label(name);
+                    node.set_children(self.children(id));
+                    self.push(id, node)
+                } else {
+                    self.children(id)
+                }
+            }
+            Kind::List { virt: None, .. } => {
+                let mut node = Node::new(Role::ScrollView);
+                if let Some(name) = named {
+                    node.set_label(name);
+                }
+                node.set_clips_children();
+                node.set_children(self.children(id));
+                self.push(id, node)
+            }
+            Kind::List { virt: Some(v), .. } => {
+                let mut node = Node::new(Role::ListBox);
+                if let Some(name) = named {
+                    node.set_label(name);
+                }
+                let mut rows: Vec<(Id, usize)> = v.slots.iter().filter_map(|&(r, i)| Some((r, i?))).filter(|&(r, _)| ui.nodes[r].visible).collect();
+                rows.sort_by_key(|&(_, i)| i);
+                let mut kids = Vec::new();
+                for (r, i) in rows {
+                    let mut row = Node::new(Role::ListBoxOption);
+                    row.set_label(ui.name(r).map(str::to_string).unwrap_or_else(|| texts(ui, r).join(", ")));
+                    row.set_selected(v.selected == Some(i));
+                    row.set_position_in_set(i + 1);
+                    row.set_size_of_set(v.count);
+                    row.add_action(Action::Click);
+                    row.add_action(Action::ScrollIntoView);
+                    kids.extend(self.push(r, row));
+                }
+                node.set_children(kids);
+                self.push(id, node)
+            }
+            Kind::Text(l) => {
+                if l.run.text.trim().is_empty() && named.is_none() {
+                    return Vec::new();
+                }
+                let mut node = Node::new(Role::Label);
+                node.set_value(named.unwrap_or_else(|| l.run.text.clone()));
+                self.push(id, node)
+            }
+            Kind::Paragraph(p) => {
+                let mut node = Node::new(Role::Label);
+                node.set_value(named.unwrap_or_else(|| p.text().to_string()));
+                self.push(id, node)
+            }
+            Kind::Button(b) => {
+                let option = ui.choice_items.get(&id).copied();
+                let mut node = Node::new(if option.is_some() { Role::ListBoxOption } else { Role::Button });
+                let label = named.or_else(|| Some(b.label.run.text.clone()).filter(|t| !t.trim().is_empty())).or_else(|| b.icon.map(|i| icon_name(i).to_string()));
+                if let Some(label) = label {
+                    node.set_label(label);
+                }
+                if let Some((choice, i)) = option {
+                    node.set_selected(ui.choice_selected(choice) == i);
+                }
+                node.add_action(Action::Click);
+                self.push(id, node)
+            }
+            Kind::Field(f) => {
+                let role = if f.mask.is_some() {
+                    Role::PasswordInput
+                } else if f.multiline {
+                    Role::MultilineTextInput
+                } else {
+                    Role::TextInput
+                };
+                let mut node = Node::new(role);
+                let placeholder = f.placeholder.as_ref().map(|p| p.text.clone());
+                if let Some(label) = named.or_else(|| label_beside(ui, id)).or_else(|| placeholder.clone()) {
+                    node.set_label(label);
+                }
+                if let Some(p) = placeholder {
+                    node.set_placeholder(p);
+                }
+                match f.mask {
+                    Some(m) => node.set_value(std::iter::repeat_n(m, f.edit.text.chars().count()).collect::<String>()),
+                    None => node.set_value(f.edit.text.clone()),
+                }
+                if f.invalid {
+                    node.set_invalid(accesskit::Invalid::True);
+                }
+                node.add_action(Action::SetValue);
+                node.add_action(Action::ReplaceSelectedText);
+                self.push(id, node)
+            }
+            Kind::Choice(c) => {
+                let mut node = Node::new(Role::ComboBox);
+                if let Some(label) = named.or_else(|| label_beside(ui, id)) {
+                    node.set_label(label);
+                }
+                node.set_value(c.selected_text().to_string());
+                node.set_expanded(ui.open.iter().any(|l| has_choice_items_of(ui, l.root, id)));
+                node.add_action(Action::Click);
+                node.add_action(Action::Expand);
+                node.add_action(Action::Collapse);
+                self.push(id, node)
+            }
+            Kind::Toggle(t) => {
+                let mut node = Node::new(Role::Switch);
+                if let Some(label) = named.or_else(|| label_beside(ui, id)) {
+                    node.set_label(label);
+                }
+                node.set_toggled(if t.on { Toggled::True } else { Toggled::False });
+                node.add_action(Action::Click);
+                self.push(id, node)
+            }
+            Kind::Swatch(s) => {
+                let mut node = Node::new(Role::RadioButton);
+                let c = s.color;
+                node.set_label(named.unwrap_or_else(|| format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b)));
+                node.set_toggled(if s.selected { Toggled::True } else { Toggled::False });
+                node.add_action(Action::Click);
+                self.push(id, node)
+            }
+            Kind::Paint(_) => match named {
+                Some(name) => {
+                    let mut node = Node::new(Role::Image);
+                    node.set_label(name);
+                    self.push(id, node)
+                }
+                None => Vec::new(),
+            },
+        }
+    }
+}
+
+fn icon_name(i: Icon) -> &'static str {
+    match i {
+        Icon::Minimize => "Minimize",
+        Icon::Maximize => "Maximize",
+        Icon::Restore => "Restore",
+        Icon::Close => "Close",
+    }
+}
+
+fn inside_list(ui: &Ui, id: Id) -> bool {
+    let mut at = ui.nodes[id].parent;
+    while let Some(p) = at {
+        if matches!(ui.nodes[p].kind, Kind::List { .. }) {
+            return true;
+        }
+        at = ui.nodes[p].parent;
+    }
+    false
+}
+
+/// The layer is a choice's popup.
+fn has_choice_items(ui: &Ui, root: Id) -> bool {
+    ui.choice_items.values().any(|&(c, _)| has_choice_items_of(ui, root, c))
+}
+
+/// The layer is this choice's popup.
+fn has_choice_items_of(ui: &Ui, root: Id, choice: Id) -> bool {
+    matches!(&ui.nodes[choice].kind, Kind::Choice(c) if c.popup == Some(root))
+}
+
+/// The visible texts under `id`, in tree order.
+fn texts(ui: &Ui, id: Id) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![id];
+    while let Some(n) = stack.pop() {
+        let node = &ui.nodes[n];
+        if !node.visible {
+            continue;
+        }
+        match &node.kind {
+            Kind::Text(l) if !l.run.text.trim().is_empty() => out.push(l.run.text.clone()),
+            Kind::Paragraph(p) => out.push(p.text().to_string()),
+            _ => {}
+        }
+        stack.extend(node.children.iter().rev());
+    }
+    out
+}
+
+fn first_text(ui: &Ui, id: Id) -> Option<String> {
+    texts(ui, id).into_iter().next()
+}
+
+/// The first text in the nearest earlier sibling, unless another control comes first.
+fn label_beside(ui: &Ui, id: Id) -> Option<String> {
+    let parent = ui.nodes[id].parent?;
+    let kids = &ui.nodes[parent].children;
+    let at = kids.iter().position(|&k| k == id)?;
+    for &k in kids[..at].iter().rev() {
+        if ui.is_focusable(k) || has_control(ui, k) {
+            return None;
+        }
+        if let Some(t) = first_text(ui, k) {
+            return Some(t);
+        }
+    }
+    None
+}
+
+fn has_control(ui: &Ui, id: Id) -> bool {
+    ui.nodes[id].children.iter().any(|&k| ui.is_focusable(k) || has_control(ui, k))
+}
+
+/// A clipboard for actions that edit text through the field's own key handling.
+struct NoClip;
+impl crate::widgets::Clipboard for NoClip {
+    fn get(&mut self) -> Option<String> {
+        None
+    }
+    fn set(&mut self, _: &str) {}
+}
+
+/// Does what a screen reader asked, as the matching click or key would, and returns the
+/// events the app should get (the window dispatches them like any other).
+pub fn apply(ui: &mut Ui, req: &ActionRequest) -> Vec<UiEvent> {
+    let Some(id) = ui_id(req.target_node) else {
+        return Vec::new();
+    };
+    if id >= ui.nodes.len() || (!ui.nodes[id].visible && ui.nodes[id].parent.is_none() && !ui.open.iter().any(|l| l.root == id)) {
+        return Vec::new();
+    }
+    let mut ev = Vec::new();
+    match req.action {
+        Action::Focus => {
+            if ui.is_focusable(id) {
+                ui.focus(Some(id), true);
+                ui.scroll_into_view(id);
+            } else if let Some((list, i)) = virtual_row(ui, id) {
+                ui.focus(Some(list), true);
+                select(ui, list, i, &mut ev);
+            }
+        }
+        Action::ScrollIntoView => match virtual_row(ui, id) {
+            Some((list, i)) => ui.scroll_to_row(list, i),
+            None => ui.scroll_into_view(id),
+        },
+        Action::Click => {
+            if let Some((list, i)) = virtual_row(ui, id) {
+                select(ui, list, i, &mut ev);
+            } else if ui.choice_items.contains_key(&id) {
+                // An option of an open popup: pick it as Enter on it would.
+                ui.focus(Some(id), true);
+                ev.extend(ui.key(Key::Enter, Mods::NONE, &mut NoClip));
+            } else {
+                match &ui.nodes[id].kind {
+                    Kind::Button(_) => ev.push(UiEvent::Clicked(id)),
+                    Kind::Column | Kind::Row if ui.nodes[id].style.click => ev.push(UiEvent::Clicked(id)),
+                    Kind::Toggle(t) => {
+                        let on = !t.on;
+                        ui.set_toggle(id, on);
+                        ev.push(UiEvent::Changed(id));
+                    }
+                    Kind::Swatch(_) => {
+                        if ui.select_swatch(id) {
+                            ev.push(UiEvent::Changed(id));
+                        }
+                    }
+                    Kind::Choice(_) => {
+                        ui.focus(Some(id), true);
+                        ui.open_choice(id);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Action::Expand => {
+            if matches!(ui.nodes[id].kind, Kind::Choice(_)) && !ui.open.iter().any(|l| has_choice_items_of(ui, l.root, id)) {
+                ui.focus(Some(id), true);
+                ui.open_choice(id);
+            }
+        }
+        Action::Collapse => {
+            if let Some(root) = ui.open.iter().find(|l| has_choice_items_of(ui, l.root, id)).map(|l| l.root) {
+                ui.close(root);
+            }
+        }
+        Action::SetValue => {
+            if let (Kind::Field(_), Some(ActionData::Value(v))) = (&ui.nodes[id].kind, &req.data) {
+                ui.set_field_text(id, v);
+                ev.push(UiEvent::Changed(id));
+            }
+        }
+        Action::ReplaceSelectedText => {
+            if let (Kind::Field(_), Some(ActionData::Value(v))) = (&ui.nodes[id].kind, &req.data) {
+                if ui.focused != Some(id) {
+                    ui.focus(Some(id), true);
+                }
+                ev.extend(ui.insert_text(v));
+            }
+        }
+        _ => {}
+    }
+    ev
+}
+
+/// A pooled row of a virtual list: (the list, the item it shows).
+fn virtual_row(ui: &Ui, id: Id) -> Option<(Id, usize)> {
+    let list = ui.nodes[id].parent?;
+    match &ui.nodes[list].kind {
+        Kind::List { virt: Some(v), .. } => v.slots.iter().find(|s| s.0 == id).and_then(|s| s.1).map(|i| (list, i)),
+        _ => None,
+    }
+}
+
+fn select(ui: &mut Ui, list: Id, i: usize, ev: &mut Vec<UiEvent>) {
+    if ui.virtual_selected(list) != Some(i) {
+        ui.select_row(list, Some(i));
+        ev.push(UiEvent::Changed(list));
+    }
+}
+
+/// The tree as indented text, one node per line: role, name, value and states, with bounds
+/// in logical pixels. Tests compare it with an approved file, like a picture.
+pub fn dump(ui: &Ui, title: &str) -> String {
+    let up = tree_update(ui, 1.0, title);
+    let map: std::collections::HashMap<NodeId, &Node> = up.nodes.iter().map(|(id, n)| (*id, n)).collect();
+    let mut out = String::new();
+    fn line(out: &mut String, map: &std::collections::HashMap<NodeId, &Node>, id: NodeId, focus: NodeId, depth: usize) {
+        let n = map[&id];
+        let _ = write!(out, "{}{:?}", "  ".repeat(depth), n.role());
+        if let Some(l) = n.label() {
+            let _ = write!(out, " {l:?}");
+        }
+        if let Some(v) = n.value() {
+            let _ = write!(out, " value={v:?}");
+        }
+        if let Some(p) = n.placeholder() {
+            let _ = write!(out, " placeholder={p:?}");
+        }
+        match n.toggled() {
+            Some(Toggled::True) => out.push_str(" on"),
+            Some(Toggled::False) => out.push_str(" off"),
+            _ => {}
+        }
+        if n.is_selected() == Some(true) {
+            out.push_str(" selected");
+        }
+        if let Some(e) = n.is_expanded() {
+            out.push_str(if e { " expanded" } else { " collapsed" });
+        }
+        if let (Some(p), Some(s)) = (n.position_in_set(), n.size_of_set()) {
+            let _ = write!(out, " {p}/{s}");
+        }
+        if n.invalid().is_some() {
+            out.push_str(" invalid");
+        }
+        if n.is_modal() {
+            out.push_str(" modal");
+        }
+        if id == focus {
+            out.push_str(" FOCUSED");
+        }
+        if let Some(b) = n.bounds() {
+            let r = Rect::new(b.x0 as f32, b.y0 as f32, (b.x1 - b.x0) as f32, (b.y1 - b.y0) as f32);
+            let _ = write!(out, " @{},{} {}x{}", r.x.round(), r.y.round(), r.w.round(), r.h.round());
+        }
+        out.push('\n');
+        for &k in n.children() {
+            line(out, map, k, focus, depth + 1);
+        }
+    }
+    line(&mut out, &map, WINDOW, up.focus, 0);
+    out
+}

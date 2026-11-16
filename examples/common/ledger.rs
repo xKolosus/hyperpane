@@ -197,6 +197,8 @@ pub fn build(n: u32, pal: &Palette) -> (Ui, Ids, Rc<RefCell<Data>>) {
         ui.set_text(cells[4], &money(inv.cents));
     });
     let list = ui.virtual_list(ui.root, data.borrow().order.len(), ROW_H, make, bind, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+    ui.set_name(list, "Invoices");
+    ui.set_name(sort, "Sort");
 
     let foot = ui.row(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Px(44.0)).pad(28.0, 0.0, 28.0, 0.0).cross(Align::Center).fill(p.side));
     let detail = ui.text(foot, Label::new("", f.sans, 13.0, p.body), Style::new().w(Len::Fill(1.0)));

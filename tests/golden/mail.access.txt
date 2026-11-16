@@ -1,0 +1,25 @@
+Window "Mail" FOCUSED
+  Label value="Hyperpane · Mail sample" @14,12 1214x16
+  Button "Minimize" @1228,0 46x40
+  Button "Maximize" @1274,0 46x40
+  Button "Close" @1320,0 46x40
+  Button "New message" @14,56 40x40
+  Button "AM" @14,125 40x40
+  Button "NW" @14,179 40x40
+  Button "CB" @14,233 40x40
+  Button "Inbox  6" @82,54 68x28
+  Button "Drafts" @156,54 59x28
+  Button "Sent" @221,54 50x28
+  Button "Archive" @277,54 67x28
+  ListBox "Messages" @68,93 380x675
+    ListBoxOption "LG, Laura Gómez, 09:41, Kitchen tiles: delivery moved to Thursday, The supplier called this morning: the 60×60 porcelain tiles for the se" selected 1/6 @68,93 380x78
+    ListBoxOption "NR, Northwind Renovations, 08:15, Quote 2026-0142 accepted, Good morning," 2/6 @68,171 380x78
+    ListBoxOption "CE, Coho Electrics, Yesterday, Re: rewiring schedule, We can start the rewiring on the 24th if the plasterers are done by th" 3/6 @68,249 380x78
+    ListBoxOption "B, Bank, Yesterday, Payment received: 4,118.40, A payment of 4,118.40 from Contoso Builders has been credited to your " 4/6 @68,327 380x78
+    ListBoxOption "MR, Mario Rossi, Mon, Photos from the site visit, Attached are the photos from Monday's visit. The damp patch behind the" 5/6 @68,405 380x78
+    ListBoxOption "A, Accountant, Mon, Quarterly VAT figures, Please send the purchase invoices for the quarter by Friday so I can p" 6/6 @68,483 380x78
+  ScrollView @449,40 917x728
+    Label value="Kitchen tiles: delivery moved to Thursday" @481,64 853x38
+    Label value="Laura Gómez  ·  09:41" @481,120 774x16
+    Button "Reply" @1267,112 67x32
+    Label value="Hi Alex,\n\nThe supplier called this morning: the 60×60 porcelain tiles for the second-floor kitchen will now arrive on Thursday between 8 and 10, not Wednesday. They apologised and will waive the delivery fee.\n\nCould you make sure someone is on site to sign for them? The pallets are heavy and need the side entrance, so please keep the driveway clear.\n\nAlso, the client asked whether we could start grouting on Friday instead of Monday. I said I would check with you before promising anything.\n\nThanks,\nLaura" @481,165 853x333

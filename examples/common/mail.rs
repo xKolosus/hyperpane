@@ -108,6 +108,7 @@ pub fn build(p: &Palette) -> (Ui, Ids) {
         ui.set_text(preview, &first);
     });
     let list = ui.virtual_list(msgs, MESSAGES.len(), 78.0, make, bind, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+    ui.set_name(list, "Messages");
     ui.column(body, Style::new().w(Len::Px(1.0)).h(Len::Fill(1.0)).fill(p.line));
 
     // Reading pane: the body wraps to the pane's width.
@@ -138,6 +139,7 @@ pub fn build(p: &Palette) -> (Ui, Ids) {
     let discard = ui.button(actions, button("Discard", f.sans_med, 13.5, p.ink, p.chip_hover), Style::new().h(Len::Px(34.0)).pad(14.0, 0.0, 14.0, 0.0).radius(8.0).fill(p.chip));
     let send = ui.button(actions, button("Send", f.sans_semi, 13.5, p.on_accent, p.accent_hover), Style::new().h(Len::Px(34.0)).pad(18.0, 0.0, 18.0, 0.0).radius(8.0).fill(p.accent));
 
+    ui.set_name(compose_btn, "New message");
     let ids = Ids { bar: TitleBar { height: 40.0, min, max, close }, new_message: compose_btn, list, subject, from, body: body_p, reply, compose, to, compose_subject, compose_body, send, discard };
     ui.select_row(list, Some(0));
     show(&mut ui, &ids, 0);
