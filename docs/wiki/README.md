@@ -63,6 +63,7 @@ flowchart LR
 - **Tested:** 70 tests: 13 approved pictures (with the partial-repaint test), 36 behaviour
   tests, 21 unit tests; benchmarks.
 - **Samples:** an order form, a settings page and a live dashboard (`examples/`).
-- **Next:** multi-line text, long-list virtualisation, a frame clock for animation, font
-  fallback, AccessKit, then GPU layers. See the [roadmap](../roadmap.md).
+- **Screen readers:** AccessKit on by default (Narrator, NVDA, JAWS through UI
+  Automation), with text runs for fields; trees approved like pictures.
+- **Next:** ellipsis, GPU layers, then other operating systems. See the [roadmap](../roadmap.md).
 - **Users:** InvoiceApp (its document editor is being ported); Lore may follow.

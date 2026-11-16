@@ -144,7 +144,7 @@ footer p { max-width: none; }
 <header class="spec">
   <div class="spec-top">
     <span class="eyebrow">Rust UI toolkit · Windows · datasheet</span>
-    <span class="eyebrow">Rev. 2026-11-16 · main 50f45e8</span>
+    <span class="eyebrow">Rev. 2026-11-16 · main 570473f</span>
   </div>
   <h1>Hyperpane</h1>
   <p class="lede">A light, fast UI toolkit in Rust. The CPU draws by default and repaints only what changed; the GPU is kept for the few views that need it. The same drawing code also writes PDF.</p>
@@ -172,6 +172,7 @@ footer p { max-width: none; }
         <li><b>Text:</b> rustybuzz shaping, a CPU glyph cache, fallback to Windows' fonts by script (Chinese, Arabic, symbols).</li>
         <li><b>Input:</b> keyboard, mouse, IME, clipboard, undo, Tab order, per-monitor DPI.</li>
         <li><b>Window:</b> its own title bar with Snap Layouts and the DWM shadow; normal, fullscreen and kiosk modes.</li>
+        <li><b>Screen readers:</b> Narrator, NVDA and JAWS through AccessKit and UI Automation, with text navigation in fields.</li>
         <li><b>Licences of its parts:</b> BSD-3, MIT and Apache-2.0 only; apps owe no attribution.</li>
       </ul>
     </div>
@@ -366,6 +367,8 @@ sequenceDiagram
           <tr><td>Bar chart 392×210</td><td class="n">0.36 ms</td><td>warm; 0.68 ms first draw</td></tr>
           <tr><td>Start-up cost of 500 more rows</td><td class="n">≈20 ms</td><td>building a 525-row tree</td></tr>
           <tr><td>PDF of a page</td><td class="n">9.5 ms</td><td>chart and photo page, same drawing code as the screen</td></tr>
+          <tr><td>Screen-reader support, idle</td><td class="n">+4 ms, +0.1 MB</td><td>first frame and private memory with no screen reader running; exe +0.32 MB</td></tr>
+          <tr><td>Screen-reader support, listening</td><td class="n">0.02 ms</td><td>to rebuild the tree after an update (settings page, million-row ledger); +2.9 MB once a client connects</td></tr>
         </tbody>
       </table>
     </div>
@@ -423,7 +426,7 @@ sequenceDiagram
     <table>
       <thead><tr><th>Toolkit</th><th>How you write UI</th><th>Draws with</th><th>Platforms</th><th>Screen readers</th><th>Licence</th><th>What you ship</th><th>Data</th></tr></thead>
       <tbody>
-        <tr class="us"><td>Hyperpane</td><td>Rust builder calls on a retained tree</td><td>CPU (tiny-skia), damaged rects only; GPU per heavy view, planned</td><td>Windows</td><td>Not yet (AccessKit next)</td><td>Parts BSD/MIT/Apache; its own not chosen</td><td>One 2 MB exe</td><td><span class="tag m">measured</span></td></tr>
+        <tr class="us"><td>Hyperpane</td><td>Rust builder calls on a retained tree</td><td>CPU (tiny-skia), damaged rects only; GPU per heavy view, planned</td><td>Windows</td><td>Yes (AccessKit), with text runs</td><td>Parts BSD/MIT/Apache; its own not chosen</td><td>One 2 MB exe</td><td><span class="tag m">measured</span></td></tr>
         <tr><td>GPUI (Zed)</td><td>Rust, <code>render()</code> per view, elements rebuilt per frame</td><td>GPU every frame (DirectX 11, Metal, Vulkan)</td><td>Windows, macOS, Linux</td><td>Not documented</td><td>Apache-2.0</td><td>Exe; GPU driver loaded at start</td><td><span class="tag m">measured</span></td></tr>
         <tr><td>Slint</td><td><code>.slint</code> markup compiled to Rust/C++, property bindings</td><td>Software (partial), FemtoVG or Skia</td><td>Desktop, embedded, mobile, web</td><td>Yes (AccessKit)</td><td>GPLv3, royalty-free with conditions, or paid</td><td>19 MB exe here</td><td><span class="tag m">measured</span></td></tr>
         <tr><td>egui</td><td>Rust, immediate mode: the UI is code run every frame</td><td>GPU (wgpu or OpenGL via eframe); repaints the whole window on change</td><td>Windows, macOS, Linux, web, Android</td><td>Yes (AccessKit)</td><td>MIT / Apache-2.0</td><td>One exe; GPU driver loaded at start</td><td><span class="tag p">public facts</span></td></tr>
@@ -449,7 +452,6 @@ sequenceDiagram
     <div style="display:grid;gap:10px">
       <h3>Where the others win, today</h3>
       <ul class="plain">
-        <li><b>Accessibility:</b> egui, Slint, WinUI 3, Qt and web views all reach screen readers; Hyperpane does not yet.</li>
         <li><b>Reach:</b> every other toolkit here runs on more than Windows.</li>
         <li><b>Whole-window motion:</b> GPU toolkits (GPUI, WinUI 3, QML) handle full-screen animation at 4K better until GPU layers land.</li>
         <li><b>Breadth and tooling:</b> Qt, WinUI 3 and web views bring years of widgets, rich text, designers and documentation. Slint has a declarative language and live preview.</li>
@@ -468,7 +470,6 @@ sequenceDiagram
     <table>
       <thead><tr><th>Gap</th><th>Who needs it</th><th>Plan</th><th class="n">Work</th><th>Run-time cost</th></tr></thead>
       <tbody>
-        <tr><td><b>Screen readers</b></td><td>Everyone shipping to government, healthcare, large companies; InvoiceApp asked next</td><td>AccessKit: roles and names on nodes, a tree update from the damage pass, actions, text runs for fields; a tree dump tested like a picture</td><td class="n">1.5–2 weeks<br><small>600–900 lines</small></td><td>Only when a screen reader asks for the tree</td></tr>
         <tr><td><b>GPU layers</b> for heavy views</td><td>Dashboards on old laptops, maps, diagrams, full-screen motion at 4K</td><td>Direct2D canvas on a composition swap chain for one node; the rest stays CPU; promoted by measured frame times</td><td class="n">2–3 weeks<br><small>+2 for vello</small></td><td>Only on screens that have one: ≈200 ms in the background, +55 MB</td></tr>
         <tr><td><b>macOS and Linux</b></td><td>Anyone not only on Windows</td><td>A second <code>platform/</code> backend each (AppKit with a CoreGraphics blit; Wayland/X11 shared memory) behind the same <code>run</code> and <code>Ctx</code>. Today's Win32 layer is 963 lines</td><td class="n">3–5 weeks each <span class="tag e">estimate</span></td><td>—</td></tr>
         <tr><td><b>Rich text</b></td><td>Editors, mail, chat, notes</td><td>Styled runs in one paragraph (bold, colour, links), then right-to-left and bidirectional text</td><td class="n">2–3 weeks <span class="tag e">estimate</span></td><td>—</td></tr>
@@ -488,9 +489,8 @@ sequenceDiagram
     <span class="eyebrow">6 · Next</span>
     <h2>Proposed order</h2>
   </div>
-  <p class="callout">A proposal, to agree before building. Each step lands in small commits with picture tests, behaviour tests and its own numbers.</p>
+  <p class="callout">Screen readers, first on the list, are done (below). The rest is a proposal, to agree before building. Each step lands in small commits with picture tests, behaviour tests and its own numbers.</p>
   <ol class="order">
-    <li><b>Screen readers with AccessKit.</b> The gap every competitor has closed, and InvoiceApp's open request.</li>
     <li><b>The two small fixes:</b> ellipsis, and password fields as one word.</li>
     <li><b>Demos that open new sectors, each with its own look:</b> a car dashboard (arcs, needles, smooth motion), a trading terminal (hundreds of cells changing every second), a code editor (forces styled runs), a Kanban board (drag and drop), a SCADA panel (diagrams, clicks on shapes).</li>
     <li><b>GPU layers with Direct2D</b>, after the F555L is measured.</li>

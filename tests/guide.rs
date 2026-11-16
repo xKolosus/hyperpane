@@ -97,7 +97,7 @@ fn the_guides_snippets_build_and_draw() {
     let series = Rc::new(RefCell::new(vec![12.0, 18.0, 15.0, 22.0, 30.0, 27.0]));
     let s = series.clone();
     let theme = Theme::neutral(font);
-    let _chart = ui.custom(page, Rc::new(move |c: &mut dyn Canvas, r: Rect| {
+    let chart = ui.custom(page, Rc::new(move |c: &mut dyn Canvas, r: Rect| {
         let lines = LineChart { series: vec![Series { values: s.borrow().clone(), color: Color::hex(0x2F5BD3), area_alpha: 40 }], axis_label: |v| format!("{v:.0}"), from_zero: true };
         chart::draw_lines(c, r, &lines, &theme);
     }), Style::new().w(Len::Fill(1.0)).h(Len::Px(220.0)));
@@ -113,6 +113,12 @@ fn the_guides_snippets_build_and_draw() {
         ui.set_text(label, &d[index]);
     });
     let list = ui.virtual_list(page, data.len(), 32.0, make, bind, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+
+    // Screen readers: names for what has no text of its own.
+    ui.set_name(list, "Invoices");
+    ui.set_name(gauge, "Tank level");
+    ui.set_name(chart, "Revenue by month, rising from 12 to 27 thousand");
+    assert_eq!(ui.name(chart), Some("Revenue by month, rising from 12 to 27 thousand"));
 
     ui.size = (900.0, 700.0);
     render_offscreen(&mut ui, 900, 700, 1.0);

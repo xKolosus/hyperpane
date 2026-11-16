@@ -12,7 +12,8 @@ compiled: the app is [`examples/hello.rs`](../examples/hello.rs) and the snippet
 [Changing the screen](#changing-the-screen) · [Dialogs and popups](#dialogs-and-popups) ·
 [Keyboard](#keyboard) · [Long lists](#long-lists) · [Your own drawing](#your-own-drawing) ·
 [Charts](#charts) · [Animation](#animation) · [Themes](#themes) ·
-[Window modes and kiosks](#window-modes-and-kiosks) · [PDF](#pdf-from-the-same-drawing) ·
+[Window modes and kiosks](#window-modes-and-kiosks) · [Screen readers](#screen-readers) ·
+[PDF](#pdf-from-the-same-drawing) ·
 [Testing](#testing-your-screens) · [Measuring](#measuring) · [Shipping](#shipping) ·
 [Limits and pitfalls](#limits-and-pitfalls-today) · [Where to copy from](#where-to-copy-from)
 
@@ -24,8 +25,7 @@ laptops. On the dev PC (i5-8600K) a Hyperpane window shows its first frame in 86
 about 7 MB, ships as a 1.4–2 MB exe with no runtime to install, and puts a keystroke on
 screen in 0.6 ms. The same drawing code writes PDF.
 
-Not yet, if you need: **screen readers** (AccessKit is next), **macOS or Linux** (Windows
-only today), **rich text editing** (styled runs, bidirectional text), or a whole window that
+Not yet, if you need: **macOS or Linux** (Windows only today), **rich text editing** (styled runs, bidirectional text), or a whole window that
 redraws every frame at 4K (a GPU toolkit fits that better until GPU layers land). The
 [limits](#limits-and-pitfalls-today) section lists the rest.
 
@@ -352,6 +352,30 @@ and the display kept on. `ctx.set_mode(mode)` switches while running; `ctx.close
 closes. To lock a device down for real, run the app under Windows' Assigned Access, which
 the kiosk mode complements.
 
+## Screen readers
+
+Hyperpane windows work with Narrator, NVDA and JAWS out of the box (AccessKit and UI
+Automation, feature `access`, on by default). Every widget gets a role, a name, its value
+and state; a screen reader can click, focus, type, select text, open a choice and pick a
+row. Password fields expose only dots.
+
+Names are guessed from what is on screen: a button's label, and for a field, choice or
+toggle the first text just before it (a "Name" label left of or above its field). Name
+what has no such text:
+
+```rust
+ui.set_name(list, "Invoices");                        // a virtual list
+ui.set_name(gauge, "Tank level");                     // a custom node: now an Image
+ui.set_name(chart, "Revenue by month, rising from 12 to 27 thousand");
+```
+
+The title bar's caption buttons are named from their icons (Minimize, Maximize, Close).
+
+A custom node (chart, picture) is left out of the tree unless it has a name. Check a
+screen with `hyperpane::access::dump(&ui, title)` in a test (see
+[`tests/access.rs`](../tests/access.rs)), or run `scripts/uia-probe.ps1`, which reads and
+drives a running window through UI Automation as a screen reader would.
+
 ## PDF from the same drawing
 
 With the `pdf` feature, the drawing code you wrote for a custom node (or a whole `Ui`'s
@@ -444,7 +468,7 @@ Apache-2.0 and ask nothing of your app. (Hyperpane's own licence is not chosen y
 
 | You may hit | What to do now | Coming |
 |---|---|---|
-| No screen reader support | Not usable where accessibility is required | AccessKit, next |
+| Screen readers guess names from nearby text | Name icon buttons, lists, charts with `set_name` | — |
 | Windows only (10 and 11) | — | macOS and Linux backends behind the same `run` and `Ctx` |
 | Labels cut at their box, no "…" | Size boxes for the text, or shorten it yourself | ellipsis |
 | One font, size and colour per label | Put several labels in a row | styled text runs |

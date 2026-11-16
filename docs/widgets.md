@@ -138,7 +138,30 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   and Ctrl C / Ctrl X do nothing. InvoiceApp's Ajustes → Correo uses it for the SMTP password
   and the Google client secret.
 
+## Screen readers: AccessKit (c161b4a, b6e5da8, 570473f)
+
+- On by default (feature `access`; `--no-default-features` builds without it). Narrator,
+  NVDA, JAWS and any UI Automation client read the window and act on it; nothing to call.
+- `Ui::set_name(id, "…")`, `Ui::name(id)`: what a screen reader announces. Needed for icon
+  buttons, swatches (else their hex colour), virtual lists, choices and fields with no text
+  just before them, and charts or pictures (a `custom` node is left out unless named).
+  Otherwise names are derived: a button's label or icon, a field's or choice's or toggle's
+  label from the first text in the nearest earlier sibling, then a field's placeholder.
+- Roles: text and paragraph → Label, button → Button, field → TextInput /
+  MultilineTextInput / PasswordInput (value and text runs are dots), choice → ComboBox
+  (expanded while its popup is open; the popup a ListBox of options), toggle → Switch,
+  swatch → RadioButton, list → ScrollView, virtual list → ListBox of its visible rows
+  (position in set, selected), clickable row → Button, open dialog → Dialog (modal).
+  Plain rows and columns are flattened.
+- Actions run as the matching click or key: Click, Focus, SetValue, ReplaceSelectedText,
+  SetTextSelection, Expand, Collapse, ScrollIntoView; their events reach `App::event`.
+- `hyperpane::access::{tree_update, apply, dump}` for tests: `dump(&ui, title)` is the tree
+  as text; `tests/golden/*.access.txt` are approved like pictures.
+- Cost (dev PC): first frame +4 ms, +0.1 MB private, exe +0.32 MB with no screen reader;
+  once one listens, +2.9 MB and 0.02 ms per update to rebuild the tree of a normal screen
+  (1.06 ms for 2,000 plain nodes).
+
 ## Next on main
 
-AccessKit (screen readers), ellipsis for clipped labels, GPU layers for the heaviest panels. The editable grid stays on
+Ellipsis for clipped labels, password word boundaries, GPU layers for the heaviest panels. The editable grid stays on
 `stage1-editor`.
