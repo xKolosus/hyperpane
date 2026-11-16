@@ -709,6 +709,23 @@ impl Ui {
         if let Some(p) = self.nodes[id].parent {
             self.nodes[p].children.retain(|&k| k != id);
         }
+        self.free_tree(id);
+    }
+
+    /// Removes an overlay for good (closing it first if open): its nodes are reused. Use it
+    /// for overlays built per use; reopen long-lived ones instead.
+    pub fn remove_overlay(&mut self, id: Id) {
+        if !self.overlays.iter().any(|e| e.0 == id) {
+            return;
+        }
+        self.close(id);
+        self.overlays.retain(|e| e.0 != id);
+        self.free_tree(id);
+    }
+
+    /// Frees a subtree's nodes; a choice's popup goes with it.
+    fn free_tree(&mut self, id: Id) {
+        let mut popups = Vec::new();
         let mut stack = vec![id];
         while let Some(n) = stack.pop() {
             let node = &mut self.nodes[n];
@@ -716,6 +733,9 @@ impl Ui {
                 self.damage.push(node.vis);
             }
             stack.append(&mut node.children);
+            if let Kind::Choice(c) = &node.kind {
+                popups.extend(c.popup);
+            }
             node.kind = Kind::Column;
             node.parent = None;
             node.visible = false;
@@ -732,7 +752,11 @@ impl Ui {
             if self.bar_drag.is_some_and(|(l, _)| l == n) {
                 self.bar_drag = None;
             }
+            self.choice_items.remove(&n);
             self.free.push(n);
+        }
+        for p in popups {
+            self.remove_overlay(p);
         }
     }
 
