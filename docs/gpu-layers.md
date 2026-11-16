@@ -1,6 +1,6 @@
 # GPU layers: design
 
-Status: **agreed; phase 1 built** (2026-11-16): `layers` (the policy, tested on traces), per-node timing in `Ui`, `Ui::set_render`, `Ui::layer_report`, and the verdicts in `--bench` output. It replaces the sketch in
+Status: **agreed; phases 1 and 2 built** (2026-11-16). Phase 2: `gpu::Devices` and the D3D11 + Direct2D backend (feature `gpu`). Phase 1: `layers` (the policy, tested on traces), per-node timing in `Ui`, `Ui::set_render`, `Ui::layer_report`, and the verdicts in `--bench` output. It replaces the sketch in
 [`wiki/cpu-and-gpu.md`](wiki/cpu-and-gpu.md) and the GPU sections of [`roadmap.md`](roadmap.md)
 where they differ. Numbers are from the dev PC (i5-8600K, GTX-class NVIDIA); the ASUS F555L
 (Intel HD 5500) is still to be measured, and the thresholds below are written so that

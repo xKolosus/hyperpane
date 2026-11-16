@@ -11,6 +11,9 @@ pdf = ["dep:krilla"]
 # Screen readers (Narrator, NVDA, JAWS) through AccessKit and UI Automation. On by default.
 access = ["dep:accesskit", "dep:accesskit_windows"]
 default = ["access"]
+# GPU layers (docs/gpu-layers.md): the device manager's Windows backend (D3D11 + Direct2D).
+# Off by default until GPU layers draw.
+gpu = ["dep:windows"]
 
 [dependencies]
 # BSD-3-Clause. No PNG codec (we decode with `png`), SIMD on.
@@ -49,6 +52,8 @@ windows-sys = { version = "0.59", features = [
 [target.'cfg(windows)'.dependencies]
 # MIT OR Apache-2.0.
 accesskit_windows = { version = "0.35", optional = true }
+# MIT OR Apache-2.0 (already used by accesskit_windows). D3D11, DXGI and Direct2D.
+windows = { version = "0.62", optional = true, features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common"] }
 
 [dev-dependencies]
 # The accessibility tests read the tree AccessKit gets.

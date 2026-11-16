@@ -222,6 +222,7 @@ dependencies = [
  "rustybuzz",
  "skrifa",
  "tiny-skia",
+ "windows",
  "windows-sys",
 ]
 

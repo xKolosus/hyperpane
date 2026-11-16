@@ -207,6 +207,21 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   exe +0.6 MB (skrifa, already used by the PDF feature).
 - Not yet: sub-pixel text on a transparent layer (none exists yet; it will use grayscale).
 
+## GPU device manager, phase 2 of GPU layers
+
+- `hyperpane::gpu::Devices<B: Backend>`: `want(bool, now)`, `poll(now)` once a frame,
+  `state` (a `layers::Device`), `device()`, `info: Option<AdapterInfo>` (name, vendor,
+  budget, creation ms), `refusal`, `fits(w, h)` (two buffers within half the budget),
+  `turn_off()`. The device is made on a worker thread when first wanted, refused for
+  software adapters and remote sessions, released after 10 s unwanted; a lost device drops
+  the layers to the CPU at once, one retry after 2 s, a second loss turns the GPU off.
+- Feature `gpu` (off by default): `gpu::d3d11::D3d11Backend { warp, allow_software }` and
+  `GpuDevice` (D3D11 device and context, adapter, Direct2D factory, device and context),
+  with the `windows` crate (MIT/Apache, already used by AccessKit).
+- Measured: hardware D3D11 + Direct2D 180-213 ms on the worker (GTX 1070 Ti, 7.3 GB
+  budget); WARP about 380 ms. Tests: the state machine with a fake backend (made when
+  wanted, idle release, refusal, loss and retry, budget) and real WARP and hardware devices.
+
 ## Layer policy, phase 1 of GPU layers (`docs/gpu-layers.md`)
 
 - `hyperpane::layers`: `Render::{Auto, Cpu, Gpu}`, `LayerState::{Cpu, Wanting, Gpu, Frozen}`,

@@ -11,6 +11,7 @@
 //! - [`platform`]: window, event loop, presenting, DPI, IME, clipboard (Win32 today).
 //! - [`chart`], [`image`]: a bar chart and PNG thumbnails, drawn through the canvas.
 //! - `access` (feature `access`, on by default): the tree for screen readers (AccessKit).
+//! - [`gpu`]: the GPU device's lifetime for GPU layers (made when wanted, on a worker thread).
 //! - [`layers`]: where each paint node is drawn (CPU, or a GPU layer), from measured frame times.
 //! - [`table`]: editable tables from rows of nodes: columns, header, moving between cells.
 
@@ -20,6 +21,7 @@ pub mod canvas;
 pub mod anim;
 pub mod chart;
 pub mod damage;
+pub mod gpu;
 pub mod image;
 pub mod layers;
 #[cfg(feature = "pdf")]
