@@ -25,11 +25,13 @@ pub struct State {
     pub weekly_summary: bool,
     pub name: String,
     pub email: String,
+    /// The system's contrast theme, when one is on: the page uses its colours.
+    pub contrast: Option<hyperpane::SystemColors>,
 }
 
 impl Default for State {
     fn default() -> State {
-        State { dark: false, accent: 0, density: 1, notify_email: true, notify_desktop: false, weekly_summary: true, name: "Alex Moreno".into(), email: "alex@example.com".into() }
+        State { dark: false, accent: 0, density: 1, notify_email: true, notify_desktop: false, weekly_summary: true, name: "Alex Moreno".into(), email: "alex@example.com".into(), contrast: None }
     }
 }
 
@@ -50,6 +52,9 @@ pub struct Ids {
 }
 
 pub fn palette(st: &State) -> Palette {
+    if let Some(c) = &st.contrast {
+        return crate::screen::contrast(c);
+    }
     let mut p = if st.dark { DARK } else { LIGHT };
     let a = Color::hex(ACCENTS[st.accent.min(ACCENTS.len() - 1)].1);
     p.accent = a;
@@ -72,12 +77,13 @@ pub fn build(st: &State) -> (Ui, Ids) {
 
     let section = |ui: &mut Ui, title: &str| {
         let s = ui.column(page, Style::new().w(Len::Fill(1.0)).pad(20.0, 16.0, 20.0, 16.0).gap(4.0).radius(12.0).border(1.0, p.line).fill(p.side));
-        ui.text(s, Label::new(title, f.sans_semi, 15.0, p.ink), Style::new().h(Len::Px(28.0)));
+        ui.text(s, Label::new(title, f.sans_semi, 15.0, p.ink), Style::new().pad(0.0, 5.0, 0.0, 5.0));
         s
     };
     // One row: a label and a hint on the left, the control on the right.
     let row = |ui: &mut Ui, sec: Id, label: &str, hint: &str| {
-        let r = ui.row(sec, Style::new().w(Len::Fill(1.0)).h(Len::Px(52.0)).cross(Align::Center).gap(16.0));
+        // Auto heights: with bigger text (Windows' Text size) rows and controls grow.
+        let r = ui.row(sec, Style::new().w(Len::Fill(1.0)).pad(0.0, 9.0, 0.0, 9.0).cross(Align::Center).gap(16.0));
         let text = ui.column(r, Style::new().w(Len::Fill(1.0)).gap(2.0));
         ui.text(text, Label::new(label, f.sans_med, 14.0, p.ink), Style::new());
         if !hint.is_empty() {
@@ -88,7 +94,7 @@ pub fn build(st: &State) -> (Ui, Ids) {
 
     let look = section(&mut ui, "Appearance");
     let r = row(&mut ui, look, "Theme", "Light or dark; everything follows it.");
-    let theme = ui.choice(r, Choice::new(&["Light", "Dark"], st.dark as usize, f.sans, 14.0, p.ink), Style::new().w(Len::Px(160.0)).h(Len::Px(34.0)).pad(10.0, 0.0, 10.0, 0.0).radius(7.0).border(1.0, p.line).fill(p.bg));
+    let theme = ui.choice(r, Choice::new(&["Light", "Dark"], st.dark as usize, f.sans, 14.0, p.ink), Style::new().w(Len::Px(160.0)).pad(10.0, 8.0, 10.0, 8.0).radius(7.0).border(1.0, p.line).fill(p.bg));
     let r = row(&mut ui, look, "Accent colour", "Buttons, focus, selection and charts.");
     let sw_row = ui.row(r, Style::new().gap(10.0).cross(Align::Center));
     let swatches: Vec<Id> = ACCENTS.iter().enumerate().map(|(i, a)| ui.swatch(sw_row, Swatch::new(Color::hex(a.1), ACCENT_GROUP, i == st.accent), Style::new().size(24.0, 24.0))).collect();
@@ -97,7 +103,7 @@ pub fn build(st: &State) -> (Ui, Ids) {
         ui.set_name(*sw, a.0);
     }
     let r = row(&mut ui, look, "Density", "Spacing of lists and tables.");
-    let density = ui.choice(r, Choice::new(&["Compact", "Comfortable", "Spacious"], st.density, f.sans, 14.0, p.ink), Style::new().w(Len::Px(160.0)).h(Len::Px(34.0)).pad(10.0, 0.0, 10.0, 0.0).radius(7.0).border(1.0, p.line).fill(p.bg));
+    let density = ui.choice(r, Choice::new(&["Compact", "Comfortable", "Spacious"], st.density, f.sans, 14.0, p.ink), Style::new().w(Len::Px(160.0)).pad(10.0, 8.0, 10.0, 8.0).radius(7.0).border(1.0, p.line).fill(p.bg));
 
     let notes = section(&mut ui, "Notifications");
     let r = row(&mut ui, notes, "Email", "When a quote is accepted or an invoice is paid.");
@@ -110,12 +116,12 @@ pub fn build(st: &State) -> (Ui, Ids) {
     let acct = section(&mut ui, "Account");
     let field = |ui: &mut Ui, label: &str, text: &str| {
         let r = row(ui, acct, label, "");
-        ui.field(r, Field::new(text, f.sans, 14.0, p.ink), Style::new().w(Len::Px(280.0)).h(Len::Px(34.0)).pad(10.0, 0.0, 10.0, 0.0).radius(7.0).border(1.0, p.line).fill(p.bg))
+        ui.field(r, Field::new(text, f.sans, 14.0, p.ink), Style::new().w(Len::Px(280.0)).pad(10.0, 8.0, 10.0, 8.0).radius(7.0).border(1.0, p.line).fill(p.bg))
     };
     let name = field(&mut ui, "Name", &st.name);
     let email = field(&mut ui, "Email", &st.email);
     let actions = ui.row(page, Style::new().w(Len::Fill(1.0)).main(Align::End));
-    let reset = ui.button(actions, button("Reset to defaults", f.sans_med, 13.5, p.ink, p.chip_hover), Style::new().h(Len::Px(34.0)).pad(14.0, 0.0, 14.0, 0.0).radius(8.0).fill(p.chip));
+    let reset = ui.button(actions, button("Reset to defaults", f.sans_med, 13.5, p.ink, p.chip_hover), Style::new().pad(14.0, 8.0, 14.0, 8.0).radius(8.0).fill(p.chip));
 
     let mut ds = Style::new().w(Len::Px(400.0)).pad(22.0, 20.0, 22.0, 18.0).gap(10.0).radius(12.0).fill(p.dialog);
     if let Some(b) = p.dialog_border {
@@ -125,8 +131,8 @@ pub fn build(st: &State) -> (Ui, Ids) {
     ui.text(dialog, Label::new("Reset all settings?", f.sans_semi, 17.0, p.ink), Style::new());
     ui.text(dialog, Label::new("Theme, colours and notifications go back to their defaults.", f.sans, 13.5, p.body), Style::new());
     let da = ui.row(dialog, Style::new().w(Len::Fill(1.0)).pad(0.0, 10.0, 0.0, 0.0).gap(10.0).main(Align::End));
-    let dialog_cancel = ui.button(da, button("Cancel", f.sans_med, 13.5, p.ink, p.chip_hover), Style::new().h(Len::Px(34.0)).pad(14.0, 0.0, 14.0, 0.0).radius(8.0).fill(p.chip));
-    let dialog_reset = ui.button(da, button("Reset", f.sans_semi, 13.5, p.on_accent, p.danger_hover), Style::new().h(Len::Px(34.0)).pad(16.0, 0.0, 16.0, 0.0).radius(8.0).fill(p.danger));
+    let dialog_cancel = ui.button(da, button("Cancel", f.sans_med, 13.5, p.ink, p.chip_hover), Style::new().pad(14.0, 8.0, 14.0, 8.0).radius(8.0).fill(p.chip));
+    let dialog_reset = ui.button(da, button("Reset", f.sans_semi, 13.5, p.on_accent, p.danger_hover), Style::new().pad(16.0, 8.0, 16.0, 8.0).radius(8.0).fill(p.danger));
     ui.add_shortcut("Ctrl+D", ShortcutTarget::Action(1));
 
     (ui, Ids { bar: TitleBar { height: 40.0, min, max, close }, theme, swatches, density, notify_email, notify_desktop, weekly_summary, name, email, reset, dialog, dialog_cancel, dialog_reset })
@@ -193,6 +199,7 @@ pub fn handle(ui: &mut Ui, ids: &Ids, st: &mut State, ev: UiEvent) -> bool {
 pub fn rebuild(ui: &mut Ui, ids: &mut Ids, st: &State) {
     let (size, focused, kb) = (ui.size, ui.focused, ui.focus_visible);
     let (mut fresh, fresh_ids) = build(st);
+    fresh.keep_system_from(ui);
     fresh.size = size;
     fresh.layout();
     if let Some(f) = focused.filter(|&f| f < fresh.nodes.len() && fresh.top_overlay().is_none()) {

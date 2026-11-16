@@ -108,6 +108,38 @@ pub const DARK: Palette = Palette {
     dialog_border: Some(Color::hex(0x3A3F47)),
 };
 
+/// The palette in the system's contrast colours: backgrounds `window`, text and lines
+/// `window_text`, accents and selection `highlight` (with `highlight_text` on them), links
+/// and errors `hotlight`. Hover fills stay the button face: in a contrast theme the outline
+/// and focus ring show state, not a tint.
+pub fn contrast(c: &hyperpane::SystemColors) -> Palette {
+    Palette {
+        bg: c.window,
+        side: c.window,
+        ink: c.window_text,
+        body: c.window_text,
+        muted: c.window_text,
+        line: c.window_text,
+        grid: c.gray_text,
+        chip: c.button_face,
+        chip_hover: c.button_face,
+        caption_press: c.button_face,
+        accent: c.highlight,
+        accent_hover: c.highlight,
+        on_accent: c.highlight_text,
+        soft: c.highlight,
+        bar: c.window,
+        bar_ink: c.window_text,
+        bar_muted: c.window_text,
+        bar_hover: c.button_face,
+        error: c.hotlight,
+        danger: c.highlight,
+        danger_hover: c.highlight,
+        dialog: c.window,
+        dialog_border: Some(c.window_text),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Fonts {
     pub sans: Font,

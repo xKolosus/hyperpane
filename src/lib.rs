@@ -31,5 +31,5 @@ pub mod theme;
 pub mod widgets;
 
 pub use canvas::{Canvas, Color, Fill, Rect, Transform};
-pub use theme::Theme;
+pub use theme::{SystemColors, Theme};
 pub use widgets::{Align, Id, Len, Style, Ui, UiEvent};

@@ -813,7 +813,7 @@ fn switching_to_dark_rebuilds_the_page_and_keeps_its_state() {
     assert!(r.h < 30.0, "below the fold at 760 px: {r:?}");
     ui.focus(Some(ids.reset), true);
     ui.layout();
-    assert_eq!(ui.nodes[ids.reset].vis.h, 34.0, "scrolled into view");
+    assert!((ui.nodes[ids.reset].vis.h - ui.nodes[ids.reset].rect.h).abs() < 0.01, "scrolled into view");
     s_key(&mut ui, &mut ids, &mut st, Key::Enter, NONE);
     assert!(ui.is_open(ids.dialog));
     { let t = ids.dialog_reset; s_click(&mut ui, &mut ids, &mut st, t); }

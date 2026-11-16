@@ -803,6 +803,10 @@ pub struct Ui {
     /// What screen readers call the title-bar buttons ([`Ui::set_caption_names`]).
     pub(crate) captions: CaptionNames,
     pub(crate) captions_set: bool,
+    /// High contrast: focus rings always shown, controls always outlined.
+    pub(crate) high_contrast: bool,
+    /// Times each node was asked to announce itself again ([`Ui::announce`]).
+    pub(crate) announced: std::collections::HashMap<Id, u32>,
 }
 
 /// How a screen reader announces a node's changes ([`Ui::set_live`]).
@@ -855,7 +859,7 @@ impl CaptionNames {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default() }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -939,6 +943,7 @@ impl Ui {
             self.live.remove(&n);
             self.controls.remove(&n);
             self.active.remove(&n);
+            self.announced.remove(&n);
             self.free.push(n);
         }
         for p in popups {
@@ -1000,6 +1005,78 @@ impl Ui {
             Some(i) => self.active.insert(input, i),
             None => self.active.remove(&input),
         };
+    }
+
+    /// Says a live node's text again even when it has not changed (the same toast twice).
+    /// Makes the node live (polite) if it was not.
+    pub fn announce(&mut self, id: Id) {
+        self.live.entry(id).or_insert(Live::Polite);
+        *self.announced.entry(id).or_insert(0) += 1;
+        self.mark_dirty(id);
+    }
+
+    /// High contrast (Windows' contrast themes): the focus ring shows on any focused control,
+    /// mouse or keyboard, and controls without a border get a 1 px one in the theme's ink,
+    /// so every control is visible against any background. The window sets it from the
+    /// system; tests and apps may too. Use it with [`Theme::system_contrast`].
+    pub fn set_high_contrast(&mut self, on: bool) {
+        if self.high_contrast != on {
+            self.high_contrast = on;
+            self.damage_all();
+        }
+    }
+
+    /// For apps that rebuild their screen into a fresh `Ui`: keeps what the window applied
+    /// to the old one (high contrast, the title-bar buttons' names), so a rebuild does not
+    /// drop it.
+    pub fn keep_system_from(&mut self, old: &Ui) {
+        self.high_contrast = old.high_contrast;
+        if old.captions_set && !self.captions_set {
+            self.captions = old.captions.clone();
+            self.captions_set = true;
+        }
+    }
+
+    /// Whether high contrast is on.
+    pub fn high_contrast(&self) -> bool {
+        self.high_contrast
+    }
+
+    /// Reshapes every text after [`crate::text::set_text_scale`] changed, so labels, fields,
+    /// choices and paragraphs take the new size, and lays out again (`Auto` sizes grow).
+    pub fn text_scale_changed(&mut self) {
+        for id in 0..self.nodes.len() {
+            match &mut self.nodes[id].kind {
+                Kind::Text(l) => {
+                    l.run = shape(l.font, l.size, &l.run.text.clone());
+                    *l.fitted.borrow_mut() = None;
+                }
+                Kind::Button(b) => {
+                    let l = &mut b.label;
+                    l.run = shape(l.font, l.size, &l.run.text.clone());
+                    *l.fitted.borrow_mut() = None;
+                }
+                Kind::Choice(c) => {
+                    c.label = shape(c.font, c.size, &c.label.text.clone());
+                }
+                Kind::Paragraph(p) => {
+                    *p.lines.borrow_mut() = None;
+                }
+                Kind::Field(f) => {
+                    if let Some(p) = &f.placeholder {
+                        f.placeholder = Some(shape(f.font, f.size, &p.text.clone()));
+                    }
+                    *f.lines.borrow_mut() = None;
+                    f.run = shape(f.font, f.size, "");
+                }
+                _ => {}
+            }
+            self.nodes[id].dirty = true;
+            if matches!(self.nodes[id].kind, Kind::Field(_)) {
+                self.reshape_field(id);
+            }
+        }
+        self.damage_all();
     }
 
     /// The title-bar buttons' names for screen readers (by default the system's language,
@@ -1955,6 +2032,12 @@ impl Ui {
         if let Some(f) = fill {
             c.fill_round_rect(r, s.radius, f);
         }
+        // High contrast: every control outlined, so none relies on a fill colour alone.
+        // (Not toggles and swatches, which draw their own shapes, nor title-bar icon buttons.)
+        let own_shape = matches!(&n.kind, Kind::Toggle(_) | Kind::Swatch(_)) || matches!(&n.kind, Kind::Button(b) if b.icon.is_some());
+        if border.is_none() && self.high_contrast && !own_shape && (self.is_focusable(id) || matches!(n.kind, Kind::Button(_)) || s.click) {
+            border = Some((1.0, self.theme.ink));
+        }
         if let Some((w, col)) = border {
             c.stroke_round_rect(r, s.radius, col, w);
         }
@@ -1974,7 +2057,7 @@ impl Ui {
                     Some(icon) => draw_icon(c, r, icon, ink),
                     None => b.label.draw_as(c, content, ink, b.label.align),
                 }
-                if focused && self.focus_visible && !option {
+                if focused && (self.focus_visible || self.high_contrast) && !option {
                     c.stroke_round_rect(r.inset(-3.0, -3.0, -3.0, -3.0), s.radius + 3.0, self.theme.ink, 2.0);
                 }
             }
@@ -2001,14 +2084,27 @@ impl Ui {
             Kind::Toggle(t) => {
                 let th = &self.theme;
                 let track = Rect::new(content.x, content.y + (content.h - 20.0) / 2.0, 36.0f32.min(content.w), 20.0);
-                let col = if t.on { t.on_color.unwrap_or(th.accent) } else { t.off_color.unwrap_or(th.axis) };
-                c.fill_round_rect(track, 10.0, col);
-                if self.hovered == Some(id) {
-                    c.fill_round_rect(track, 10.0, th.ink.alpha(18));
-                }
                 let kx = if t.on { track.right() - 18.0 } else { track.x + 2.0 };
-                c.fill_round_rect(Rect::new(kx, track.y + 2.0, 16.0, 16.0), 8.0, Color::WHITE);
-                if focused && self.focus_visible {
+                let knob = Rect::new(kx, track.y + 2.0, 16.0, 16.0);
+                if self.high_contrast {
+                    // System colours only: off is an outline with an ink knob, on a highlight
+                    // track with a background-coloured knob (contrast with both).
+                    if t.on {
+                        c.fill_round_rect(track, 10.0, th.accent);
+                        c.fill_round_rect(knob, 8.0, th.bg);
+                    } else {
+                        c.stroke_round_rect(track.inset(0.75, 0.75, 0.75, 0.75), 9.25, th.ink, 1.5);
+                        c.fill_round_rect(knob.inset(1.0, 1.0, 1.0, 1.0), 7.0, th.ink);
+                    }
+                } else {
+                    let col = if t.on { t.on_color.unwrap_or(th.accent) } else { t.off_color.unwrap_or(th.axis) };
+                    c.fill_round_rect(track, 10.0, col);
+                    if self.hovered == Some(id) {
+                        c.fill_round_rect(track, 10.0, th.ink.alpha(18));
+                    }
+                    c.fill_round_rect(knob, 8.0, Color::WHITE);
+                }
+                if focused && (self.focus_visible || self.high_contrast) {
                     c.stroke_round_rect(track.inset(-3.0, -3.0, -3.0, -3.0), 13.0, th.ink, 2.0);
                 }
             }
@@ -2022,7 +2118,7 @@ impl Ui {
                 c.fill_round_rect(dot, d / 2.0, sw.color);
                 // A hairline so white on white (or black on black) still shows.
                 c.stroke_round_rect(dot.inset(0.5, 0.5, 0.5, 0.5), d / 2.0 - 0.5, th.ink.alpha(40), 1.0);
-                if focused && self.focus_visible {
+                if focused && (self.focus_visible || self.high_contrast) {
                     c.stroke_round_rect(dot.inset(-6.5, -6.5, -6.5, -6.5), d / 2.0 + 6.5, th.accent, 2.0);
                 }
             }
@@ -2044,7 +2140,7 @@ impl Ui {
                 let mut p = crate::canvas::Path::new();
                 p.move_to(cx - 4.0, cy - 2.0).line_to(cx, cy + 2.0).line_to(cx + 4.0, cy - 2.0);
                 c.stroke_path(&p, ch.color, 1.3);
-                if focused && self.focus_visible {
+                if focused && (self.focus_visible || self.high_contrast) {
                     c.stroke_round_rect(r.inset(-3.0, -3.0, -3.0, -3.0), s.radius + 3.0, self.theme.ink, 2.0);
                 }
             }
@@ -2062,7 +2158,7 @@ impl Ui {
                     self.paint_node(k, c, inner);
                 }
                 c.restore();
-                if focused && self.focus_visible {
+                if focused && (self.focus_visible || self.high_contrast) {
                     c.stroke_round_rect(r.inset(1.0, 1.0, 1.0, 1.0), s.radius, self.theme.accent, 2.0);
                 }
                 if !thumb.is_empty() {

@@ -4,6 +4,50 @@
 use crate::canvas::Color;
 use crate::text::Font;
 
+/// The colours of the system's high-contrast theme (on Windows, `GetSysColor`). Platform-free:
+/// each platform fills it; tests use [`SystemColors::high_contrast_black`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SystemColors {
+    pub window: Color,
+    pub window_text: Color,
+    pub highlight: Color,
+    pub highlight_text: Color,
+    pub button_face: Color,
+    pub button_text: Color,
+    pub gray_text: Color,
+    pub hotlight: Color,
+}
+
+impl SystemColors {
+    /// Windows' "Night sky" (high contrast black) colours, for tests and previews.
+    pub fn high_contrast_black() -> SystemColors {
+        SystemColors {
+            window: Color::hex(0x000000),
+            window_text: Color::hex(0xFFFFFF),
+            highlight: Color::hex(0x1AEBFF),
+            highlight_text: Color::hex(0x000000),
+            button_face: Color::hex(0x000000),
+            button_text: Color::hex(0xFFFFFF),
+            gray_text: Color::hex(0x3FF23F),
+            hotlight: Color::hex(0xFFFF00),
+        }
+    }
+
+    /// Windows' "Desert" (high contrast white) colours.
+    pub fn high_contrast_white() -> SystemColors {
+        SystemColors {
+            window: Color::hex(0xFFFAEF),
+            window_text: Color::hex(0x3D3D3D),
+            highlight: Color::hex(0x903909),
+            highlight_text: Color::hex(0xFFF5E3),
+            button_face: Color::hex(0xFFFAEF),
+            button_text: Color::hex(0x3D3D3D),
+            gray_text: Color::hex(0x676767),
+            hotlight: Color::hex(0x1C5E75),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
     /// Window background.
@@ -61,6 +105,27 @@ impl Theme {
             scrollbar: Color::hex(0x9AA0A8).alpha(110),
             grid: Color::hex(0x2B2F36),
             axis: Color::hex(0x3B4049),
+            font,
+            font_numeric: font,
+            font_numeric_strong: font,
+        }
+    }
+
+    /// A theme in the system's high-contrast colours (Windows' contrast themes): apps map
+    /// their own palette onto the same [`SystemColors`] (backgrounds to `window`, text to
+    /// `window_text`, selection and accents to `highlight`, disabled text to `gray_text`,
+    /// links to `hotlight`).
+    pub fn system_contrast(c: &SystemColors, font: Font) -> Theme {
+        Theme {
+            bg: c.window,
+            ink: c.window_text,
+            muted: c.gray_text,
+            accent: c.highlight,
+            selection: c.highlight,
+            error: c.hotlight,
+            scrollbar: c.window_text,
+            grid: c.gray_text,
+            axis: c.window_text,
             font,
             font_numeric: font,
             font_numeric_strong: font,

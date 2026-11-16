@@ -207,6 +207,39 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   exe +0.6 MB (skrifa, already used by the PDF feature).
 - Not yet: sub-pixel text on a transparent layer (none exists yet; it will use grayscale).
 
+## System accessibility settings (EN 301 549 / WCAG 2.1 AA work, asked for by InvoiceApp)
+
+- `platform::SystemSettings { high_contrast: Option<SystemColors>, text_scale, animations }`,
+  `platform::system_settings()` (read it when building a screen), `Ctx::system()`, and
+  `App::system_changed(ui, &settings, ctx)`, called once before the first frame and on every
+  change (`WM_SETTINGCHANGE`, `WM_THEMECHANGED`, `WM_SYSCOLORCHANGE`). Windows sources:
+  `SPI_GETHIGHCONTRAST` + `GetSysColor` (window, window text, highlight, highlight text,
+  button face and text, gray text, hot light), the registry's `TextScaleFactor` (Settings,
+  Accessibility, Text size; 100 to 225 %), `SPI_GETCLIENTAREAANIMATION`.
+- **High contrast:** `hyperpane::SystemColors` (with `high_contrast_black()` and
+  `high_contrast_white()` for tests), `Theme::system_contrast(&colors, font)`; the window
+  sets `Ui::set_high_contrast(true)`: focus rings show for mouse focus too, every control
+  without a border gets a 1 px ink outline, toggles draw in system colours. The settings
+  sample maps its palette (`screen::contrast`) and rebuilds.
+- **Text size:** `text::set_text_scale(f)` / `text_scale()` (thread-wide; `shape`,
+  `Font::line_height` and `Font::ascent` apply it; `line_height_exact` for an already
+  scaled run), `Ui::text_scale_changed()` reshapes everything; the window does both.
+  `Auto` heights grow with the text; fixed `Px` heights do not, so use `Auto` with padding
+  for rows and controls (the settings sample now does). Tests: set the scale, call
+  `text_scale_changed`, render at any `render_offscreen` scale.
+- **Per-monitor DPI v2** was already in place (`WM_DPICHANGED`: new scale, glyph cache
+  cleared, new buffer, the window resized to the suggested rectangle).
+- **Current item with nothing focused:** `ui.set_active_descendant(ui.root, Some(line))`;
+  the window announces that line while no widget has focus. Rows used as a current item
+  (or live) stay in the tree, named by their texts.
+- **Repeated announcements:** `ui.announce(id)` says a live node again even with the same
+  text (it becomes live, polite, if it was not).
+- `Ui::keep_system_from(&old)`: for apps that rebuild into a fresh `Ui`, keeps the
+  high-contrast flag and the title-bar names the window applied (a rebuilt settings page
+  went back to English caption names before this).
+- Not yet: a choice's text does not end with "…" when a big text size overflows its fixed
+  width (it touches the arrow); use `Auto` widths or wider boxes.
+
 ## Cached pictures: `Canvas::draw_cached`
 
 - `c.draw_cached(key, rect, &|c, r| draw_face(c, r))` inside a custom node: the screen

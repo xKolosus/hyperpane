@@ -12,7 +12,7 @@ mod screen;
 #[path = "common/settings.rs"]
 mod settings;
 
-use hyperpane::platform::{self, App, Ctx, FrameStats, Options, TitleBar};
+use hyperpane::platform::{self, App, Ctx, FrameStats, Options, SystemSettings, TitleBar};
 use hyperpane::widgets::{Mods, Ui, UiEvent};
 
 const T_SPACE: usize = 100;
@@ -42,6 +42,15 @@ fn post_real_key(ctx: &Ctx, vk: u16, scan: u32) {
 impl App for Settings {
     fn event(&mut self, ui: &mut Ui, ev: UiEvent, _ctx: &Ctx) {
         if settings::handle(ui, &self.ids, &mut self.st, ev) {
+            settings::rebuild(ui, &mut self.ids, &self.st);
+        }
+    }
+
+    /// A contrast theme or the text size changed: the page is built again in the system's
+    /// colours (the window has already applied the text size).
+    fn system_changed(&mut self, ui: &mut Ui, s: &SystemSettings, _ctx: &Ctx) {
+        if self.st.contrast != s.high_contrast || s.text_scale != 1.0 {
+            self.st.contrast = s.high_contrast;
             settings::rebuild(ui, &mut self.ids, &self.st);
         }
     }

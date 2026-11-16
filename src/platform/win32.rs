@@ -8,7 +8,7 @@
 //!   `WM_PAINT` only copies them to the screen with `BitBlt`.
 //! - Per-monitor DPI v2; text input through WM_CHAR (dead keys arrive composed) and IMM.
 
-use super::{App, FrameStats, Kiosk, Options, TitleBar, WindowMode};
+use super::{App, FrameStats, Kiosk, Options, SystemSettings, TitleBar, WindowMode};
 
 #[cfg(feature = "access")]
 #[path = "win32_access.rs"]
@@ -36,6 +36,11 @@ pub struct Ctx {
 }
 
 impl Ctx {
+    /// The system's accessibility settings now (contrast, text size, animations).
+    pub fn system(&self) -> SystemSettings {
+        system_settings()
+    }
+
     /// App timers use ids from 100.
     pub fn set_timer(&self, id: usize, ms: u32) {
         unsafe { SetTimer(self.hwnd, id, ms, None) };
@@ -162,6 +167,8 @@ struct Win {
     eat_char: bool,
     /// Where the window was before fullscreen or kiosk, to go back to.
     saved: Option<WINDOWPLACEMENT>,
+    /// The system's accessibility settings last applied (contrast, text size, animations).
+    system: SystemSettings,
     /// Screen readers: the UI Automation provider (inactive until one asks).
     #[cfg(feature = "access")]
     access: Option<access::Access>,
@@ -349,6 +356,20 @@ impl Win {
             SetThreadExecutionState(ES_CONTINUOUS | if awake { ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED } else { 0 });
         }
         self.mode = mode;
+    }
+
+    /// Applies the system's settings: text size and the high-contrast flag in the tree, then
+    /// tells the app, which may recolour or rebuild.
+    fn apply_system(&mut self, s: SystemSettings) {
+        if s.text_scale != crate::text::text_scale() {
+            crate::text::set_text_scale(s.text_scale);
+            self.ui.text_scale_changed();
+        }
+        self.ui.set_high_contrast(s.high_contrast.is_some());
+        self.system = s.clone();
+        let ctx = self.ctx();
+        self.app.system_changed(&mut self.ui, &s, &ctx);
+        self.ui.damage_all();
     }
 
     /// One frame of the clock: the app animates, then the damage is rendered and presented.
@@ -588,6 +609,49 @@ fn ime_string(himc: HIMC, kind: u32) -> String {
     }
 }
 
+/// The system's accessibility settings now: contrast theme and its colours, text size,
+/// animations. Cheap (a few system calls); the window re-reads them on WM_SETTINGCHANGE.
+pub fn system_settings() -> SystemSettings {
+    use windows_sys::Win32::Graphics::Gdi::GetSysColor;
+    use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    let mut s = SystemSettings::default();
+    unsafe {
+        let mut hc: HIGHCONTRASTW = std::mem::zeroed();
+        hc.cbSize = std::mem::size_of::<HIGHCONTRASTW>() as u32;
+        if SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.cbSize, &mut hc as *mut _ as *mut _, 0) != 0 && hc.dwFlags & HCF_HIGHCONTRASTON != 0 {
+            let c = |i: i32| {
+                let v = GetSysColor(i as _);
+                crate::canvas::Color { r: (v & 0xFF) as u8, g: (v >> 8 & 0xFF) as u8, b: (v >> 16 & 0xFF) as u8, a: 255 }
+            };
+            s.high_contrast = Some(crate::theme::SystemColors {
+                window: c(COLOR_WINDOW as i32),
+                window_text: c(COLOR_WINDOWTEXT as i32),
+                highlight: c(COLOR_HIGHLIGHT as i32),
+                highlight_text: c(COLOR_HIGHLIGHTTEXT as i32),
+                button_face: c(COLOR_BTNFACE as i32),
+                button_text: c(COLOR_BTNTEXT as i32),
+                gray_text: c(COLOR_GRAYTEXT as i32),
+                hotlight: c(COLOR_HOTLIGHT as i32),
+            });
+        }
+        let mut anim: i32 = 1;
+        if SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &mut anim as *mut i32 as *mut _, 0) != 0 {
+            s.animations = anim != 0;
+        }
+        // "Make text bigger" (Settings, Accessibility, Text size): a percentage in the
+        // registry, 100 to 225; UWP's TextScaleFactor reads the same value.
+        use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+        let key = wide("Software\\Microsoft\\Accessibility");
+        let name = wide("TextScaleFactor");
+        let mut v: u32 = 100;
+        let mut len = 4u32;
+        if RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), &mut v as *mut u32 as *mut _, &mut len) == 0 {
+            s.text_scale = (v as f32 / 100.0).clamp(1.0, 2.25);
+        }
+    }
+    s
+}
+
 /// The Windows UI language as a tag for [`crate::widgets::CaptionNames::for_language`].
 fn ui_language() -> &'static str {
     let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF;
@@ -693,14 +757,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             m.ptMinTrackSize = POINT { x: (st.min_size.0 * st.scale) as i32, y: (st.min_size.1 * st.scale) as i32 };
             return 0;
         }
-        WM_SETTINGCHANGE => {
+        WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
             // ClearType turned on or off, or tuned: draw the text again the new way.
             let r = screen_text_rendering();
             if r != crate::skia::text_rendering() {
                 crate::skia::set_text_rendering(r);
                 st.ui.damage_all();
-                st.update();
             }
+            // A contrast theme, the text size or animations changed.
+            let sys = system_settings();
+            if sys != st.system {
+                st.apply_system(sys);
+            }
+            st.update();
         }
         WM_DPICHANGED => {
             st.scale = (wp >> 16 & 0xFFFF) as f32 / 96.0;
@@ -999,6 +1068,7 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
             mods: Mods::NONE,
             eat_char: false,
             saved: None,
+            system: SystemSettings::default(),
             // Before anything can send WM_GETOBJECT (AccessKit's rule).
             #[cfg(feature = "access")]
             access: Some(access::Access::new(hwnd, &opts.title)),
@@ -1014,6 +1084,7 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
         }
         crate::skia::set_text_rendering(text_settings.join().unwrap_or_default());
         mark("text_settings");
+        (*ptr).apply_system(system_settings());
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         (*ptr).resize(rc.right, rc.bottom);

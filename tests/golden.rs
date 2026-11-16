@@ -711,3 +711,38 @@ fn trading_terminal_after_six_seconds_and_a_click() {
     let bad: Vec<(usize, usize)> = part.data().chunks(4).zip(full.data().chunks(4)).enumerate().filter(|(_, (a, b))| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).map(|(i, _)| (i % 1366, i / 1366)).collect();
     assert!(bad.is_empty(), "partial repaints left {} pixels behind, first at {:?}", bad.len(), bad.first());
 }
+
+/// Windows' high contrast black theme: the page in the system's colours, every control
+/// outlined, and the focus ring shown after a mouse click too.
+#[test]
+fn settings_in_high_contrast() {
+    let st = settings::State { contrast: Some(hyperpane::SystemColors::high_contrast_black()), ..Default::default() };
+    let (mut ui, ids) = settings::build(&st);
+    ui.set_high_contrast(true);
+    ui.size = (900.0, 760.0);
+    ui.layout();
+    ui.focus(Some(ids.name), false); // from the mouse: no ring normally, a ring here
+    assert_eq!(ui.theme.bg, Color::hex(0x000000));
+    let (_, pm) = render_offscreen(&mut ui, 900, 760, 1.0);
+    check("settings_high_contrast", &pm);
+}
+
+/// Windows' "Make text bigger" at 150 %: text is shaped bigger and the page's Auto rows,
+/// fields and buttons grow with it instead of clipping it.
+#[test]
+fn settings_with_text_at_150_percent_grows_instead_of_clipping() {
+    let (mut ui, ids) = settings::build(&settings::State::default());
+    ui.size = (900.0, 760.0);
+    ui.layout();
+    let (before_field, before_reset) = (ui.nodes[ids.name].rect.h, ui.nodes[ids.reset].rect.h);
+    hyperpane::text::set_text_scale(1.5);
+    ui.text_scale_changed();
+    ui.layout();
+    let (field, reset) = (ui.nodes[ids.name].rect.h, ui.nodes[ids.reset].rect.h);
+    assert!(field > before_field * 1.25 && reset > before_reset * 1.25, "grew: field {before_field} -> {field}, button {before_reset} -> {reset}");
+    let label = ui.nodes[ids.name].children.first().copied();
+    let _ = label;
+    let (_, pm) = render_offscreen(&mut ui, 900, 760, 1.0);
+    hyperpane::text::set_text_scale(1.0);
+    check("settings_text_150", &pm);
+}

@@ -624,7 +624,7 @@ impl Canvas for SkiaCanvas<'_> {
             return;
         }
         let t = self.ctm;
-        let line = run.font.line_height(run.size);
+        let line = run.font.line_height_exact(run.size);
         let bounds = t.map_rect(&Rect::new(x - 2.0, baseline - line, run.width + 4.0, line * 1.5));
         if bounds.intersect(&self.clip_rect_f()).is_none() {
             return;

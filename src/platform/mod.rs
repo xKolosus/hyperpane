@@ -10,7 +10,7 @@ use std::time::Instant;
 #[cfg(windows)]
 mod win32;
 #[cfg(windows)]
-pub use win32::{run, run_mode, startup_marks, Ctx};
+pub use win32::{run, run_mode, startup_marks, system_settings, Ctx};
 
 /// The title bar's widgets, which the window answers hit-tests and clicks for.
 pub struct TitleBar {
@@ -63,6 +63,28 @@ impl Default for Kiosk {
     }
 }
 
+/// What the system asks of the app's look, the same on every platform: high contrast (with
+/// its colours), how much bigger text should be, whether animations are wanted. Read it with
+/// `platform::system_settings()` when building a screen; the window applies the text scale
+/// and the high-contrast flag itself and tells the app through [`App::system_changed`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SystemSettings {
+    /// A contrast theme is on, with these colours (map the app's palette onto them,
+    /// [`crate::Theme::system_contrast`]).
+    pub high_contrast: Option<crate::theme::SystemColors>,
+    /// Text size factor: 1.0 to 2.25 (Windows: Accessibility, Text size).
+    pub text_scale: f32,
+    /// Animations wanted (Windows: "Show animations in Windows"); when false, show end
+    /// states instead of tweening.
+    pub animations: bool,
+}
+
+impl Default for SystemSettings {
+    fn default() -> SystemSettings {
+        SystemSettings { high_contrast: None, text_scale: 1.0, animations: true }
+    }
+}
+
 /// One presented frame.
 pub struct FrameStats {
     pub rects: usize,
@@ -95,6 +117,11 @@ pub trait App {
     /// tree or mark custom nodes dirty; only what changed is repainted.
     fn frame(&mut self, _ui: &mut Ui, _t: f64, _dt: f64, _ctx: &Ctx) {}
     fn timer(&mut self, _ui: &mut Ui, _id: usize, _ctx: &Ctx) {}
+    /// Once before the first frame and whenever the user changes a system setting that
+    /// affects the look (contrast theme, text size, animations). The window has already
+    /// applied the text scale and the high-contrast flag; rebuild or recolour here (for
+    /// example `Theme::system_contrast` when `settings.high_contrast` is set).
+    fn system_changed(&mut self, _ui: &mut Ui, _settings: &SystemSettings, _ctx: &Ctx) {}
     fn presented(&mut self, _ui: &mut Ui, _frame: &FrameStats, _ctx: &Ctx) {}
 }
 

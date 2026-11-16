@@ -368,3 +368,50 @@ fn trading_terminal_tree() {
     assert!(d.contains("Button \"NWND, "), "watchlist rows are clickable and named by their cells");
     check("trading", &d);
 }
+
+#[test]
+fn the_current_line_is_announced_with_nothing_focused_and_a_toast_can_be_said_twice() {
+    use hyperpane::access::WINDOW;
+    use hyperpane::widgets::Label;
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).pad_all(10.0).gap(4.0));
+    let mut lines = Vec::new();
+    for t in ["Tiles, 60×60", "Grout, anthracite", "Labour, m²"] {
+        let r = ui.row(col, Style::new().w(Len::Fill(1.0)).gap(8.0));
+        ui.text(r, Label::new(t, f.sans, 14.0, screen::INK), Style::new());
+        ui.text(r, Label::new("12.50", f.tab, 14.0, screen::INK), Style::new());
+        lines.push(r);
+    }
+    let toast = ui.text(col, Label::new("Saved", f.sans, 13.0, screen::INK), Style::new());
+    let mut ui = laid_out(ui, 400.0, 200.0);
+    assert_eq!(ui.focused, None);
+    // The editor moves its selection to the second line, with no widget focused.
+    ui.set_active_descendant(ui.root, Some(lines[1]));
+    let up = tree_update(&ui, 1.0, "Editor");
+    assert_eq!(up.focus, WINDOW);
+    let win = &up.nodes.iter().find(|(n, _)| *n == WINDOW).unwrap().1;
+    assert_eq!(win.active_descendant(), Some(node_id(lines[1])));
+    let line = &up.nodes.iter().find(|(n, _)| *n == node_id(lines[1])).unwrap().1;
+    assert_eq!(line.label(), Some("Grout, anthracite, 12.50"), "the line is in the tree, named by its cells");
+
+    // The same toast twice: its name changes invisibly so readers say it again.
+    let name = |ui: &Ui| tree_update(ui, 1.0, "t").nodes.into_iter().find(|(n, _)| *n == node_id(toast)).unwrap().1.value().map(str::to_string);
+    let first = name(&ui);
+    ui.announce(toast);
+    let second = name(&ui);
+    ui.announce(toast);
+    let third = name(&ui);
+    assert_ne!(first, second);
+    assert_ne!(second, third);
+    assert_eq!(second.as_deref().map(|s| s.trim_end_matches('\u{200B}')), Some("Saved"));
+}
+
+#[test]
+fn the_contrast_theme_maps_the_system_colours() {
+    let c = hyperpane::SystemColors::high_contrast_black();
+    let t = hyperpane::Theme::system_contrast(&c, screen::fonts().sans);
+    assert_eq!((t.bg, t.ink, t.accent, t.selection), (c.window, c.window_text, c.highlight, c.highlight));
+    assert!(t.is_dark());
+    assert!(!hyperpane::Theme::system_contrast(&hyperpane::SystemColors::high_contrast_white(), screen::fonts().sans).is_dark());
+}

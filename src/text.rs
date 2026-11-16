@@ -156,11 +156,18 @@ impl Font {
     }
 
     /// Top of the line box to the baseline (the ascender sits at the top, as in Slint).
+    /// The ascent at `size` times the [text scale](set_text_scale).
     pub fn ascent(self, size: f32) -> f32 {
-        self.face().ascender() as f32 * self.units(size)
+        self.face().ascender() as f32 * self.units(size * text_scale())
     }
 
+    /// The line height at `size` times the [text scale](set_text_scale).
     pub fn line_height(self, size: f32) -> f32 {
+        self.line_height_exact(size * text_scale())
+    }
+
+    /// The line height at exactly `size` (a shaped run's own size, already scaled).
+    pub fn line_height_exact(self, size: f32) -> f32 {
         let f = self.face();
         (f.ascender() - f.descender() + f.line_gap()) as f32 * self.units(size)
     }
@@ -188,7 +195,28 @@ pub struct TextRun {
     pub width: f32,
 }
 
+thread_local! {
+    static TEXT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+/// Makes all text bigger by `factor` on this thread (Windows' "Make text bigger": 1.0 to
+/// 2.25): [`shape`], [`Font::line_height`] and [`Font::ascent`] apply it, so text and the
+/// `Auto` layouts holding it grow together. Already shaped text keeps its size until
+/// reshaped: the window calls [`crate::widgets::Ui::text_scale_changed`]. Tests set it to
+/// draw at any text size off-screen.
+pub fn set_text_scale(factor: f32) {
+    TEXT_SCALE.with(|c| c.set(factor.clamp(0.5, 4.0)));
+}
+
+/// The text scale on this thread (1.0 unless set).
+pub fn text_scale() -> f32 {
+    TEXT_SCALE.with(|c| c.get())
+}
+
+/// Shapes `text` at `size` times the [text scale](set_text_scale); the run's `size` is the
+/// scaled one.
 pub fn shape(font: Font, size: f32, text: &str) -> TextRun {
+    let size = size * text_scale();
     let mut run = TextRun { font, size, text: text.to_string(), glyphs: Vec::new(), width: 0.0 };
     if text.is_empty() {
         return run;

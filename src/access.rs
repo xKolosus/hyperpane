@@ -54,6 +54,15 @@ pub fn tree_update(ui: &Ui, scale: f32, title: &str) -> TreeUpdate {
     let mut win = Node::new(Role::Window);
     win.set_label(title);
     win.set_children(kids);
+    // Nothing focused, but the app follows a current item (an editor's line): the window
+    // announces it (`ui.set_active_descendant(ui.root, Some(line))`).
+    if ui.focused.is_none() {
+        if let Some(&item) = ui.active.get(&ui.root) {
+            if b.emitted.contains(&item) {
+                win.set_active_descendant(node_id(item));
+            }
+        }
+    }
     b.nodes.push((WINDOW, win));
     let top = ui.open.last().map(|l| l.root);
     let modal = ui.open.last().is_some_and(|l| l.o.modal);
@@ -105,6 +114,15 @@ impl Builder<'_> {
                 Live::Assertive => accesskit::Live::Assertive,
                 _ => accesskit::Live::Polite,
             });
+            // `Ui::announce`: the same text again is announced only when the name changes,
+            // so every other request adds a zero-width space, which readers do not speak.
+            if self.ui.announced.get(&id).is_some_and(|n| n % 2 == 1) {
+                if let Some(v) = node.value().map(|v| format!("{v}\u{200B}")) {
+                    node.set_value(v);
+                } else if let Some(l) = node.label().map(|l| format!("{l}\u{200B}")) {
+                    node.set_label(l);
+                }
+            }
         }
         // The current item while this node has the keyboard: a virtual list's selected
         // row, the selected row of the list an input drives, or one the app named.
@@ -167,7 +185,10 @@ impl Builder<'_> {
         let named = ui.name(id).map(str::to_string);
         match &n.kind {
             Kind::Column | Kind::Row => {
-                if let (Some(_), false) = (ui.live.get(&id), n.style.click) {
+                // A live row, or one an input or the window names as its current item, is
+                // kept (named by its texts), so it can be announced.
+                let current = ui.active.values().any(|&v| v == id);
+                if (ui.live.contains_key(&id) || current) && !n.style.click {
                     // A live row or column (a toast): named by its texts, so a change of
                     // any of them is announced.
                     let mut node = Node::new(Role::Group);
