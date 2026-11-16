@@ -53,7 +53,7 @@ windows-sys = { version = "0.59", features = [
 # MIT OR Apache-2.0.
 accesskit_windows = { version = "0.35", optional = true }
 # MIT OR Apache-2.0 (already used by accesskit_windows). D3D11, DXGI and Direct2D.
-windows = { version = "0.62", optional = true, features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite"] }
+windows = { version = "0.62", optional = true, features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_DirectComposition"] }
 # MIT OR Apache-2.0 (a dependency of `windows`): Direct2D's matrix and vector types.
 windows-numerics = { version = "0.3", optional = true }
 

@@ -13,6 +13,9 @@ use super::{App, FrameStats, Kiosk, Options, SystemSettings, TitleBar, WindowMod
 #[cfg(feature = "access")]
 #[path = "win32_access.rs"]
 mod access;
+#[cfg(feature = "gpu")]
+#[path = "win32_gpu.rs"]
+pub mod gpu_layers;
 
 use crate::skia::clear_glyph_cache;
 use crate::widgets::{Clipboard, Cursor, Icon, Key, Mods, Ui, UiEvent};
@@ -36,6 +39,12 @@ pub struct Ctx {
 }
 
 impl Ctx {
+    /// What the GPU layers did (feature `gpu`): the device, each layer, presents.
+    #[cfg(feature = "gpu")]
+    pub fn gpu_stats(&self) -> gpu_layers::GpuStats {
+        gpu_layers::STATS.with(|s| s.borrow().clone())
+    }
+
     /// The system's accessibility settings now (contrast, text size, animations).
     pub fn system(&self) -> SystemSettings {
         system_settings()
@@ -169,6 +178,9 @@ struct Win {
     saved: Option<WINDOWPLACEMENT>,
     /// The system's accessibility settings last applied (contrast, text size, animations).
     system: SystemSettings,
+    /// GPU layers for the paint nodes the policy promotes (feature `gpu`).
+    #[cfg(feature = "gpu")]
+    gpu: Option<gpu_layers::GpuLayers>,
     /// Screen readers: the UI Automation provider (inactive until one asks).
     #[cfg(feature = "access")]
     access: Option<access::Access>,
@@ -276,6 +288,11 @@ impl Win {
         self.render_ms += t.elapsed().as_secs_f64() * 1000.0;
         // Each paint node's cost this frame, for the layer policy.
         self.ui.end_frame();
+        // Promoted nodes are drawn into their GPU layers, which are placed and shown.
+        #[cfg(feature = "gpu")]
+        if let Some(g) = self.gpu.as_mut() {
+            g.frame(&mut self.ui, self.scale);
+        }
         self.sync_ime();
     }
 
@@ -1071,6 +1088,8 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
             eat_char: false,
             saved: None,
             system: SystemSettings::default(),
+            #[cfg(feature = "gpu")]
+            gpu: Some(gpu_layers::GpuLayers::new(hwnd)),
             // Before anything can send WM_GETOBJECT (AccessKit's rule).
             #[cfg(feature = "access")]
             access: Some(access::Access::new(hwnd, &opts.title)),

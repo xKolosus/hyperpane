@@ -75,6 +75,8 @@ pub struct D2dCanvas<'a> {
     stack: Vec<(Transform, usize)>,
     clips: usize,
     stroke: ID2D1StrokeStyle,
+    /// Solid brushes made this frame, by colour (a flow field draws 2,000 lines in three).
+    solid: RefCell<HashMap<u32, ID2D1Brush>>,
 }
 
 impl<'a> D2dCanvas<'a> {
@@ -87,7 +89,7 @@ impl<'a> D2dCanvas<'a> {
             dev.d2d_context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             dev.d2d_context.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         }
-        Ok(D2dCanvas { dc: &dev.d2d_context, factory: &dev.d2d_factory, ctm: base, stack: Vec::new(), clips: 0, stroke: stroke.into() })
+        Ok(D2dCanvas { dc: &dev.d2d_context, factory: &dev.d2d_factory, ctm: base, stack: Vec::new(), clips: 0, stroke: stroke.into(), solid: RefCell::new(HashMap::new()) })
     }
 
     fn geometry(&self, p: &Path) -> Option<ID2D1PathGeometry> {
@@ -132,7 +134,15 @@ impl<'a> D2dCanvas<'a> {
         };
         unsafe {
             match fill {
-                Fill::Solid(c) => self.dc.CreateSolidColorBrush(&color_f(*c), None).ok().map(|b| b.into()),
+                Fill::Solid(c) => {
+                    let key = u32::from_be_bytes([c.r, c.g, c.b, c.a]);
+                    if let Some(b) = self.solid.borrow().get(&key) {
+                        return Some(b.clone());
+                    }
+                    let b: ID2D1Brush = self.dc.CreateSolidColorBrush(&color_f(*c), None).ok()?.into();
+                    self.solid.borrow_mut().insert(key, b.clone());
+                    Some(b)
+                }
                 Fill::Linear { from, to, stops: st } => {
                     let p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: from.0, Y: from.1 }, endPoint: Vector2 { X: to.0, Y: to.1 } };
                     self.dc.CreateLinearGradientBrush(&p, None, &stops(st)?).ok().map(|b| b.into())
@@ -178,6 +188,26 @@ impl Canvas for D2dCanvas<'_> {
         self.clips += 1;
     }
 
+    // Direct calls for the shapes drawn most (no path geometry to build each time).
+    fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, color: Color, width: f32) {
+        if let Some(b) = self.brush(&Fill::Solid(color)) {
+            unsafe { self.dc.DrawLine(Vector2 { X: x0, Y: y0 }, Vector2 { X: x1, Y: y1 }, &b, width, &self.stroke) };
+        }
+    }
+
+    fn fill_rect(&mut self, r: Rect, color: Color) {
+        if let Some(b) = self.brush(&Fill::Solid(color)) {
+            unsafe { self.dc.FillRectangle(&D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }, &b) };
+        }
+    }
+
+    fn fill_round_rect(&mut self, r: Rect, radius: f32, color: Color) {
+        if let Some(b) = self.brush(&Fill::Solid(color)) {
+            let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }, radiusX: radius, radiusY: radius };
+            unsafe { self.dc.FillRoundedRectangle(&rr, &b) };
+        }
+    }
+
     fn fill_path(&mut self, path: &Path, color: Color) {
         self.fill_path_with(path, &Fill::Solid(color));
     }
@@ -193,6 +223,13 @@ impl Canvas for D2dCanvas<'_> {
     }
 
     fn stroke_path_with(&mut self, path: &Path, fill: &Fill, width: f32) {
+        // A single segment: a line, no geometry.
+        if let [PathEl::Move(x0, y0), PathEl::Line(x1, y1)] = path.els[..] {
+            if let Some(b) = self.brush(fill) {
+                unsafe { self.dc.DrawLine(Vector2 { X: x0, Y: y0 }, Vector2 { X: x1, Y: y1 }, &b, width, &self.stroke) };
+            }
+            return;
+        }
         if let (Some(g), Some(b)) = (self.geometry(path), self.brush(fill)) {
             unsafe { self.dc.DrawGeometry(&g, &b, width, &self.stroke) };
         }

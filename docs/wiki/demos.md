@@ -24,7 +24,7 @@ They prove the basics, not the range. The rest come from other sectors, each wit
 | Ledger (`hyperpane-ledger`) | accounting | a million rows in 143 nodes |
 | Patient monitor (`hyperpane-monitor`) | healthcare | a 60 Hz sweep repainting a sliver; kiosk mode |
 | Mail (`hyperpane-mail`) | office | three panes, wrapped text, multi-line reply |
-| Motion lab (`hyperpane-motion`) | data visualisation | six animated panels: where the CPU stops |
+| Motion lab (`hyperpane-motion`) | data visualisation | six animated panels: where the CPU stops (29 fps); with GPU layers (feature `gpu`) its two heaviest panels move to Direct2D on their own: 56–58 fps |
 | Car dashboard (`hyperpane-car`) | automotive | two gauges on springs at 60 Hz: 1.8 ms a frame at 1366x768, 5.3 ms at 1080p, thanks to cached faces |
 | Trading terminal (`hyperpane-trading`) | finance | 400 price updates a second, flashing cells, a live book and tape: 2.2 ms a frame at 1366x768, 2.7–3.0 ms at 1080p, the chart repainting only its last candle and price-line strips |
 

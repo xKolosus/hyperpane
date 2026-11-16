@@ -815,6 +815,9 @@ pub struct Ui {
     tracks: std::collections::HashMap<Id, crate::layers::Track>,
     /// The frame budget and the GPU device, for the layer policy.
     pub(crate) layer_cx: crate::layers::Context,
+    /// Paint nodes on the GPU that need drawing this frame (the CPU drew only their
+    /// background); the window draws them into their layers ([`Ui::take_gpu_pending`]).
+    gpu_pending: RefCell<Vec<Id>>,
 }
 
 /// One paint node's standing in the layer policy ([`Ui::layer_report`]).
@@ -878,7 +881,7 @@ impl CaptionNames {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), tracks: Default::default(), layer_cx: Default::default() }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default() }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -1054,9 +1057,52 @@ impl Ui {
             let covered = top.is_some_and(|t| t.intersect(&self.nodes[id].vis).is_some());
             let hint = self.render.get(&id).copied().unwrap_or_default();
             let cx = crate::layers::Context { covered, ..self.layer_cx };
+            let gpu_drawn = self.gpu_pending.borrow().contains(&id);
             let t = self.tracks.entry(id).or_default();
-            t.push(drawn.get(&id).copied());
+            // On the GPU it is judged by what the CPU would pay (see `Track::cpu_ms`).
+            let ms = if t.state == crate::layers::LayerState::Gpu { gpu_drawn.then_some(t.cpu_ms) } else { drawn.get(&id).copied() };
+            let was = t.state;
+            t.push(ms);
             t.state = crate::layers::decide(t, hint, cx);
+            if was != t.state && (was == crate::layers::LayerState::Gpu || t.state == crate::layers::LayerState::Gpu) {
+                // Moving between the CPU and a layer: repaint it from the next frame.
+                let r = self.nodes[id].vis;
+                self.nodes[id].dirty = true;
+                self.damage.push(r);
+            }
+        }
+    }
+
+    /// Whether a paint node is drawn by its GPU layer now.
+    pub fn on_gpu(&self, id: Id) -> bool {
+        self.tracks.get(&id).is_some_and(|t| t.state == crate::layers::LayerState::Gpu)
+    }
+
+    /// GPU nodes to draw into their layers this frame, taken (the window calls it after
+    /// the CPU frame and [`Ui::end_frame`]).
+    pub fn take_gpu_pending(&self) -> Vec<Id> {
+        std::mem::take(&mut *self.gpu_pending.borrow_mut())
+    }
+
+    /// Paint nodes on the GPU now, with their rectangle and the part not clipped away by a
+    /// scrolling ancestor (logical pixels), for the window to place their layers.
+    pub fn gpu_nodes(&self) -> Vec<(Id, Rect, Rect)> {
+        let mut v: Vec<(Id, Rect, Rect)> = self.tracks.iter().filter(|(_, t)| t.state == crate::layers::LayerState::Gpu).map(|(&id, _)| (id, self.nodes[id].rect, self.nodes[id].vis)).filter(|(id, _, _)| self.nodes[*id].visible).collect();
+        v.sort_by_key(|g| g.0);
+        v
+    }
+
+    /// Draws one paint node's own drawing (no background, no siblings) onto `c`, which
+    /// maps the node's logical coordinates (a GPU layer's canvas).
+    pub fn paint_gpu(&self, id: Id, c: &mut dyn Canvas) {
+        let n = &self.nodes[id];
+        if let Kind::Paint(p) = &n.kind {
+            let s = &n.style;
+            let content = n.rect.inset(s.pad[0], s.pad[1], s.pad[2], s.pad[3]);
+            c.save();
+            c.clip_rect(n.rect);
+            p(c, content);
+            c.restore();
         }
     }
 
@@ -2203,6 +2249,13 @@ impl Ui {
                 c.stroke_path(&p, ch.color, 1.3);
                 if focused && (self.focus_visible || self.high_contrast) {
                     c.stroke_round_rect(r.inset(-3.0, -3.0, -3.0, -3.0), s.radius + 3.0, self.theme.ink, 2.0);
+                }
+            }
+            Kind::Paint(_) if self.on_gpu(id) => {
+                // On the GPU: its layer draws it; the CPU drew only its background.
+                let mut pending = self.gpu_pending.borrow_mut();
+                if !pending.contains(&id) {
+                    pending.push(id);
                 }
             }
             Kind::Paint(p) => {

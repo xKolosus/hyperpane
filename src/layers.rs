@@ -81,6 +81,10 @@ pub struct Track {
     pub qualifying: u32,
     /// Frames since it was last drawn.
     pub still: u32,
+    /// Its CPU cost when it was promoted: recorded for its GPU frames, so the policy keeps
+    /// judging it by what the CPU would pay, not by the GPU's tiny submit time (which would
+    /// demote it at once and make it flap).
+    pub cpu_ms: f32,
 }
 
 impl Track {
@@ -136,6 +140,11 @@ pub fn decide(t: &mut Track, hint: Render, cx: Context) -> LayerState {
         return LayerState::Cpu;
     }
     let on_gpu = matches!(t.state, LayerState::Gpu | LayerState::Frozen);
+    if on_gpu && cx.device != Device::Ready {
+        // The device went (lost, released): the CPU draws it from this frame, and it waits
+        // for a new device as a node that still wants one.
+        return LayerState::Wanting;
+    }
     if on_gpu {
         if t.still >= still || (t.drawn() >= DRAWN_MIN && t.median_ms() < cx.budget_ms * DEMOTE_SHARE && hint != Render::Gpu) {
             return LayerState::Cpu;
@@ -147,7 +156,10 @@ pub fn decide(t: &mut Track, hint: Render, cx: Context) -> LayerState {
         return LayerState::Cpu;
     }
     match cx.device {
-        Device::Ready if !cx.covered => LayerState::Gpu,
+        Device::Ready if !cx.covered => {
+            t.cpu_ms = t.median_ms();
+            LayerState::Gpu
+        }
         _ => LayerState::Wanting,
     }
 }
@@ -236,6 +248,18 @@ mod tests {
         assert_eq!(run(&mut t, Render::Auto, none, 300, Some(12.0)), LayerState::Cpu);
         let mut t = Track::default();
         assert_eq!(run(&mut t, Render::Gpu, none, 5, Some(12.0)), LayerState::Cpu);
+    }
+
+    #[test]
+    fn a_layer_whose_device_goes_falls_back_and_waits_for_a_new_one() {
+        let ready = Context { device: Device::Ready, ..Context::default() };
+        let mut t = Track::default();
+        run(&mut t, Render::Auto, ready, 200, Some(6.0));
+        assert_eq!(t.state, LayerState::Gpu);
+        assert!((t.cpu_ms - 6.0).abs() < 0.01, "its CPU cost is remembered");
+        let lost = Context { device: Device::None, ..Context::default() };
+        assert_eq!(run(&mut t, Render::Auto, lost, 1, Some(6.0)), LayerState::Wanting);
+        assert_eq!(run(&mut t, Render::Auto, ready, 1, Some(6.0)), LayerState::Gpu);
     }
 
     #[test]

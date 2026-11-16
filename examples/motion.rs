@@ -85,6 +85,11 @@ struct Motion {
     dts: Vec<f64>,
     renders: Vec<f64>,
     last_stats: f64,
+    /// `--gpu-selftest` (feature gpu): when to check, and each frame's (render ms, GPU layers).
+    gpu_test: Option<f64>,
+    gpu_frames: Vec<(f64, usize, f64)>,
+    /// Frame intervals (ms) and whether GPU layers were showing.
+    gpu_intervals: Vec<(f64, bool)>,
 }
 
 impl App for Motion {
@@ -94,6 +99,8 @@ impl App for Motion {
         motion::frame(ui, &self.ids, &self.state, dt.clamp(0.0, 0.1));
         if dt > 0.0 {
             self.dts.push(dt * 1000.0);
+            #[cfg(feature = "gpu")]
+            self.gpu_intervals.push((dt * 1000.0, !ctx.gpu_stats().layers.is_empty()));
         }
         if t - self.last_stats > 0.5 && self.dts.len() > 10 {
             self.last_stats = t;
@@ -101,7 +108,23 @@ impl App for Motion {
             let fps = 1000.0 / (recent.iter().sum::<f64>() / recent.len() as f64);
             let r = &self.renders[self.renders.len().saturating_sub(30)..];
             let rm = if r.is_empty() { 0.0 } else { r.iter().sum::<f64>() / r.len() as f64 };
-            ui.set_text(self.ids.stats, &format!("{fps:.0} fps  ·  render {rm:.1} ms a frame  ·  CPU only, no GPU device"));
+            #[cfg(feature = "gpu")]
+            let where_ = {
+                let g = ctx.gpu_stats();
+                if g.layers.is_empty() { format!("CPU only, GPU device {}", g.device) } else { format!("{} panels on the GPU ({})", g.layers.len(), g.adapter) }
+            };
+            #[cfg(not(feature = "gpu"))]
+            let where_ = "CPU only, no GPU device".to_string();
+            ui.set_text(self.ids.stats, &format!("{fps:.0} fps  ·  render {rm:.1} ms a frame  ·  {where_}"));
+        }
+        #[cfg(feature = "gpu")]
+        if let Some(at) = self.gpu_test {
+            if t >= at {
+                self.gpu_test = None;
+                gpu_selftest(ui, &self.gpu_frames, &self.gpu_intervals, ctx);
+                ctx.animate(false);
+                ctx.close();
+            }
         }
         if let Some(until) = self.until {
             if t >= until && self.dts.len() > 20 && self.renders.len() > 20 {
@@ -127,7 +150,38 @@ impl App for Motion {
             return;
         }
         self.renders.push(f.render_ms);
+        #[cfg(feature = "gpu")]
+        {
+            let g = ctx.gpu_stats();
+            self.gpu_frames.push((f.render_ms, g.layers.len(), g.last_gpu_ms));
+        }
     }
+}
+
+/// `--gpu-selftest`: after a few seconds of animation, are the expensive panels on the GPU,
+/// is each layer exactly on its node, and what did the window's frame cost before and after?
+#[cfg(feature = "gpu")]
+fn gpu_selftest(ui: &Ui, frames: &[(f64, usize, f64)], intervals: &[(f64, bool)], ctx: &Ctx) {
+    let g = ctx.gpu_stats();
+    let s = ctx.scale;
+    let mut placed = Vec::new();
+    for &(id, x, y, w, h) in &g.layers {
+        let r = ui.nodes[id].rect;
+        let (ex, ey) = ((r.x * s).floor() as i32, (r.y * s).floor() as i32);
+        let (ew, eh) = ((((r.right() * s).ceil() as i32) - ex) as u32, (((r.bottom() * s).ceil() as i32) - ey) as u32);
+        placed.push(format!("{{\"node\":{:?},\"at\":[{x},{y},{w},{h}],\"node_px\":[{ex},{ey},{ew},{eh}],\"exact\":{}}}", ui.name(id).unwrap_or("?"), (x, y, w, h) == (ex, ey, ew, eh)));
+    }
+    let report: Vec<String> = ui.layer_report().iter().map(|l| format!("{{\"node\":{:?},\"state\":\"{:?}\",\"cpu_median_ms\":{:.2}}}", ui.name(l.id).unwrap_or("?"), l.state, l.median_ms)).collect();
+    let med = |v: Vec<f64>| { let mut v = v; v.sort_by(f64::total_cmp); if v.is_empty() { 0.0 } else { v[v.len() / 2] } };
+    let before = med(frames.iter().filter(|f| f.1 == 0).skip(5).map(|f| f.0).collect());
+    let after = med(frames.iter().filter(|f| f.1 > 0).skip(5).map(|f| f.0).collect());
+    let gpu_ms = med(frames.iter().filter(|f| f.1 > 0).skip(5).map(|f| f.2).collect());
+    let fps = |on: bool| { let v: Vec<f64> = intervals.iter().filter(|i| i.1 == on).skip(5).map(|i| i.0).collect(); if v.is_empty() { 0.0 } else { 1000.0 * v.len() as f64 / v.iter().sum::<f64>() } };
+    let commit = env!("HYPERPANE_COMMIT");
+    let json = format!("{{\"commit\":\"{commit}\",\"device\":{:?},\"adapter\":{:?},\"device_create_ms\":{:.1},\"layers\":[{}],\"policy\":[{}],\"presents\":{},\"frames\":{},\"render_ms_median_cpu_only\":{before:.2},\"render_ms_median_with_gpu_layers\":{after:.2},\"gpu_layers_ms_median\":{gpu_ms:.2},\"fps_cpu_only\":{:.1},\"fps_with_gpu_layers\":{:.1}}}
+", g.device, g.adapter, g.create_ms, placed.join(","), report.join(","), g.presents, frames.len(), fps(false), fps(true));
+    let _ = std::fs::create_dir_all("out");
+    let _ = std::fs::write("out/gpu-selftest.json", json);
 }
 
 fn main() {
@@ -140,7 +194,8 @@ fn main() {
     let mode = if args.iter().any(|a| a == "--fullscreen") { WindowMode::Fullscreen } else { WindowMode::Normal };
     let (ui, ids, state) = motion::build();
     let bar = TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
-    let app = Motion { ids, state, started: false, until, dts: Vec::new(), renders: Vec::new(), last_stats: 0.0 };
+    let gpu_test = args.iter().any(|a| a == "--gpu-selftest").then_some(5.0);
+    let app = Motion { ids, state, started: false, until, dts: Vec::new(), renders: Vec::new(), last_stats: 0.0, gpu_test, gpu_frames: Vec::new(), gpu_intervals: Vec::new() };
     let code = hyperpane::platform::run_mode(Options { title: "Hyperpane motion lab".into(), width: 1366.0, height: 768.0, min_width: 900.0, min_height: 560.0, maximized: false }, mode, ui, bar, Box::new(app));
     std::process::exit(code);
 }

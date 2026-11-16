@@ -67,6 +67,10 @@ STORIES = {
         {"label": "after: only the last candle and the price line's strips repainted", "rows": [3, 4, 5], "commit": "9674acf"},
     ],
 }
+STORIES["motion"] = [
+    {"label": "reference: CPU only, a quiet PC", "rows": [0, 1], "commit": "2ff7b96 (motion lab)"},
+    {"label": "taken while other builds ran: not a reference", "rows": [2, 3], "commit": "41c16da"},
+]
 SETUP_KEYS = {"ledger": "rows", "dashboard": "window"}
 demos = {}
 for name, file, note in [
@@ -121,6 +125,7 @@ for rnd in rounds[1:]:
 summary["gpu"] = {
     "device_costs": with_source({w: {"ms": median_of(rs, "ms"), "private_mb": median_of(rs, "private_mb"), "runs": len(rs)} for w, rs in by_what.items()}, "out/gpu-cost.jsonl", "probes/gpu-cost: one step per fresh process; medians of the warm rounds, the cold first round dropped"),
     "device_manager": with_source({"rows": rows("gpu-device.jsonl")}, "out/gpu-device.jsonl", "gpu::Devices with the D3D11 + Direct2D backend, made on a worker thread"),
+    "window_selftest": with_source({"latest": (rows("gpu-selftest.json") or [{}])[-1]}, "out/gpu-selftest.json", "hyperpane-motion --gpu-selftest (feature gpu): a real window; the policy promotes panels to Direct2D layers placed by DirectComposition; frame rate and window-thread costs before and after"),
 }
 
 # Competitors measured on the same PC (docs/first-measurements.md has the method).

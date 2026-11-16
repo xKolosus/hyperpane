@@ -207,6 +207,23 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   exe +0.6 MB (skrifa, already used by the PDF feature).
 - Not yet: sub-pixel text on a transparent layer (none exists yet; it will use grayscale).
 
+## GPU layers live in the window, phase 4 (feature `gpu`)
+
+- The window keeps a `gpu::Devices` and, once a frame after the CPU frame, gives every paint
+  node the policy puts on the GPU a DirectComposition visual holding a composition swap
+  chain (flip model, premultiplied, two buffers) the node's device size, offset to it and
+  clipped to its visible part; the CPU draws only the node's background; Direct2D draws it
+  when it changes; one commit a frame. A lost or released device drops every layer at once.
+- `Ui::on_gpu`, `Ui::gpu_nodes`, `Ui::take_gpu_pending`, `Ui::paint_gpu(id, canvas)`;
+  `Ctx::gpu_stats()` (device, adapter, layers with their device rectangles, presents,
+  the window thread's GPU ms). The policy keeps a GPU node's last CPU cost
+  (`Track::cpu_ms`) and falls back when the device is not ready.
+- The Direct2D canvas draws lines, rectangles and rounded rectangles directly and reuses
+  brushes within a frame (a geometry per line had made the GPU path no faster).
+- `hyperpane-motion --gpu-selftest`: the flow field and interference panels promoted, each
+  layer exactly on its panel; window-thread render 18.5 → 6.0–6.2 ms, plus 5.7 ms of
+  Direct2D calls; **29 → 56–58 fps** (GTX 1070 Ti). `out/gpu-selftest.json`.
+
 ## Direct2D canvas, phase 3 of GPU layers (feature `gpu`)
 
 - `gpu::d2d::D2dCanvas::new(&GpuDevice, base)`: a `Canvas` on the device's Direct2D
