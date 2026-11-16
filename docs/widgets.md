@@ -131,7 +131,7 @@ rebuilding them. All additions are additive; nothing existing changed its signat
 - `Canvas::fill_path_with` / `stroke_path_with` take `Fill::Solid`, `Fill::Linear`,
   `Fill::Radial`.
 
-## Password fields (branch `invoiceapp-forms`)
+## Password fields (merged in 061ee78)
 
 - `Field::new(text, …).password()`: draws a dot per character (`Field::mask`, `Option<char>`);
   the field keeps the real text (`field_text`), the caret and clicks map through the dots,
