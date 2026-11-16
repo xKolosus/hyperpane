@@ -107,8 +107,9 @@ fn bench(n: u32) {
     ledger::handle(&mut ui, &ids, &data, UiEvent::Changed(ids.sort));
     frame(&mut ui, &mut pm);
     let sort_ms = t.elapsed().as_secs_f64() * 1000.0;
+    let commit = env!("HYPERPANE_COMMIT");
     let line = format!(
-        "{{\"bench\":\"hyperpane-ledger 1\",\"rows\":{n},\"build_ms\":{build_ms:.2},\"nodes\":{nodes},\"private_mb_after_build\":{:.1},\"private_mb_grown\":{:.1},\"full_repaint_ms\":{full_ms:.2},\"wheel_frame_median_ms\":{:.3},\"wheel_frame_max_ms\":{:.3},\"page_down_frame_median_ms\":{:.3},\"end_jump_ms\":{end_ms:.2},\"filter_keystroke_median_ms\":{:.2},\"filter_shown\":{shown},\"sort_by_amount_ms\":{sort_ms:.1}}}",
+        "{{\"bench\":\"hyperpane-ledger 1\",\"commit\":\"{commit}\",\"rows\":{n},\"build_ms\":{build_ms:.2},\"nodes\":{nodes},\"private_mb_after_build\":{:.1},\"private_mb_grown\":{:.1},\"full_repaint_ms\":{full_ms:.2},\"wheel_frame_median_ms\":{:.3},\"wheel_frame_max_ms\":{:.3},\"page_down_frame_median_ms\":{:.3},\"end_jump_ms\":{end_ms:.2},\"filter_keystroke_median_ms\":{:.2},\"filter_shown\":{shown},\"sort_by_amount_ms\":{sort_ms:.1}}}",
         mem_scrolled, mem_scrolled - mem0, median(wheel.clone()), wheel.iter().cloned().fold(0.0, f64::max), median(pages), median(filter_ms)
     );
     let _ = std::fs::create_dir_all("out");

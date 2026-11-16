@@ -36,7 +36,7 @@ fn append(file: &str, line: &str) {
 }
 
 fn bench() {
-    let mut fields = vec!["\"bench\":\"hyperpane-motion 1\"".to_string()];
+    let mut fields = vec!["\"bench\":\"hyperpane-motion 1\"".to_string(), format!("\"commit\":\"{}\"", env!("HYPERPANE_COMMIT"))];
     for (w, h, s, name) in [(1366u32, 768u32, 1.0f32, "1366x768"), (1920, 1080, 1.0, "1920x1080"), (3840, 2160, 2.0, "3840x2160_200pct")] {
         let (mut ui, ids, state) = motion::build();
         ui.size = (w as f32 / s, h as f32 / s);
@@ -108,9 +108,10 @@ impl App for Motion {
                 let (fm, fp, fx) = stats(&self.dts[10..]);
                 let (rm, rp, rx) = stats(&self.renders[10..]);
                 let fps = 1000.0 * self.dts[10..].len() as f64 / self.dts[10..].iter().sum::<f64>();
+                let commit = env!("HYPERPANE_COMMIT");
                 append(
                     "out/motion-window.jsonl",
-                    &format!("{{\"bench\":\"hyperpane-motion window 1\",\"window\":\"{}x{}\",\"scale\":{},\"seconds\":{until},\"fps\":{fps:.1},\"interval_median_ms\":{fm:.2},\"interval_p95_ms\":{fp:.2},\"interval_max_ms\":{fx:.2},\"render_median_ms\":{rm:.2},\"render_p95_ms\":{rp:.2},\"render_max_ms\":{rx:.2},\"frames\":{}}}", ui.size.0, ui.size.1, ctx.scale, self.dts.len()),
+                    &format!("{{\"bench\":\"hyperpane-motion window 1\",\"commit\":\"{commit}\",\"window\":\"{}x{}\",\"scale\":{},\"seconds\":{until},\"fps\":{fps:.1},\"interval_median_ms\":{fm:.2},\"interval_p95_ms\":{fp:.2},\"interval_max_ms\":{fx:.2},\"render_median_ms\":{rm:.2},\"render_p95_ms\":{rp:.2},\"render_max_ms\":{rx:.2},\"frames\":{}}}", ui.size.0, ui.size.1, ctx.scale, self.dts.len()),
                 );
                 self.until = None;
                 ctx.animate(false);

@@ -47,6 +47,7 @@ impl Dash {
         let size = ui.size;
         let mut f = vec![
             "\"bench\":\"hyperpane-dashboard 1\"".to_string(),
+            format!("\"commit\":\"{}\"", env!("HYPERPANE_COMMIT")),
             format!("\"window\":\"{}x{}\",\"scale\":{}", size.0, size.1, ctx.scale),
             stats("frame_render_ms", &self.render_ms),
             stats("frame_pixels", &self.pixels),

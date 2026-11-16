@@ -29,7 +29,7 @@ fn stats(v: &[f64]) -> (f64, f64, f64) {
 }
 
 fn bench() {
-    let mut fields = vec!["\"bench\":\"hyperpane-trading 1\"".to_string()];
+    let mut fields = vec!["\"bench\":\"hyperpane-trading 1\"".to_string(), format!("\"commit\":\"{}\"", env!("HYPERPANE_COMMIT"))];
     for (w, h, name) in [(1366u32, 768u32, "1366x768"), (1920, 1080, "1920x1080")] {
         let (mut ui, ids, state) = trading::build();
         ui.size = (w as f32, h as f32);

@@ -130,7 +130,8 @@ fn bench() {
     };
     let (m, p95, mx) = med(ms);
     let (pxm, _, pxmax) = med(px);
-    let line = format!("{{\"bench\":\"hyperpane-monitor 1\",\"full_repaint_ms\":{full_ms:.2},\"tick_median_ms\":{m:.3},\"tick_p95_ms\":{p95:.3},\"tick_max_ms\":{mx:.3},\"tick_pixels_median\":{pxm:.0},\"tick_pixels_max\":{pxmax:.0},\"ticks\":600}}");
+    let commit = env!("HYPERPANE_COMMIT");
+    let line = format!("{{\"bench\":\"hyperpane-monitor 1\",\"commit\":\"{commit}\",\"full_repaint_ms\":{full_ms:.2},\"tick_median_ms\":{m:.3},\"tick_p95_ms\":{p95:.3},\"tick_max_ms\":{mx:.3},\"tick_pixels_median\":{pxm:.0},\"tick_pixels_max\":{pxmax:.0},\"ticks\":600}}");
     let _ = std::fs::create_dir_all("out");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("out/monitor.jsonl") {
         let _ = writeln!(f, "{line}");
