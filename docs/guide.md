@@ -371,6 +371,11 @@ ui.set_name(chart, "Revenue by month, rising from 12 to 27 thousand");
 
 The title bar's caption buttons are named from their icons (Minimize, Maximize, Close).
 
+Announce what changes without the user moving to it (a toast, the save state, a total)
+with `ui.set_live(id, Live::Polite)`. A search field that drives a list keeps the keyboard
+while the arrows change the chosen row: `ui.set_controls(field, list)` makes readers
+announce that row. The title-bar buttons are named in the system's language.
+
 A custom node (chart, picture) is left out of the tree unless it has a name. Check a
 screen with `hyperpane::access::dump(&ui, title)` in a test (see
 [`tests/access.rs`](../tests/access.rs)), or run `scripts/uia-probe.ps1`, which reads and

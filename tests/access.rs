@@ -269,3 +269,74 @@ fn a_screen_reader_moves_the_caret_and_selects_a_word() {
     assert!(ev.contains(&UiEvent::Changed(field)));
     assert_eq!(ui.field_text(field), "Añadir fila nueva");
 }
+
+#[test]
+fn live_regions_announce_toasts_and_totals() {
+    use hyperpane::widgets::{Label, Live};
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).pad_all(10.0).gap(8.0));
+    let total = ui.text(col, Label::new("17,028.18", f.sans, 14.0, screen::INK), Style::new());
+    let toast = ui.row(col, Style::new().gap(6.0));
+    ui.text(toast, Label::new("Saved", f.sans, 13.0, screen::INK), Style::new());
+    ui.text(toast, Label::new("Invoice F-0142", f.sans, 13.0, screen::INK), Style::new());
+    ui.set_live(total, Live::Polite);
+    ui.set_live(toast, Live::Assertive);
+    let mut ui = laid_out(ui, 400.0, 100.0);
+    let get = |ui: &Ui, id| tree_update(ui, 1.0, "t").nodes.into_iter().find(|(n, _)| *n == node_id(id)).unwrap().1;
+    assert_eq!(get(&ui, total).live(), Some(accesskit::Live::Polite));
+    let t = get(&ui, toast);
+    assert_eq!((t.role(), t.live(), t.label()), (Role::Group, Some(accesskit::Live::Assertive), Some("Saved, Invoice F-0142")));
+    // A change of its text changes what is announced.
+    ui.set_text(ui.nodes[toast].children[0], "Sent");
+    assert_eq!(get(&ui, toast).label(), Some("Sent, Invoice F-0142"));
+    ui.set_live(total, Live::Off);
+    assert_eq!(get(&ui, total).live(), None);
+}
+
+#[test]
+fn the_chosen_row_is_the_current_item_of_a_list_and_of_the_field_that_drives_it() {
+    let (ui, ids, data) = ledger::build(1_000, &screen::LIGHT);
+    let mut ui = laid_out(ui, 1366.0, 768.0);
+    ui.set_controls(ids.search, ids.list);
+    ui.focus(Some(ids.list), true);
+    for e in ui.key(Key::Down, Mods::NONE, &mut NoClip) {
+        ledger::handle(&mut ui, &ids, &data, e);
+    }
+    ui.layout();
+    let up = tree_update(&ui, 1.0, "t");
+    let get = |id| &up.nodes.iter().find(|(n, _)| *n == node_id(id)).unwrap().1;
+    let sel = ui.virtual_selected(ids.list).unwrap();
+    let row = ui.virtual_rows(ids.list).into_iter().find(|r| r.1 == Some(sel)).unwrap().0;
+    assert_eq!(get(ids.list).active_descendant(), Some(node_id(row)), "the list announces its selected row");
+    assert_eq!(get(ids.search).active_descendant(), Some(node_id(row)), "so does the search field over it");
+    assert_eq!(get(ids.search).controls(), &[node_id(ids.list)]);
+    // A picker of plain rows: the app names the current one.
+    ui.set_active_descendant(ids.search, Some(ids.count));
+    assert_eq!(tree_update(&ui, 1.0, "t").nodes.iter().find(|(n, _)| *n == node_id(ids.search)).unwrap().1.active_descendant(), Some(node_id(ids.count)));
+}
+
+#[test]
+fn a_modal_overlay_with_nothing_to_focus_gets_the_focus_and_captions_follow_the_language() {
+    use hyperpane::access::WINDOW;
+    use hyperpane::widgets::{CaptionNames, Label, Overlay};
+    let f = screen::fonts();
+    let (ui, ids) = settings::build(&settings::State::default());
+    let mut ui = laid_out(ui, 900.0, 760.0);
+    ui.focus(Some(ids.name), true);
+    let history = ui.overlay(Overlay::dialog(), Style::new().w(Len::Px(300.0)).pad_all(10.0));
+    ui.text(history, Label::new("Historial", f.sans, 14.0, screen::INK), Style::new());
+    ui.open(history);
+    ui.focus(Some(ids.name), true); // the app left the focus behind it
+    ui.layout();
+    assert_eq!(tree_update(&ui, 1.0, "t").focus, node_id(history));
+    ui.close(history);
+    assert_ne!(tree_update(&ui, 1.0, "t").focus, WINDOW);
+
+    assert_eq!(CaptionNames::for_language("es-ES").close, "Cerrar");
+    assert_eq!(CaptionNames::for_language("xx").minimize, "Minimize");
+    ui.set_caption_names(CaptionNames::for_language("es"));
+    let up = tree_update(&ui, 1.0, "t");
+    let close = &up.nodes.iter().find(|(n, _)| *n == node_id(ids.bar.close)).unwrap().1;
+    assert_eq!(close.label(), Some("Cerrar"));
+}

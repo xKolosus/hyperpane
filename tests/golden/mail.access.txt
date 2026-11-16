@@ -11,7 +11,7 @@ Window "Mail" FOCUSED
   Button "Drafts" @156,54 59x28
   Button "Sent" @221,54 50x28
   Button "Archive" @277,54 67x28
-  ListBox "Messages" @68,93 380x675
+  ListBox "Messages" current="LG, Laura Gómez, 09:41, " @68,93 380x675
     ListBoxOption "LG, Laura Gómez, 09:41, Kitchen tiles: delivery moved to Thursday, The supplier called this morning: the 60×60 porcelain tiles for the second-floor kitchen will now arrive on Thursday between 8 and 10, not Wednesday. They apologised and will waive the delivery fee." selected 1/6 @68,93 380x78
     ListBoxOption "NR, Northwind Renovations, 08:15, Quote 2026-0142 accepted, Good morning," 2/6 @68,171 380x78
     ListBoxOption "CE, Coho Electrics, Yesterday, Re: rewiring schedule, We can start the rewiring on the 24th if the plasterers are done by then. Two electricians, three days. The consumer unit will be swapped on the last day, so the power will be off for about four hours." 3/6 @68,249 380x78

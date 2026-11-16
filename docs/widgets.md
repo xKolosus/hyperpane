@@ -153,6 +153,19 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   swatch → RadioButton, list → ScrollView, virtual list → ListBox of its visible rows
   (position in set, selected), clickable row → Button, open dialog → Dialog (modal).
   Plain rows and columns are flattened.
+- `Ui::set_live(id, Live::Polite | Live::Assertive)`: changes are announced. A live text
+  announces its new text; a live row or column (a toast, the save state) is named by its
+  texts, so a change in any of them is announced. `Live::Off` stops it.
+- Current item: a virtual list's selected row is its active descendant, so moving the
+  selection is announced. `Ui::set_controls(input, list)`: a field driving a list (a
+  search over results, Ctrl K) announces the list's selected row while the field keeps the
+  keyboard. `Ui::set_active_descendant(input, Some(row))` for pickers made of plain rows.
+- A modal overlay with nothing focusable in it (a history panel), opened while the focus
+  stays behind it, gets the focus in the tree, so it is announced. Popups leave it alone.
+- Title-bar buttons are named in the system's language (en, es, ca, fr, de, it, pt, nl, ro,
+  pl; English otherwise), picked by the window from Windows' UI language;
+  `Ui::set_caption_names(CaptionNames { .. })` or `CaptionNames::for_language("es")` to
+  choose. (Asked for by InvoiceApp, 2026-11-16.)
 - Actions run as the matching click or key: Click, Focus, SetValue, ReplaceSelectedText,
   SetTextSelection, Expand, Collapse, ScrollIntoView; their events reach `App::event`.
 - `hyperpane::access::{tree_update, apply, dump}` for tests: `dump(&ui, title)` is the tree

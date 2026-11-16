@@ -588,6 +588,23 @@ fn ime_string(himc: HIMC, kind: u32) -> String {
     }
 }
 
+/// The Windows UI language as a tag for [`crate::widgets::CaptionNames::for_language`].
+fn ui_language() -> &'static str {
+    let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF;
+    match id {
+        0x0A => "es",
+        0x03 => "ca",
+        0x0C => "fr",
+        0x07 => "de",
+        0x10 => "it",
+        0x16 => "pt",
+        0x13 => "nl",
+        0x18 => "ro",
+        0x15 => "pl",
+        _ => "en",
+    }
+}
+
 /// What this screen wants for text, from Windows' font smoothing settings (ClearType on or
 /// off, stripe order, contrast). The drawing itself is the platform-free one in `skia`.
 fn screen_text_rendering() -> crate::skia::TextRendering {
@@ -908,7 +925,7 @@ pub fn run(opts: Options, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
 }
 
 /// `run`, starting fullscreen or as a kiosk (see [`WindowMode`]).
-pub fn run_mode(opts: Options, mode: WindowMode, ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
+pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app: Box<dyn App>) -> i32 {
     let t0 = Instant::now();
     // Windows' first font-smoothing query costs tens of milliseconds (90 ms seen on the dev
     // PC): ask on another thread while the window is created, and wait just before drawing.
@@ -950,6 +967,11 @@ pub fn run_mode(opts: Options, mode: WindowMode, ui: Ui, bar: TitleBar, app: Box
         if dpi != scale {
             scale = dpi;
             SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, (opts.width * scale) as i32, (opts.height * scale) as i32, SWP_NOMOVE | SWP_NOZORDER);
+        }
+        // Screen readers name the title-bar buttons in the system's language, unless the
+        // app chose the names.
+        if !ui.captions_set {
+            ui.set_caption_names(crate::widgets::CaptionNames::for_language(ui_language()));
         }
         let st = Box::new(Win {
             hwnd,

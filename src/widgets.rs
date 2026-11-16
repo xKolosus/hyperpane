@@ -794,12 +794,68 @@ pub struct Ui {
     shortcuts: Vec<(Shortcut, ShortcutTarget)>,
     /// Names for screen readers set with [`Ui::set_name`] (otherwise derived: see `access`).
     pub(crate) names: std::collections::HashMap<Id, String>,
+    /// Nodes whose changes screen readers announce ([`Ui::set_live`]).
+    pub(crate) live: std::collections::HashMap<Id, Live>,
+    /// An input and the list it drives ([`Ui::set_controls`]).
+    pub(crate) controls: std::collections::HashMap<Id, Id>,
+    /// An input and the node announced as its current item ([`Ui::set_active_descendant`]).
+    pub(crate) active: std::collections::HashMap<Id, Id>,
+    /// What screen readers call the title-bar buttons ([`Ui::set_caption_names`]).
+    pub(crate) captions: CaptionNames,
+    pub(crate) captions_set: bool,
+}
+
+/// How a screen reader announces a node's changes ([`Ui::set_live`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Live {
+    #[default]
+    Off,
+    /// When the reader is idle: toasts, a save state, totals.
+    Polite,
+    /// At once, interrupting: errors that need attention now.
+    Assertive,
+}
+
+/// The title-bar buttons' names for screen readers, in one language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaptionNames {
+    pub minimize: String,
+    pub maximize: String,
+    pub restore: String,
+    pub close: String,
+}
+
+impl Default for CaptionNames {
+    fn default() -> CaptionNames {
+        CaptionNames::for_language("en")
+    }
+}
+
+impl CaptionNames {
+    /// The names Windows itself uses, for a language tag ("es", "es-ES", "fr-CA"…); English
+    /// when the language is not in the table (en, es, ca, fr, de, it, pt, nl, ro, pl).
+    pub fn for_language(tag: &str) -> CaptionNames {
+        let lang = tag.split(['-', '_']).next().unwrap_or("en").to_ascii_lowercase();
+        let [a, b, c, d] = match lang.as_str() {
+            "es" => ["Minimizar", "Maximizar", "Restaurar", "Cerrar"],
+            "ca" => ["Minimitza", "Maximitza", "Restaura", "Tanca"],
+            "fr" => ["Réduire", "Agrandir", "Restaurer", "Fermer"],
+            "de" => ["Minimieren", "Maximieren", "Wiederherstellen", "Schließen"],
+            "it" => ["Riduci a icona", "Ingrandisci", "Ripristina", "Chiudi"],
+            "pt" => ["Minimizar", "Maximizar", "Restaurar", "Fechar"],
+            "nl" => ["Minimaliseren", "Maximaliseren", "Vorig formaat", "Sluiten"],
+            "ro" => ["Minimizare", "Maximizare", "Restabilire", "Închidere"],
+            "pl" => ["Minimalizuj", "Maksymalizuj", "Przywróć", "Zamknij"],
+            _ => ["Minimize", "Maximize", "Restore", "Close"],
+        };
+        CaptionNames { minimize: a.into(), maximize: b.into(), restore: c.into(), close: d.into() }
+    }
 }
 
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default() }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -880,6 +936,9 @@ impl Ui {
             }
             self.choice_items.remove(&n);
             self.names.remove(&n);
+            self.live.remove(&n);
+            self.controls.remove(&n);
+            self.active.remove(&n);
             self.free.push(n);
         }
         for p in popups {
@@ -916,6 +975,38 @@ impl Ui {
     /// buttons, fields without a label to their left, charts and pictures.
     pub fn set_name(&mut self, id: Id, name: &str) {
         self.names.insert(id, name.to_string());
+    }
+
+    /// Screen readers announce this node's changes: a text's new text, or a row's or
+    /// column's texts (a toast, the save state, a total). `Live::Off` stops it.
+    pub fn set_live(&mut self, id: Id, live: Live) {
+        if live == Live::Off {
+            self.live.remove(&id);
+        } else {
+            self.live.insert(id, live);
+        }
+    }
+
+    /// `input` drives `list` (a search field over a virtual list, a picker): while the input
+    /// has the keyboard, screen readers announce the list's selected row as the current item.
+    pub fn set_controls(&mut self, input: Id, list: Id) {
+        self.controls.insert(input, list);
+    }
+
+    /// The node screen readers announce as `input`'s current item while it has the keyboard
+    /// (a picker made of plain rows); `None` clears it. Virtual lists do this themselves.
+    pub fn set_active_descendant(&mut self, input: Id, item: Option<Id>) {
+        match item {
+            Some(i) => self.active.insert(input, i),
+            None => self.active.remove(&input),
+        };
+    }
+
+    /// The title-bar buttons' names for screen readers (by default the system's language,
+    /// set by the window when the app has not set them).
+    pub fn set_caption_names(&mut self, names: CaptionNames) {
+        self.captions = names;
+        self.captions_set = true;
     }
 
     /// The name set with [`Ui::set_name`], if any.
@@ -2232,6 +2323,7 @@ impl Ui {
     }
 
     /// Sets a field's selection by byte offsets in its text (the caret at `caret`).
+    #[cfg_attr(not(feature = "access"), allow(dead_code))]
     pub(crate) fn set_field_selection(&mut self, id: Id, anchor: usize, caret: usize) {
         if let Some(f) = self.field_mut(id) {
             let len = f.edit.text.len();

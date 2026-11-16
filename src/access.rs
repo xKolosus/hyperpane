@@ -26,7 +26,7 @@
 //! A password field never puts its text in the tree, only one dot per character.
 
 use crate::canvas::Rect;
-use crate::widgets::{Icon, Id, Key, Kind, Mods, Ui, UiEvent};
+use crate::widgets::{Icon, Id, Key, Kind, Live, Mods, Ui, UiEvent};
 use accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
 use std::fmt::Write;
 
@@ -55,8 +55,17 @@ pub fn tree_update(ui: &Ui, scale: f32, title: &str) -> TreeUpdate {
     win.set_label(title);
     win.set_children(kids);
     b.nodes.push((WINDOW, win));
-    let focus = match ui.focused {
-        Some(f) if b.emitted.contains(&f) => node_id(f),
+    let top = ui.open.last().map(|l| l.root);
+    let modal = ui.open.last().is_some_and(|l| l.o.modal);
+    let focus = match (ui.focused, top) {
+        // A modal overlay with nothing focusable in it (a history panel) while the focus
+        // stayed behind it: the overlay itself, so a screen reader announces it. A popup
+        // (suggestions under a field) leaves the focus where it is.
+        (Some(f), Some(t)) if modal && ui.layer_of(f) != t && b.emitted.contains(&t) => node_id(t),
+        (Some(f), _) if b.emitted.contains(&f) => node_id(f),
+        // An open overlay with nothing focusable in it (a history panel): the overlay
+        // itself, so a screen reader announces it.
+        (None, Some(t)) if b.emitted.contains(&t) => node_id(t),
         _ => WINDOW,
     };
     let mut info = TreeInfo::new(WINDOW);
@@ -90,6 +99,24 @@ impl Builder<'_> {
         }
         if inside_list(self.ui, id) {
             node.add_action(Action::ScrollIntoView);
+        }
+        if let Some(l) = self.ui.live.get(&id) {
+            node.set_live(match l {
+                Live::Assertive => accesskit::Live::Assertive,
+                _ => accesskit::Live::Polite,
+            });
+        }
+        // The current item while this node has the keyboard: a virtual list's selected
+        // row, the selected row of the list an input drives, or one the app named.
+        let current = match self.ui.active.get(&id) {
+            Some(&item) => Some(item),
+            None => selected_row(self.ui, self.ui.controls.get(&id).copied().unwrap_or(id)),
+        };
+        if let Some(item) = current {
+            node.set_active_descendant(node_id(item));
+        }
+        if let Some(&list) = self.ui.controls.get(&id) {
+            node.set_controls(vec![node_id(list)]);
         }
         self.nodes.push((node_id(id), node));
         self.emitted.push(id);
@@ -140,7 +167,14 @@ impl Builder<'_> {
         let named = ui.name(id).map(str::to_string);
         match &n.kind {
             Kind::Column | Kind::Row => {
-                if n.style.click {
+                if let (Some(_), false) = (ui.live.get(&id), n.style.click) {
+                    // A live row or column (a toast): named by its texts, so a change of
+                    // any of them is announced.
+                    let mut node = Node::new(Role::Group);
+                    node.set_label(named.unwrap_or_else(|| texts(ui, id).join(", ")));
+                    node.set_children(self.children(id));
+                    self.push(id, node)
+                } else if n.style.click {
                     let mut node = Node::new(Role::Button);
                     node.set_label(named.unwrap_or_else(|| texts(ui, id).join(", ")));
                     node.add_action(Action::Click);
@@ -200,7 +234,7 @@ impl Builder<'_> {
             Kind::Button(b) => {
                 let option = ui.choice_items.get(&id).copied();
                 let mut node = Node::new(if option.is_some() { Role::ListBoxOption } else { Role::Button });
-                let label = named.or_else(|| Some(b.label.run.text.clone()).filter(|t| !t.trim().is_empty())).or_else(|| b.icon.map(|i| icon_name(i).to_string()));
+                let label = named.or_else(|| Some(b.label.run.text.clone()).filter(|t| !t.trim().is_empty())).or_else(|| b.icon.map(|i| icon_name(ui, i)));
                 if let Some(label) = label {
                     node.set_label(label);
                 }
@@ -358,12 +392,24 @@ impl Builder<'_> {
     }
 }
 
-fn icon_name(i: Icon) -> &'static str {
+fn icon_name(ui: &Ui, i: Icon) -> String {
+    let c = &ui.captions;
     match i {
-        Icon::Minimize => "Minimize",
-        Icon::Maximize => "Maximize",
-        Icon::Restore => "Restore",
-        Icon::Close => "Close",
+        Icon::Minimize => c.minimize.clone(),
+        Icon::Maximize => c.maximize.clone(),
+        Icon::Restore => c.restore.clone(),
+        Icon::Close => c.close.clone(),
+    }
+}
+
+/// A virtual list's selected row, when it is on screen (so it has a node).
+fn selected_row(ui: &Ui, list: Id) -> Option<Id> {
+    match &ui.nodes.get(list)?.kind {
+        Kind::List { virt: Some(v), .. } => {
+            let sel = v.selected?;
+            v.slots.iter().find(|s| s.1 == Some(sel)).map(|s| s.0).filter(|&r| ui.nodes[r].visible)
+        }
+        _ => None,
     }
 }
 
@@ -603,6 +649,14 @@ pub fn dump(ui: &Ui, title: &str) -> String {
             } else {
                 let _ = write!(out, " selection={}..{}", at(sel.anchor), at(sel.focus));
             }
+        }
+        if let Some(cur) = n.active_descendant() {
+            let label = map.get(&cur).and_then(|c| c.label().map(str::to_string).or_else(|| c.value().map(str::to_string))).unwrap_or_default();
+            let short: String = label.chars().take(24).collect();
+            let _ = write!(out, " current={short:?}");
+        }
+        if let Some(l) = n.live() {
+            let _ = write!(out, " live={l:?}");
         }
         if n.invalid().is_some() {
             out.push_str(" invalid");
