@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-16T23:49:31",
+ "generated": "2026-11-17T00:30:48",
  "machine": {
   "name": "dev PC",
   "cpu": "Intel Core i5-8600K (6 cores)",
@@ -13,59 +13,60 @@
  "startup": {
   "source": "out/bench.jsonl.summary.json",
   "note": "scripts/bench.ps1: medians of the runs",
-  "label": "dev PC (i5-8600K)",
+  "label": "DESKTOP-5F2G78I",
   "runs": 7,
   "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
   "windows": "10.0.19045",
   "lines": 24,
   "cores": 6,
-  "exe_mb": 2.011,
-  "main_ms": 7.913,
-  "tree_built_ms": 4.649,
-  "nodes": 174,
-  "first_frame_ms": 85.878,
-  "first_render_ms": 7.611,
-  "run_class_ms": 0.123,
-  "run_window_ms": 24.888,
-  "run_dwm_ms": 25.069,
-  "run_first_render_ms": 33.723,
-  "run_shown_ms": 71.335,
-  "idle_private_mb": 7.004,
-  "idle_working_set_mb": 14.203,
-  "key_to_present_median_ms": 0.578,
-  "key_to_present_p95_ms": 0.736,
-  "key_to_present_max_ms": 1.269,
+  "exe_mb": 3.555,
+  "main_ms": 9.036,
+  "tree_built_ms": 4.407,
+  "nodes": 183,
+  "first_frame_ms": 92.279,
+  "first_render_ms": 11.039,
+  "run_class_ms": 0.222,
+  "run_window_ms": 25.699,
+  "run_dwm_ms": 26.77,
+  "run_text_settings_ms": 26.782,
+  "run_first_render_ms": 38.01,
+  "run_shown_ms": 77.803,
+  "idle_private_mb": 7.25,
+  "idle_working_set_mb": 15.703,
+  "key_to_present_median_ms": 0.617,
+  "key_to_present_p95_ms": 0.783,
+  "key_to_present_max_ms": 1.235,
   "key_to_present_n": 60,
-  "key_render_median_ms": 0.153,
-  "key_render_p95_ms": 0.239,
-  "key_render_max_ms": 0.289,
+  "key_render_median_ms": 0.172,
+  "key_render_p95_ms": 0.282,
+  "key_render_max_ms": 0.356,
   "key_render_n": 60,
-  "key_pixels_median": 19662,
+  "key_pixels_median": 20354,
   "keys": 60,
   "keys_total_followed": 60,
-  "repaint_1366x768_median_ms": 2.74,
-  "repaint_1366x768_p95_ms": 3.186,
-  "repaint_1366x768_max_ms": 3.2,
+  "repaint_1366x768_median_ms": 2.92,
+  "repaint_1366x768_p95_ms": 3.286,
+  "repaint_1366x768_max_ms": 3.558,
   "repaint_1366x768_n": 20,
-  "repaint_1920x1080_median_ms": 3.897,
-  "repaint_1920x1080_p95_ms": 4.22,
-  "repaint_1920x1080_max_ms": 4.538,
+  "repaint_1920x1080_median_ms": 3.877,
+  "repaint_1920x1080_p95_ms": 4.207,
+  "repaint_1920x1080_max_ms": 4.236,
   "repaint_1920x1080_n": 20,
-  "repaint_3840x2160_200pct_median_ms": 12.401,
-  "repaint_3840x2160_200pct_p95_ms": 14.176,
-  "repaint_3840x2160_200pct_max_ms": 14.176,
+  "repaint_3840x2160_200pct_median_ms": 12.402,
+  "repaint_3840x2160_200pct_p95_ms": 13.551,
+  "repaint_3840x2160_200pct_max_ms": 13.551,
   "repaint_3840x2160_200pct_n": 8,
-  "chart_392x210_first_ms": 0.682,
-  "chart_392x210_median_ms": 0.362,
-  "chart_392x210_p95_ms": 0.396,
-  "chart_392x210_max_ms": 0.462,
+  "chart_392x210_first_ms": 0.884,
+  "chart_392x210_median_ms": 0.304,
+  "chart_392x210_p95_ms": 0.366,
+  "chart_392x210_max_ms": 0.409,
   "chart_392x210_n": 50,
-  "chart_3840x2160_200pct_median_ms": 13.652,
-  "chart_3840x2160_200pct_p95_ms": 15.674,
-  "chart_3840x2160_200pct_max_ms": 15.674,
+  "chart_3840x2160_200pct_median_ms": 13.722,
+  "chart_3840x2160_200pct_p95_ms": 14.732,
+  "chart_3840x2160_200pct_max_ms": 14.732,
   "chart_3840x2160_200pct_n": 8,
-  "after_4k_private_mb": 39.488,
-  "after_4k_working_set_mb": 47.75
+  "after_4k_private_mb": 40.172,
+  "after_4k_working_set_mb": 49.492
  },
  "demos": {
   "car": {
@@ -733,17 +734,18 @@
    "note": "hyperpane-motion --bench: six animated panels, the CPU's limit",
    "latest": {
     "bench": "hyperpane-motion 1",
+    "commit": "eb83762",
     "1366x768_layers": [
      {
       "node": "Easing",
       "state": "Cpu",
-      "median_ms": 0.26,
+      "median_ms": 0.25,
       "drawn": 60
      },
      {
       "node": "Flow field · 2,000 particles",
       "state": "Wanting",
-      "median_ms": 5.9,
+      "median_ms": 5.52,
       "drawn": 60
      },
      {
@@ -761,85 +763,85 @@
      {
       "node": "Curves · 1,200 points",
       "state": "Cpu",
-      "median_ms": 1.62,
+      "median_ms": 1.64,
       "drawn": 60
      },
      {
       "node": "Interference · 5,184 cells",
       "state": "Wanting",
-      "median_ms": 5.6,
+      "median_ms": 5.69,
       "drawn": 60
      }
     ],
-    "1366x768_frame_median_ms": 22.2,
-    "1366x768_frame_p95_ms": 54.7,
-    "1366x768_frame_max_ms": 72.92,
+    "1366x768_frame_median_ms": 19.79,
+    "1366x768_frame_p95_ms": 37.18,
+    "1366x768_frame_max_ms": 50.28,
     "1366x768_pixels": 883036,
-    "panel_easing_ms": 0.3,
-    "panel_flow_ms": 5.135,
-    "panel_bars_ms": 1.404,
-    "panel_gauges_ms": 0.953,
-    "panel_curves_ms": 1.738,
-    "panel_interference_ms": 6.35,
+    "panel_easing_ms": 0.298,
+    "panel_flow_ms": 5.1,
+    "panel_bars_ms": 1.43,
+    "panel_gauges_ms": 0.94,
+    "panel_curves_ms": 1.744,
+    "panel_interference_ms": 5.787,
     "1920x1080_layers": [
      {
       "node": "Easing",
       "state": "Cpu",
-      "median_ms": 0.29,
+      "median_ms": 0.27,
       "drawn": 60
      },
      {
       "node": "Flow field · 2,000 particles",
       "state": "Wanting",
-      "median_ms": 6.42,
+      "median_ms": 6.09,
       "drawn": 60
      },
      {
       "node": "Morphing bars",
       "state": "Cpu",
-      "median_ms": 1.84,
+      "median_ms": 1.85,
       "drawn": 60
      },
      {
       "node": "Gauges",
       "state": "Cpu",
-      "median_ms": 1.37,
+      "median_ms": 1.36,
       "drawn": 60
      },
      {
       "node": "Curves · 1,200 points",
       "state": "Cpu",
-      "median_ms": 2.17,
+      "median_ms": 2.13,
       "drawn": 60
      },
      {
       "node": "Interference · 5,184 cells",
       "state": "Wanting",
-      "median_ms": 7.36,
+      "median_ms": 6.69,
       "drawn": 60
      }
     ],
-    "1920x1080_frame_median_ms": 39.58,
-    "1920x1080_frame_p95_ms": 79.22,
-    "1920x1080_frame_max_ms": 138.99,
+    "1920x1080_frame_median_ms": 25.09,
+    "1920x1080_frame_p95_ms": 48.38,
+    "1920x1080_frame_max_ms": 55.02,
     "1920x1080_pixels": 1838210,
     "3840x2160_200pct_layers": [
      {
       "node": "Easing",
       "state": "Cpu",
-      "median_ms": 0.43,
+      "median_ms": 0.41,
       "drawn": 60
      },
      {
       "node": "Flow field · 2,000 particles",
       "state": "Wanting",
-      "median_ms": 14.01,
+      "median_ms": 11.54,
       "drawn": 60
      },
      {
       "node": "Morphing bars",
       "state": "Wanting",
-      "median_ms": 5.61,
+      "median_ms": 5.08,
       "drawn": 60
      },
      {
@@ -851,19 +853,19 @@
      {
       "node": "Curves · 1,200 points",
       "state": "Wanting",
-      "median_ms": 4.71,
+      "median_ms": 4.63,
       "drawn": 60
      },
      {
       "node": "Interference · 5,184 cells",
       "state": "Wanting",
-      "median_ms": 11.77,
+      "median_ms": 10.07,
       "drawn": 60
      }
     ],
-    "3840x2160_200pct_frame_median_ms": 140.17,
-    "3840x2160_200pct_frame_p95_ms": 245.91,
-    "3840x2160_200pct_frame_max_ms": 268.46,
+    "3840x2160_200pct_frame_median_ms": 57.33,
+    "3840x2160_200pct_frame_p95_ms": 82.79,
+    "3840x2160_200pct_frame_max_ms": 95.81,
     "3840x2160_200pct_pixels": 7341432
    },
    "first": {
@@ -887,7 +889,7 @@
     "3840x2160_200pct_frame_max_ms": 111.12,
     "3840x2160_200pct_pixels": 7341432
    },
-   "runs": 4,
+   "runs": 5,
    "rows": [
     {
      "bench": "hyperpane-motion 1",
@@ -1204,6 +1206,143 @@
      "3840x2160_200pct_frame_max_ms": 268.46,
      "3840x2160_200pct_pixels": 7341432,
      "row": 3
+    },
+    {
+     "bench": "hyperpane-motion 1",
+     "commit": "eb83762",
+     "1366x768_layers": [
+      {
+       "node": "Easing",
+       "state": "Cpu",
+       "median_ms": 0.25,
+       "drawn": 60
+      },
+      {
+       "node": "Flow field · 2,000 particles",
+       "state": "Wanting",
+       "median_ms": 5.52,
+       "drawn": 60
+      },
+      {
+       "node": "Morphing bars",
+       "state": "Cpu",
+       "median_ms": 1.23,
+       "drawn": 60
+      },
+      {
+       "node": "Gauges",
+       "state": "Cpu",
+       "median_ms": 1.02,
+       "drawn": 60
+      },
+      {
+       "node": "Curves · 1,200 points",
+       "state": "Cpu",
+       "median_ms": 1.64,
+       "drawn": 60
+      },
+      {
+       "node": "Interference · 5,184 cells",
+       "state": "Wanting",
+       "median_ms": 5.69,
+       "drawn": 60
+      }
+     ],
+     "1366x768_frame_median_ms": 19.79,
+     "1366x768_frame_p95_ms": 37.18,
+     "1366x768_frame_max_ms": 50.28,
+     "1366x768_pixels": 883036,
+     "panel_easing_ms": 0.298,
+     "panel_flow_ms": 5.1,
+     "panel_bars_ms": 1.43,
+     "panel_gauges_ms": 0.94,
+     "panel_curves_ms": 1.744,
+     "panel_interference_ms": 5.787,
+     "1920x1080_layers": [
+      {
+       "node": "Easing",
+       "state": "Cpu",
+       "median_ms": 0.27,
+       "drawn": 60
+      },
+      {
+       "node": "Flow field · 2,000 particles",
+       "state": "Wanting",
+       "median_ms": 6.09,
+       "drawn": 60
+      },
+      {
+       "node": "Morphing bars",
+       "state": "Cpu",
+       "median_ms": 1.85,
+       "drawn": 60
+      },
+      {
+       "node": "Gauges",
+       "state": "Cpu",
+       "median_ms": 1.36,
+       "drawn": 60
+      },
+      {
+       "node": "Curves · 1,200 points",
+       "state": "Cpu",
+       "median_ms": 2.13,
+       "drawn": 60
+      },
+      {
+       "node": "Interference · 5,184 cells",
+       "state": "Wanting",
+       "median_ms": 6.69,
+       "drawn": 60
+      }
+     ],
+     "1920x1080_frame_median_ms": 25.09,
+     "1920x1080_frame_p95_ms": 48.38,
+     "1920x1080_frame_max_ms": 55.02,
+     "1920x1080_pixels": 1838210,
+     "3840x2160_200pct_layers": [
+      {
+       "node": "Easing",
+       "state": "Cpu",
+       "median_ms": 0.41,
+       "drawn": 60
+      },
+      {
+       "node": "Flow field · 2,000 particles",
+       "state": "Wanting",
+       "median_ms": 11.54,
+       "drawn": 60
+      },
+      {
+       "node": "Morphing bars",
+       "state": "Wanting",
+       "median_ms": 5.08,
+       "drawn": 60
+      },
+      {
+       "node": "Gauges",
+       "state": "Cpu",
+       "median_ms": 1.96,
+       "drawn": 60
+      },
+      {
+       "node": "Curves · 1,200 points",
+       "state": "Wanting",
+       "median_ms": 4.63,
+       "drawn": 60
+      },
+      {
+       "node": "Interference · 5,184 cells",
+       "state": "Wanting",
+       "median_ms": 10.07,
+       "drawn": 60
+      }
+     ],
+     "3840x2160_200pct_frame_median_ms": 57.33,
+     "3840x2160_200pct_frame_p95_ms": 82.79,
+     "3840x2160_200pct_frame_max_ms": 95.81,
+     "3840x2160_200pct_pixels": 7341432,
+     "row": 4
     }
    ],
    "stories": [
@@ -2672,10 +2811,10 @@
    "source": "out/gpu-selftest.json",
    "note": "hyperpane-motion --gpu-selftest (feature gpu): a real window; the policy promotes panels to Direct2D layers placed by DirectComposition; frame rate and window-thread costs before and after",
    "latest": {
-    "commit": "e5d1d77",
+    "commit": "eb83762",
     "device": "ready",
     "adapter": "NVIDIA GeForce GTX 1070 Ti",
-    "device_create_ms": 145.2,
+    "device_create_ms": 138.6,
     "layers": [
      {
       "node": "Interference · 5,184 cells",
@@ -2714,47 +2853,47 @@
      {
       "node": "Easing",
       "state": "Cpu",
-      "cpu_median_ms": 0.26
+      "cpu_median_ms": 0.23
      },
      {
       "node": "Flow field · 2,000 particles",
       "state": "Gpu",
-      "cpu_median_ms": 5.96
+      "cpu_median_ms": 5.56
      },
      {
       "node": "Morphing bars",
       "state": "Cpu",
-      "cpu_median_ms": 1.11
+      "cpu_median_ms": 1.33
      },
      {
       "node": "Gauges",
       "state": "Cpu",
-      "cpu_median_ms": 0.69
+      "cpu_median_ms": 0.87
      },
      {
       "node": "Curves · 1,200 points",
       "state": "Cpu",
-      "cpu_median_ms": 1.58
+      "cpu_median_ms": 1.54
      },
      {
       "node": "Interference · 5,184 cells",
       "state": "Gpu",
-      "cpu_median_ms": 5.64
+      "cpu_median_ms": 5.57
      }
     ],
-    "presents": 420,
-    "frames": 390,
-    "render_ms_median_cpu_only": 18.2,
-    "render_ms_median_with_gpu_layers": 6.23,
-    "gpu_layers_ms_median": 5.67,
-    "fps_cpu_only": 29.3,
-    "fps_with_gpu_layers": 50.1,
+    "presents": 445,
+    "frames": 407,
+    "render_ms_median_cpu_only": 17.19,
+    "render_ms_median_with_gpu_layers": 5.54,
+    "gpu_layers_ms_median": 5.26,
+    "fps_cpu_only": 29.9,
+    "fps_with_gpu_layers": 53.4,
     "all_checks_ok": true,
     "checks": [
      {
       "step": "before_dialog",
       "ok": true,
-      "t": 4.07,
+      "t": 4.12,
       "device": "ready",
       "layers": [
        "Interference · 5,184 cells",
@@ -2765,7 +2904,7 @@
      {
       "step": "dialog_open",
       "ok": true,
-      "t": 4.87,
+      "t": 4.92,
       "device": "ready",
       "layers": [
        "Interference · 5,184 cells"
@@ -2775,7 +2914,7 @@
      {
       "step": "dialog_closed",
       "ok": true,
-      "t": 6.07,
+      "t": 6.12,
       "device": "ready",
       "layers": [
        "Interference · 5,184 cells",
@@ -2786,7 +2925,7 @@
      {
       "step": "device_lost_at",
       "ok": true,
-      "t": 6.37,
+      "t": 6.42,
       "device": "ready",
       "layers": [
        "Interference · 5,184 cells",
@@ -2797,7 +2936,7 @@
      {
       "step": "after_loss",
       "ok": true,
-      "t": 6.58,
+      "t": 6.62,
       "device": "none",
       "layers": [],
       "flow_field": "Wanting"
@@ -2805,7 +2944,7 @@
      {
       "step": "after_retry",
       "ok": true,
-      "t": 9.58,
+      "t": 9.6,
       "device": "ready",
       "layers": [
        "Interference · 5,184 cells",
