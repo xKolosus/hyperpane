@@ -1,0 +1,191 @@
+# GPU layers: design
+
+Status: **design, to agree before building** (2026-11-16). It replaces the sketch in
+[`wiki/cpu-and-gpu.md`](wiki/cpu-and-gpu.md) and the GPU sections of [`roadmap.md`](roadmap.md)
+where they differ. Numbers are from the dev PC (i5-8600K, GTX-class NVIDIA); the ASUS F555L
+(Intel HD 5500) is still to be measured, and the thresholds below are written so that
+machine's numbers tune them without changing the design.
+
+## What "the best" means here
+
+Every other toolkit picks one answer for the whole app:
+
+| Toolkit | Where pixels are made | What it costs a screen that does not need a GPU |
+|---|---|---|
+| GPUI, egui, iced (wgpu), Qt Quick (RHI), WinUI 3 | the GPU, every frame, the whole window | the device from the first frame: 582 ms and ≈104 MB here for GPUI |
+| Slint, Qt Widgets | chosen at build time (software or GPU renderer) | nothing, but no GPU when one screen needs it |
+| Web views (Tauri) | the browser decides per layer, heuristically | the browser's processes |
+| **Hyperpane** | **per layer, decided from measured frame times on the machine itself, reversible** | **nothing: no device until a view needs one, released when none does** |
+
+Hyperpane aims to beat each of them where they are strong, without paying where they are
+weak:
+
+1. **Zero cost when unused.** Forms, tables, mail, settings never load a GPU driver.
+2. **The cheapest fix first.** Before any GPU, the CPU path shrinks the work (below).
+3. **Never block.** Creating a device takes 200–700 ms: it happens on a worker thread while
+   the CPU keeps drawing the view.
+4. **Always correct.** The CPU path is complete. Any GPU failure falls back to it within one
+   frame, without losing state.
+5. **The same picture.** One `Canvas` for CPU, GPU and PDF; GPU output is compared with the
+   CPU's in tests.
+6. **Portable.** The policy, the layer model and the canvas are platform-free; only the
+   surface that shows a layer is per operating system.
+
+## The ladder: the cheapest fix first
+
+Measured this week: the cheapest fixes are not GPU ones.
+
+| Step | What it does | Measured |
+|---|---|---|
+| 1. Damage only what changed | repaint changed rectangles, merged | trading terminal: 69 % → 28 % of the window, 4.5 → 2.2 ms a frame |
+| 2. Cache what does not change | `Canvas::draw_cached`: draw once into a bitmap, copy it | car dashboard: 7.0 → 1.8 ms at 1366x768, 15.8 → 5.3 ms at 1080p |
+| 3. A GPU layer | the node draws through a GPU canvas into its own surface | for what is still over budget after 1 and 2 |
+
+Steps 1 and 2 are the app's and Hyperpane's; step 3 is automatic. The policy below only
+promotes a node that is still expensive **after** caching, so the GPU is reserved for what
+truly needs it: large areas that really change every frame (a map panning, a 4K animated
+chart, video, a diagram zooming).
+
+## The model
+
+- **A layer is a paint node** (`Ui::custom`) and what it draws. The window's tree is always
+  one CPU layer. Text, forms, lists and dialogs never leave the CPU: they change a few
+  thousand pixels at a time.
+- Each paint node carries a hint, `Render::{Auto, Cpu, Gpu}` (`Ui::set_render(id, ..)`,
+  default `Auto`):
+  - `Cpu`: always the CPU (stills; anything that must match its PDF exactly);
+  - `Auto`: the policy decides;
+  - `Gpu`: the app knows it needs one (video above 720p, 3D, shaders); drawn on the CPU as a
+    still until the device is ready, and if none can be had.
+- The renderer measures each paint node: the CPU milliseconds it took on each frame it was
+  drawn, and whether it was drawn. Cached pictures count as cheap, as they are.
+
+```mermaid
+flowchart TB
+    subgraph core["Hyperpane core (any OS)"]
+        Ui["Ui: tree, layout, damage"]
+        Pol["Policy: pure function<br/>frame times → CPU or GPU per node"]
+        Canvas{{"Canvas"}}
+        Ui --> Pol
+        Ui --> Canvas
+    end
+    subgraph back["Backends of Canvas"]
+        Skia["tiny-skia (CPU)"]
+        D2D["Direct2D (Windows GPU)"]
+        Vello["vello on wgpu (macOS, Linux GPU)"]
+        Pdf["krilla (PDF)"]
+    end
+    subgraph host["LayerHost (per OS)"]
+        Win["Windows: DirectComposition visuals,<br/>one composition swap chain per GPU layer"]
+        Mac["macOS: CALayer per GPU layer"]
+        Lin["Linux: Wayland subsurface per GPU layer"]
+    end
+    Canvas --> Skia
+    Canvas --> D2D
+    Canvas --> Vello
+    Canvas --> Pdf
+    Pol --> host
+    D2D --> Win
+    Vello --> Mac
+    Vello --> Lin
+```
+
+## The policy (pure, testable)
+
+Inputs per paint node: its hint; the last 60 frames (drawn or not, CPU ms); the display's
+frame budget `B` (16.7 ms at 60 Hz, from the compositor); the device state (none, creating,
+ready, failed); whether an overlay covers the node; whether the machine is on battery or in a
+remote session.
+
+| From | To | When |
+|---|---|---|
+| CPU | wanting GPU | drawn on ≥ 40 of the last 60 frames **and** median CPU ms > B/4 (≈4 ms) **and** this has held for 1 s |
+| wanting GPU | GPU | the device is ready (until then the CPU keeps drawing it, at a lower rate if it must) |
+| wanting GPU | CPU | the device failed, or none is allowed (remote session, software adapter, the app said `Cpu`) |
+| GPU | CPU | 2 s without a redraw (it went still: the CPU draws a still once, the surface is released), or its median would now be < B/10 on the CPU (estimated from its last CPU frames) |
+| any | CPU, frozen | an overlay (dialog, popup, menu) covers the node: the GPU layer is shown as a CPU snapshot under it, and resumes when the overlay closes |
+| device | released | 10 s with no GPU layer: the device and its memory go |
+
+- **Why 1 s, 40 of 60, B/4 and B/10:** a device costs 200 ms of a worker thread and +55 MB
+  here, so only a sustained need justifies it; the gap between B/4 and B/10 and the 2 s
+  wait stop a node from flapping. These are constants in one place, tuned from the F555L.
+- **On the machine itself:** the car's cached gauges at 1080p take 5.3 ms a frame in total,
+  split over two nodes (≈2.5 ms each): they stay on the CPU here, and may move on the F555L.
+  The motion lab's flow field (5 ms, redrawn every frame) would move here.
+- **Battery:** on battery the GPU is often the more efficient choice for big animations; the
+  policy does not penalise it. In Windows' battery saver, `Auto` nodes stay on the CPU and
+  animations may run at 30 fps (the frame clock already holds a steady lower rate).
+- **Testable:** the policy is a function from those inputs to a decision, unit-tested on
+  frame-time traces recorded from the samples (`--bench` writes them) on both machines.
+
+## A GPU layer on Windows
+
+- **One device for the process:** D3D11 (feature level 10.0 or higher, BGRA support), with
+  a Direct2D device and device context on it. Created on a worker thread; the window thread
+  receives it through a channel and only then promotes. Measured: D3D11 + Direct2D +215 ms,
+  +55 MB (wgpu on DX12 would be +331 ms, +322 MB).
+- **Refused adapters:** the Microsoft Basic Render Driver and WARP (except in tests), and
+  remote sessions. An app setting can refuse the GPU entirely.
+- **One composition swap chain per GPU layer,** the node's device size, flip model,
+  premultiplied alpha, two buffers, presented with dirty rectangles (`Present1`) and paced by
+  the swap chain's frame-latency waitable object when animating.
+- **Placement with DirectComposition:** a visual per GPU layer over the window
+  (`CreateTargetForHwnd(topmost)`), offset to the node's rectangle and clipped by its
+  scrolling ancestors. The CPU layer keeps drawing everything else, and draws the node's
+  background under it. Layout, scrolling and resizing move the visual; the CPU frame and the
+  composition commit happen in the same frame, so they never tear apart.
+- **Overlays:** a dialog or popup over a GPU layer would be hidden by it, so while one
+  overlaps, the layer is frozen to a CPU snapshot (rule above). Simple and always right.
+- **Text in a GPU layer:** Direct2D draws our own glyph runs (our shaping, our positions)
+  through a DirectWrite font face made from the same font bytes, so text lands where the CPU
+  would put it. Grayscale unless the layer is opaque.
+- **Device lost** (driver update, TDR, GPU reset; `DXGI_ERROR_DEVICE_REMOVED` / `RESET`):
+  every GPU layer drops to the CPU in that frame, the device is released, one new device is
+  tried after 2 s on the worker thread; a second loss in the session turns the GPU off until
+  restart. The user sees no gap: the CPU draws the next frame.
+- **Memory budget:** before promoting, the layer's two buffers (w × h × 4 × 2) are checked
+  against what the adapter reports as available; over budget, the node stays on the CPU.
+- **Occluded or minimised:** nothing is presented; a hidden window draws nothing.
+
+## Other operating systems
+
+The layer model and the policy do not change; only the `LayerHost` and the GPU canvas do.
+
+| | Surface for a GPU layer | GPU canvas | Notes |
+|---|---|---|---|
+| Windows | DirectComposition visual + composition swap chain | Direct2D | ships with Windows; nothing to bundle |
+| macOS (later) | `CALayer` (`CAMetalLayer`) per layer | vello on wgpu (Metal) | the CPU layer is a `CALayer` with our pixels |
+| Linux (next, in a VM) | Wayland subsurface per layer (X11: a child window) | vello on wgpu (Vulkan), or the CPU only on old drivers | the CPU layer is a shared-memory buffer |
+
+vello on wgpu costs more memory (+258–322 MB here) than Direct2D, which is why Windows uses
+Direct2D; the policy's budget check keeps it from being created for a small gain.
+
+## How we will know it works
+
+- **The policy:** unit tests on recorded traces (promote, demote, no flapping, device
+  failure, overlay freeze, battery saver).
+- **The pictures:** the Direct2D canvas renders the existing scenes offscreen (on WARP, so
+  any machine can run them) and is compared with the approved CPU pictures, with a tolerance
+  for anti-aliasing differences, and the partial-repaint test runs over GPU layers too.
+- **The window:** a self-test promotes the motion lab's flow field, checks the visual sits
+  exactly on the node (by reading back the composition), opens a dialog over it (frozen),
+  scrolls it (clipped), and simulates a device loss (the CPU takes over in one frame).
+- **The numbers:** `--bench` records promotions, demotions, device creation time, frame
+  times per layer and memory; run on the dev PC now, on the F555L when it is available, and
+  the thresholds updated from both.
+
+## Phases (small tested commits)
+
+1. **Measure per node:** the renderer times every paint node and keeps the last 60 frames;
+   `Render` hints; the policy as a pure function with its tests; a debug overlay (a key in
+   debug builds) showing each node's cost and decision. No GPU yet, already useful.
+2. **The device manager:** D3D11 + Direct2D on a worker thread, refused adapters, budget,
+   device loss and retry, release after 10 s; WARP for tests.
+3. **The Direct2D canvas:** paths, gradients, text runs, images, clips, transforms; the
+   picture comparison against the CPU on WARP.
+4. **The layer host on Windows:** DirectComposition visuals and swap chains, placement and
+   clipping, overlay freeze, promotion and demotion live in the window; the window self-test.
+5. **Measurements:** the samples with GPU layers on the dev PC, the comparison table, and
+   the F555L when it is at hand.
+6. **Linux in a VM** (WSL2 with WSLg or QEMU): the platform layer (window, input, the CPU
+   layer as a shared-memory buffer), then vello for GPU layers.

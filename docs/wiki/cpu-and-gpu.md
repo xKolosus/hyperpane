@@ -2,6 +2,8 @@
 
 [← Wiki home](README.md)
 
+> The full design of GPU layers (the ladder of fixes, the policy, device safety, other operating systems, tests and phases) is now in [`gpu-layers.md`](../gpu-layers.md); this page keeps the background.
+
 **Today everything is drawn on the CPU.** This page explains why that is the default, what
 it costs, where it stops being enough, and the exact rule by which parts of a window will be
 moved to the GPU.
