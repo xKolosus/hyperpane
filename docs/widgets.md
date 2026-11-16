@@ -131,6 +131,13 @@ rebuilding them. All additions are additive; nothing existing changed its signat
 - `Canvas::fill_path_with` / `stroke_path_with` take `Fill::Solid`, `Fill::Linear`,
   `Fill::Radial`.
 
+## Password fields (branch `invoiceapp-forms`)
+
+- `Field::new(text, …).password()`: draws a dot per character (`Field::mask`, `Option<char>`);
+  the field keeps the real text (`field_text`), the caret and clicks map through the dots,
+  and Ctrl C / Ctrl X do nothing. InvoiceApp's Ajustes → Correo uses it for the SMTP password
+  and the Google client secret.
+
 ## Next on main
 
 AccessKit (screen readers), ellipsis for clipped labels, GPU layers for the heaviest panels. The editable grid stays on

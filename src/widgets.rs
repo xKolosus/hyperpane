@@ -174,6 +174,9 @@ pub struct Field {
     pub focus_ring: bool,
     /// Shown in `placeholder_color` while the field is empty.
     pub placeholder: Option<TextRun>,
+    /// A password field: every character is drawn as this one, and the text cannot be
+    /// copied or cut ([`Field::password`]).
+    pub mask: Option<char>,
     pub placeholder_color: Color,
     /// Several lines: wraps to its width, Enter starts a new line (Ctrl+Enter submits),
     /// Up/Down move between lines, pasted line breaks are kept. With an `Auto` height the
@@ -198,6 +201,7 @@ impl Field {
             invalid: false,
             focus_ring: true,
             placeholder: None,
+            mask: None,
             placeholder_color: color.alpha(130),
             multiline: false,
             run: shape(font, size, text),
@@ -236,6 +240,40 @@ impl Field {
         self.placeholder = Some(shape(self.font, self.size, text));
         self.placeholder_color = color;
         self
+    }
+    /// A password field: shows a dot for every character; copy and cut do nothing.
+    pub fn password(mut self) -> Field {
+        self.mask = Some('•');
+        self.run = shape(self.font, self.size, &self.shown(&self.edit.text.clone()));
+        self
+    }
+    /// The text as drawn: itself, or one mask character per character.
+    fn shown(&self, text: &str) -> String {
+        match self.mask {
+            Some(m) => std::iter::repeat_n(m, text.chars().count()).collect(),
+            None => text.to_string(),
+        }
+    }
+    /// The x of byte `b` of the displayed text (preedit included) in the drawn run.
+    fn x_of(&self, b: usize) -> f32 {
+        match self.mask {
+            None => self.run.x_of(b),
+            Some(m) => {
+                let (t, _) = self.edit.display();
+                let n = t.get(..b.min(t.len())).map_or(0, |p| p.chars().count());
+                self.run.x_of(n * m.len_utf8())
+            }
+        }
+    }
+    /// The byte of the text at `x` in the drawn run.
+    fn byte_at(&self, x: f32) -> usize {
+        match self.mask {
+            None => self.run.byte_at(x),
+            Some(m) => {
+                let n = self.run.byte_at(x) / m.len_utf8();
+                self.edit.text.char_indices().nth(n).map_or(self.edit.text.len(), |(i, _)| i)
+            }
+        }
     }
     /// Left edge of the text in the field's content box.
     fn origin(&self, content: Rect) -> f32 {
@@ -1900,7 +1938,7 @@ impl Ui {
         let e = &f.edit;
         if focused && e.has_selection() && e.preedit.is_empty() {
             let (a, b) = e.selection();
-            let (xa, xb) = (x0 + f.run.x_of(a), x0 + f.run.x_of(b));
+            let (xa, xb) = (x0 + f.x_of(a), x0 + f.x_of(b));
             c.fill_rect(Rect::new(xa, top, xb - xa, lh), self.theme.selection);
         }
         if e.text.is_empty() && e.preedit.is_empty() {
@@ -1910,12 +1948,12 @@ impl Ui {
         }
         c.draw_text(&f.run, x0, baseline, f.color);
         if !e.preedit.is_empty() {
-            let (xa, xb) = (x0 + f.run.x_of(e.caret), x0 + f.run.x_of(e.caret + e.preedit.len()));
+            let (xa, xb) = (x0 + f.x_of(e.caret), x0 + f.x_of(e.caret + e.preedit.len()));
             c.fill_rect(Rect::new(xa, baseline + 2.0, xb - xa, 1.0), f.color);
         }
         if focused && self.caret_on {
             let (_, cb) = e.display();
-            let x = x0 + f.run.x_of(cb);
+            let x = x0 + f.x_of(cb);
             c.fill_rect(Rect::new(x.round() - 0.5, top, 1.0, lh), f.color);
         }
         c.restore();
@@ -2069,10 +2107,11 @@ impl Ui {
                 return;
             }
             let (text, caret) = f.edit.display();
-            if f.run.text != text {
-                f.run = shape(f.font, f.size, &text);
+            let shown = f.shown(&text);
+            if f.run.text != shown {
+                f.run = shape(f.font, f.size, &shown);
             }
-            let cx = f.run.x_of(caret);
+            let cx = f.x_of(caret);
             let w = content.w.max(1.0);
             if n.rect.w <= 0.0 {
                 // Not laid out yet (just added, or inside a panel being opened): scrolling
@@ -2109,7 +2148,7 @@ impl Ui {
                 let l = &lines[i];
                 l.start + l.run.byte_at(x - content.x)
             }
-            Kind::Field(f) if f.edit.preedit.is_empty() => f.run.byte_at(x - f.origin(content)),
+            Kind::Field(f) if f.edit.preedit.is_empty() => f.byte_at(x - f.origin(content)),
             Kind::Field(f) => f.edit.caret,
             _ => 0,
         }
@@ -2421,6 +2460,7 @@ impl Ui {
             }
         }
         let Some(f) = self.field_mut(id) else { return ev };
+        let masked = f.mask.is_some();
         let e = &mut f.edit;
         let (s, w) = (m.shift, m.ctrl);
         let changed = match key {
@@ -2447,11 +2487,12 @@ impl Ui {
                 false
             }
             Key::C if w => {
-                if e.has_selection() {
+                if e.has_selection() && !masked {
                     clip.set(e.selected_text());
                 }
                 false
             }
+            Key::X if w && masked => false,
             Key::X if w => match e.cut() {
                 Some(t) => {
                     clip.set(&t);
@@ -2593,7 +2634,7 @@ impl Ui {
             let (i, x) = f.caret_at(content.w, f.edit.caret);
             return Some(Rect::new(content.x + x, content.y + i as f32 * lh - f.scroll_y, 1.0, lh));
         }
-        let x = f.origin(content) + f.run.x_of(f.edit.caret);
+        let x = f.origin(content) + f.x_of(f.edit.caret);
         Some(Rect::new(x, n.rect.y, 1.0, n.rect.h))
     }
 
@@ -2752,6 +2793,41 @@ mod tests {
         ui.clear(list);
         assert!(ui.nodes[list].children.is_empty());
         assert_eq!(ui.live_nodes(), 2, "root and list");
+    }
+
+    #[test]
+    fn password_fields_draw_dots_and_keep_the_text_off_the_clipboard() {
+        struct Clip(Option<String>);
+        impl Clipboard for Clip {
+            fn get(&mut self) -> Option<String> {
+                self.0.clone()
+            }
+            fn set(&mut self, s: &str) {
+                self.0 = Some(s.to_string());
+            }
+        }
+        let mut ui = Ui::new(Theme::neutral(crate::text::tests::tab()));
+        let f = Field::new("ab", crate::text::tests::sans(), 14.0, Color::hex(0)).password();
+        let f = ui.field(ui.root, f, Style::new().w(Len::Px(200.0)).h(Len::Px(30.0)));
+        ui.size = (200.0, 60.0);
+        ui.layout();
+        ui.focus(Some(f), false);
+        ui.insert_text("ñ1");
+        ui.layout();
+        assert_eq!(ui.field_text(f), "abñ1", "the field keeps what was typed");
+        let Kind::Field(fd) = &ui.nodes[f].kind else { panic!() };
+        assert_eq!(fd.run.text, "••••", "and draws a dot per character");
+        let caret = fd.x_of(fd.edit.caret);
+        assert!((caret - fd.run.width).abs() < 0.01, "the caret is after the last dot");
+        assert_eq!(fd.byte_at(fd.run.width + 5.0), "abñ1".len(), "a click past the end is the end");
+        let mut clip = Clip(None);
+        ui.key(Key::A, Mods::CTRL, &mut clip);
+        ui.key(Key::C, Mods::CTRL, &mut clip);
+        ui.key(Key::X, Mods::CTRL, &mut clip);
+        assert_eq!(clip.0, None, "copy and cut do nothing");
+        assert_eq!(ui.field_text(f), "abñ1");
+        ui.key(Key::Backspace, Mods::NONE, &mut clip);
+        assert_eq!(ui.field_text(f), "", "the selection is deleted as usual");
     }
 
     #[test]
