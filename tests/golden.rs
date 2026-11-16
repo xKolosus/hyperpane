@@ -781,3 +781,39 @@ fn high_contrast_selection_ink_row_outlines_and_choice_ellipsis() {
     assert_eq!(px(pr.x as u32, (pr.y + pr.h / 2.0) as u32), (0, 0, 0), "no outline on a row that is not hovered");
     check("high_contrast_selection", &pm);
 }
+
+/// The motion lab's easing balls stay inside their panel through a whole cycle, overshoots
+/// included (out back and out elastic used to leave the track and land on the labels), and
+/// a picture at out back's peak keeps it so.
+#[test]
+fn easing_balls_stay_in_their_panel_and_out_back_at_its_peak() {
+    use hyperpane::anim::Ease;
+    let (mut ui, ids, state) = motion::build();
+    ui.size = (1366.0, 768.0);
+    ui.layout();
+    let panel = ui.nodes[ids.panels[0]].rect;
+    let mut peak = (0.0f64, f32::MIN);
+    for i in 0..=192 {
+        let t = i as f64 / 60.0;
+        for e in Ease::ALL {
+            let (x, _, _) = motion::easing_x(panel, e, t);
+            assert!(x - 7.0 >= panel.x + 96.0 - 0.01 && x + 7.0 <= panel.right() + 0.01, "{} at t {t:.2}: ball at {x} outside {:?}", e.name(), panel);
+            if e == Ease::OutBack && x > peak.1 {
+                peak = (t, x);
+            }
+        }
+    }
+    // Draw the lab at out back's peak.
+    let dt = peak.0 - state.borrow().t;
+    state.borrow_mut().step(dt);
+    for &p in &ids.panels {
+        ui.mark_dirty(p);
+    }
+    let (_, pm) = render_offscreen(&mut ui, 1366, 768, 1.0);
+    let crop = tiny_skia::Pixmap::from_vec(
+        pm.data().chunks(1366 * 4).skip(panel.y as usize).take(panel.h as usize).flat_map(|row| row[panel.x as usize * 4..panel.right() as usize * 4].to_vec()).collect(),
+        tiny_skia::IntSize::from_wh(panel.w as u32, panel.h as u32).unwrap(),
+    )
+    .unwrap();
+    check("easing_out_back_peak", &crop);
+}

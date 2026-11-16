@@ -130,18 +130,44 @@ fn arc(cx: f32, cy: f32, r: f32, a0: f32, a1: f32) -> Path {
     p
 }
 
+/// The range every curve reaches, both ways (out back and out elastic overshoot 0 and 1).
+fn easing_range() -> (f32, f32) {
+    static R: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
+    *R.get_or_init(|| {
+        let (mut lo, mut hi) = (0.0f32, 1.0f32);
+        for e in Ease::ALL {
+            for i in 0..=400 {
+                let v = e.at(i as f32 / 400.0);
+                lo = lo.min(v).min(1.0 - v);
+                hi = hi.max(v).max(1.0 - v);
+            }
+        }
+        (lo, hi)
+    })
+}
+
+/// Where curve `e`'s ball is at time `t` in panel `r`, and where its 0..1 track runs: the
+/// whole range the curves reach maps inside the panel, so an overshoot shows but never
+/// leaves it or lands on the label.
+pub fn easing_x(r: Rect, e: Ease, t: f64) -> (f32, f32, f32) {
+    let p = ((t % 3.2) / 1.6) as f32;
+    let (p, back) = if p <= 1.0 { (p, false) } else { (p - 1.0, true) };
+    let k = if back { 1.0 - e.at(p) } else { e.at(p) };
+    let (lo, hi) = easing_range();
+    // Ball centres from the label column's edge plus a radius to the panel's edge minus one.
+    let (a, b) = (r.x + 96.0 + 7.0, r.right() - 7.0);
+    let at = |v: f32| a + (b - a) * (v - lo) / (hi - lo);
+    (at(k), at(0.0), at(1.0))
+}
+
 fn draw_easing(c: &mut dyn Canvas, r: Rect, s: &State) {
     let rows = Ease::ALL.len();
     let h = r.h / rows as f32;
-    let p = ((s.t % 3.2) / 1.6) as f32;
-    let (p, back) = if p <= 1.0 { (p, false) } else { (p - 1.0, true) };
     for (i, e) in Ease::ALL.iter().enumerate() {
         let y = r.y + h * (i as f32 + 0.5);
-        let (x0, x1) = (r.x + 96.0, r.right() - 14.0);
+        let (x, x0, x1) = easing_x(r, *e, s.t);
         label(c, e.name(), r.x, y + 4.0, DIM, 11.5);
         c.line(x0, y, x1, y, EDGE, 2.0);
-        let k = if back { 1.0 - e.at(p) } else { e.at(p) };
-        let x = x0 + (x1 - x0) * k;
         c.fill_path_with(&Path::round_rect(Rect::new(x - 7.0, y - 7.0, 14.0, 14.0), 7.0), &Fill::Radial { center: (x - 2.0, y - 2.0), radius: 9.0, stops: vec![(0.0, Color::WHITE), (1.0, hue(i))] });
     }
 }
