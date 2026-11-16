@@ -179,3 +179,28 @@ fn a_screen_reader_selects_a_virtual_row_by_clicking_it() {
     assert_eq!(apply(&mut ui, &req(Action::Click, row, None)), vec![UiEvent::Changed(ids.list)]);
     assert_eq!(ui.virtual_selected(ids.list), Some(item));
 }
+
+/// What a screen reader costs while it listens: the tree is rebuilt after every update that
+/// repaints something. Prints the median time per screen (`--nocapture` to see it).
+#[test]
+fn building_the_tree_is_cheap_enough_to_do_after_every_update() {
+    let time = |name: &str, ui: &Ui| {
+        let mut t: Vec<f64> = (0..41)
+            .map(|_| {
+                let s = std::time::Instant::now();
+                std::hint::black_box(tree_update(ui, 1.0, "t"));
+                s.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        t.sort_by(f64::total_cmp);
+        let nodes = tree_update(ui, 1.0, "t").nodes.len();
+        println!("{{\"bench\":\"access tree\",\"screen\":\"{name}\",\"nodes\":{nodes},\"median_ms\":{:.3}}}", t[20]);
+        assert!(t[20] < 2.0, "{name}: {:.3} ms", t[20]);
+    };
+    let (ui, _) = settings::build(&settings::State::default());
+    time("settings", &laid_out(ui, 900.0, 760.0));
+    let (ui, _, _) = screen::build(500);
+    time("order form, 500 lines", &laid_out(ui, 1366.0, 768.0));
+    let (ui, _, _) = ledger::build(1_000_000, &screen::LIGHT);
+    time("ledger, 1,000,000 rows", &laid_out(ui, 1366.0, 768.0));
+}

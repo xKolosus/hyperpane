@@ -10,6 +10,10 @@
 
 use super::{App, FrameStats, Kiosk, Options, TitleBar, WindowMode};
 
+#[cfg(feature = "access")]
+#[path = "win32_access.rs"]
+mod access;
+
 use crate::skia::clear_glyph_cache;
 use crate::widgets::{Clipboard, Cursor, Icon, Key, Mods, Ui, UiEvent};
 use std::time::Instant;
@@ -158,6 +162,9 @@ struct Win {
     eat_char: bool,
     /// Where the window was before fullscreen or kiosk, to go back to.
     saved: Option<WINDOWPLACEMENT>,
+    /// Screen readers: the UI Automation provider (inactive until one asks).
+    #[cfg(feature = "access")]
+    access: Option<access::Access>,
 }
 
 const BLINK: usize = 1;
@@ -239,6 +246,10 @@ impl Win {
         let t = Instant::now();
         self.ui.layout();
         let damage = crate::damage::merge(self.ui.take_damage(), crate::damage::MAX_RECTS);
+        #[cfg(feature = "access")]
+        if let Some(a) = self.access.as_mut() {
+            a.changed(&self.ui, self.scale, !damage.is_empty());
+        }
         if damage.is_empty() {
             self.sync_ime();
             return;
@@ -781,6 +792,33 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_KILLFOCUS => {
             st.sync_mods(true);
             st.ui.caret_on = false;
+            #[cfg(feature = "access")]
+            if let Some(a) = st.access.as_mut() {
+                a.window_focus(false);
+            }
+        }
+        #[cfg(feature = "access")]
+        WM_SETFOCUS => {
+            if let Some(a) = st.access.as_mut() {
+                a.window_focus(true);
+            }
+        }
+        #[cfg(feature = "access")]
+        WM_GETOBJECT => {
+            if let Some(a) = st.access.as_mut() {
+                if let Some(r) = a.get_object(&st.ui, st.scale, wp, lp) {
+                    return r;
+                }
+            }
+        }
+        #[cfg(feature = "access")]
+        access::WM_HP_ACCESS => {
+            if let Some(a) = st.access.as_mut() {
+                let ev = a.run_requests(&mut st.ui);
+                st.dispatch(ev);
+                st.update();
+            }
+            return 0;
         }
         // A kiosk stays on top whatever reorders the windows.
         WM_WINDOWPOSCHANGING if st.kiosk().is_some() => {
@@ -902,6 +940,9 @@ pub fn run_mode(opts: Options, mode: WindowMode, ui: Ui, bar: TitleBar, app: Box
             mods: Mods::NONE,
             eat_char: false,
             saved: None,
+            // Before anything can send WM_GETOBJECT (AccessKit's rule).
+            #[cfg(feature = "access")]
+            access: Some(access::Access::new(hwnd, &opts.title)),
         });
         let ptr = Box::into_raw(st);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
