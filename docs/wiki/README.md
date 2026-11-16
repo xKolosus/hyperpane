@@ -28,6 +28,7 @@ F555L (Intel HD 5500) numbers are still to be taken.
 | [Compared with GPUI and Slint](compared.md) | Their architectures next to ours, with diagrams, numbers and where each one wins. |
 | [Demos and limits](demos.md) | Fourteen demo apps with different UIs, and the limits tests that find where Hyperpane stops. |
 | [Testing and measuring](testing-and-measuring.md) | Picture tests, behaviour tests, the partial-repaint test, the benchmarks, and how to read them. |
+| [Building an app](../guide.md) | The practical guide: set up, layout, widgets, events, drawing, animation, PDF, testing, shipping. |
 | [Widgets](../widgets.md) | Every widget and its API, as it lands. |
 | [Roadmap](../roadmap.md) | GPU layers, animation, video, diagrams, 2D scenes, sample apps, each with its measured cost. |
 

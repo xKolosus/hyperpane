@@ -69,6 +69,10 @@ name = "hyperpane-motion"
 path = "examples/motion.rs"
 
 [[example]]
+name = "hyperpane-hello"
+path = "examples/hello.rs"
+
+[[example]]
 name = "chart-pdf"
 path = "examples/chart_pdf.rs"
 required-features = ["pdf"]
