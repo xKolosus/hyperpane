@@ -311,6 +311,7 @@ fn main() {
 
     let mut json = Json::default();
     json.str("bench", "hyperpane-bench 1");
+    json.str("commit", env!("HYPERPANE_COMMIT"));
     json.str("label", &arg::<String>(&args, "--label").unwrap_or_default());
     json.str("cpu", &cpu_name());
     json.num("cores", std::thread::available_parallelism().map_or(0, |n| n.get()) as f64);

@@ -218,6 +218,25 @@ if sizes:
     for r in sizes:
         latest[r["app"]] = r
     comp["exe_sizes"] = with_source({"latest": latest, "rows": sizes}, "out/exe-sizes.jsonl", "scripts/exe_sizes.py: file sizes of the programs compared, with when each was built")
+# Start-up from outside on today's build (scripts/compare.ps1): rows of the latest commit
+# measured, medians per program. startup_csv above is the older run, kept as history.
+sc = rows("startup-compare.jsonl")
+if sc:
+    last = sc[-1]["hyperpane_commit"]
+    cur = [r for r in sc if r["hyperpane_commit"] == last and r.get("paint_ms", -1) >= 0]
+    apps = {}
+    for app in dict.fromkeys(r["app"] for r in cur):
+        rs = [r for r in cur if r["app"] == app]
+        apps[app] = {k: median_of(rs, k) for k in ("paint_ms", "private_mb", "ws_mb", "load_pct")} | {"runs": len(rs)}
+    comp["startup_compare"] = with_source({
+        "hyperpane_commit": last, "display_refresh_hz": sc[-1].get("refresh_hz", 60), "medians": apps, "rows": sc,
+        "apps": {
+            "floor": "a bare Win32 window (InvoiceApp's floor-probe.exe)",
+            "slint": "InvoiceApp's last Slint 1.18 build, software renderer",
+            "hyperpane": "Hyperpane's order form, 24 lines (hyperpane-bench --still)",
+            "hyperpane-500": "the same order form with 500 lines",
+        },
+    }, "out/startup-compare.jsonl", "scripts/compare.ps1: first paint seen from outside (two pixels), memory after 2.5 s, programs alternated; load_pct is the CPU load just before each run")
 summary["competitors"] = comp
 
 # Figures that exist only in docs/first-measurements.md (measured by hand on the same PC
