@@ -291,11 +291,14 @@ fn blend(px: &mut [u8], s: &[u32; 4], cov: u32) {
 
 thread_local! {
     /// One row's coverage and the crossings of a sub-scanline, kept between strokes.
-    static ROW: std::cell::RefCell<(Vec<f32>, Vec<(f32, f32)>, Vec<usize>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new())) };
+    static ROW: std::cell::RefCell<(Vec<f32>, Vec<(f32, f32, usize)>, Vec<usize>, Vec<bool>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new(), Vec::new())) };
 }
 
 /// Sub-scanlines a pixel row (coverage steps along y); along x the coverage is exact.
 pub const SUB: usize = 16;
+
+/// Pixels per block flagged as touched (a shift: 16 pixels), for the blend pass to skip.
+const BLOCK: usize = 4;
 
 /// An outline edge prepared for scanning: `y0 < y1`, `dir` the winding it adds (+1 down).
 #[derive(Clone, Copy)]
@@ -365,25 +368,38 @@ pub(crate) fn stroke_polyline(path: &Path, ctm: &Transform, width: f32, fill: &F
     let w = (rx1 - rx0) as usize;
     ROW.with(|cell| {
         let mut cell = cell.borrow_mut();
-        let (cov, crossings, active) = &mut *cell;
+        let (cov, crossings, active, blocks) = &mut *cell;
         cov.clear();
         cov.resize(w + 1, 0.0);
+        blocks.clear();
+        blocks.resize((w >> BLOCK) + 2, false);
         active.clear();
         let mut next = 0;
         for y in ry0..ry1 {
-            let (lo, hi) = scan_row(&scans, y, rx0, w, &mut next, active, crossings, cov);
+            let (lo, hi) = scan_row(&scans, y, rx0, w, &mut next, active, crossings, cov, blocks);
             if lo > hi {
                 continue;
             }
             let line = &mut data[y as usize * stride..];
-            for i in lo..=hi {
-                let c = cov[i];
-                cov[i] = 0.0;
-                let q = (c.min(1.0) * 256.0 + 0.5) as u32;
-                if q > 0 {
-                    let x = rx0 + i as i32;
-                    let px = &mut line[x as usize * 4..][..4];
-                    blend(px, &paint.at(x, y), q);
+            // Only the blocks of pixels a span touched: a thin stroke covers a few pixels of
+            // a row that may be a thousand wide.
+            for b in (lo >> BLOCK)..=(hi >> BLOCK) {
+                if !blocks[b] {
+                    continue;
+                }
+                blocks[b] = false;
+                for i in (b << BLOCK)..((b + 1) << BLOCK).min(w) {
+                    let c = cov[i];
+                    if c == 0.0 {
+                        continue;
+                    }
+                    cov[i] = 0.0;
+                    let q = (c.min(1.0) * 256.0 + 0.5) as u32;
+                    if q > 0 {
+                        let x = rx0 + i as i32;
+                        let px = &mut line[x as usize * 4..][..4];
+                        blend(px, &paint.at(x, y), q);
+                    }
                 }
             }
         }
@@ -409,9 +425,10 @@ fn prepare(edges: &[Edge]) -> Vec<Scan> {
 /// the crossing's x comes from the edge's own end points, so a row gets the same numbers
 /// in any target), the crossings sorted, the spans where the winding is nonzero added to
 /// `cov` with exact coverage along x. `next` and `active` carry the scan from row to row
-/// (`scans` is sorted by top). Returns the touched range of `cov`.
+/// (`scans` is sorted by top; `active` is kept in the order of the last crossings, so the
+/// next sort is of a nearly sorted list and cheap). Returns the touched range of `cov`.
 #[allow(clippy::too_many_arguments)]
-fn scan_row(scans: &[Scan], y: i32, rx0: i32, w: usize, next: &mut usize, active: &mut Vec<usize>, crossings: &mut Vec<(f32, f32)>, cov: &mut [f32]) -> (usize, usize) {
+fn scan_row(scans: &[Scan], y: i32, rx0: i32, w: usize, next: &mut usize, active: &mut Vec<usize>, crossings: &mut Vec<(f32, f32, usize)>, cov: &mut [f32], blocks: &mut [bool]) -> (usize, usize) {
     let (mut lo, mut hi) = (usize::MAX, 0usize);
     let part = 1.0 / SUB as f32;
     let wf = w as f32;
@@ -425,14 +442,14 @@ fn scan_row(scans: &[Scan], y: i32, rx0: i32, w: usize, next: &mut usize, active
         crossings.clear();
         for &i in active.iter() {
             let e = &scans[i];
-            if e.y0 <= sy {
-                crossings.push((e.x0 + (sy - e.y0) * e.dxdy - rx0 as f32, e.dir));
-            }
+            crossings.push((e.x0 + (sy - e.y0) * e.dxdy - rx0 as f32, e.dir, i));
         }
         if crossings.len() < 2 {
             continue;
         }
         crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
+        active.clear();
+        active.extend(crossings.iter().map(|c| c.2));
         let mut wind = 0.0f32;
         for c in 0..crossings.len() - 1 {
             wind += crossings[c].1;
@@ -455,6 +472,9 @@ fn scan_row(scans: &[Scan], y: i32, rx0: i32, w: usize, next: &mut usize, active
                 }
                 cov[ib] += (xb - ib as f32) * part;
             }
+            for b in &mut blocks[ia >> BLOCK..=ib >> BLOCK] {
+                *b = true;
+            }
             lo = lo.min(ia);
             hi = hi.max(ib);
         }
@@ -471,9 +491,11 @@ mod tests {
     fn coverage(edges: &[Edge], w: usize, rows: std::ops::Range<i32>) -> Vec<f32> {
         let scans = prepare(edges);
         let (mut cov, mut crossings, mut active, mut next) = (vec![0.0f32; w + 1], Vec::new(), Vec::new(), 0);
+        let mut blocks = vec![false; (w >> BLOCK) + 2];
         let mut out = Vec::new();
         for y in rows {
-            scan_row(&scans, y, 0, w, &mut next, &mut active, &mut crossings, &mut cov);
+            scan_row(&scans, y, 0, w, &mut next, &mut active, &mut crossings, &mut cov, &mut blocks);
+            blocks.iter_mut().for_each(|b| *b = false);
             out.extend(cov[..w].iter().map(|c| c.min(1.0)));
             cov.iter_mut().for_each(|c| *c = 0.0);
         }

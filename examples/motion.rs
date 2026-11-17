@@ -227,10 +227,16 @@ impl App for Motion {
                 let (fm, fp, fx) = stats(&self.dts[10..]);
                 let (rm, rp, rx) = stats(&self.renders[10..]);
                 let fps = 1000.0 * self.dts[10..].len() as f64 / self.dts[10..].iter().sum::<f64>();
+                // Lost frames: an interval of more than one and a half refreshes, and how many
+                // of those followed a frame whose render alone was over the budget (the rest
+                // were lost to pacing, presenting or something else on the machine).
+                let budget = ctx.frame_budget_ms() as f64;
+                let lost: Vec<usize> = (10..self.dts.len()).filter(|&i| self.dts[i] > 1.5 * budget).collect();
+                let after_long = lost.iter().filter(|&&i| i >= 1 && i - 1 < self.renders.len() && self.renders[i - 1] > budget).count();
                 let commit = env!("HYPERPANE_COMMIT");
                 append(
                     "out/motion-window.jsonl",
-                    &format!("{{\"bench\":\"hyperpane-motion window 1\",\"commit\":\"{commit}\",\"window\":\"{}x{}\",\"scale\":{},\"refresh_hz\":{:.1},\"seconds\":{until},\"fps\":{fps:.1},\"interval_median_ms\":{fm:.2},\"interval_p95_ms\":{fp:.2},\"interval_max_ms\":{fx:.2},\"render_median_ms\":{rm:.2},\"render_p95_ms\":{rp:.2},\"render_max_ms\":{rx:.2},\"frames\":{},{}}}", ui.size.0, ui.size.1, ctx.scale, ctx.refresh_hz(), self.dts.len(), self.load.load_fields()),
+                    &format!("{{\"bench\":\"hyperpane-motion window 1\",\"commit\":\"{commit}\",\"window\":\"{}x{}\",\"scale\":{},\"refresh_hz\":{:.1},\"seconds\":{until},\"fps\":{fps:.1},\"interval_median_ms\":{fm:.2},\"interval_p95_ms\":{fp:.2},\"interval_max_ms\":{fx:.2},\"render_median_ms\":{rm:.2},\"render_p95_ms\":{rp:.2},\"render_max_ms\":{rx:.2},\"frames\":{},\"frames_lost\":{},\"frames_lost_after_render_over_budget\":{after_long},{}}}", ui.size.0, ui.size.1, ctx.scale, ctx.refresh_hz(), self.dts.len(), lost.len(), self.load.load_fields()),
                 );
                 self.until = None;
                 ctx.animate(false);
