@@ -7,7 +7,7 @@ use crate::text::{Font, TextRun};
 use krilla::color::rgb;
 use krilla::geom::{PathBuilder, Point, Size};
 use krilla::num::NormalizedF32;
-use krilla::paint::{Fill, FillRule, Stroke};
+use krilla::paint::{Fill, FillRule, LineCap, Stroke};
 use krilla::surface::Surface;
 use krilla::text::TextDirection;
 use std::collections::HashMap;
@@ -113,7 +113,7 @@ impl Canvas for PdfCanvas<'_, '_> {
         let Some(p) = kpath(path) else { return };
         let (paint, opacity) = kcolor(color);
         self.surface.set_fill(None);
-        self.surface.set_stroke(Some(Stroke { paint, width, opacity, ..Stroke::default() }));
+        self.surface.set_stroke(Some(Stroke { paint, width, opacity, line_cap: LineCap::Round, ..Stroke::default() }));
         self.surface.draw_path(&p);
         self.surface.set_stroke(None);
     }

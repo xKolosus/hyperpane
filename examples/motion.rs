@@ -188,7 +188,7 @@ impl App for Motion {
                 let commit = env!("HYPERPANE_COMMIT");
                 append(
                     "out/motion-window.jsonl",
-                    &format!("{{\"bench\":\"hyperpane-motion window 1\",\"commit\":\"{commit}\",\"window\":\"{}x{}\",\"scale\":{},\"seconds\":{until},\"fps\":{fps:.1},\"interval_median_ms\":{fm:.2},\"interval_p95_ms\":{fp:.2},\"interval_max_ms\":{fx:.2},\"render_median_ms\":{rm:.2},\"render_p95_ms\":{rp:.2},\"render_max_ms\":{rx:.2},\"frames\":{}}}", ui.size.0, ui.size.1, ctx.scale, self.dts.len()),
+                    &format!("{{\"bench\":\"hyperpane-motion window 1\",\"commit\":\"{commit}\",\"window\":\"{}x{}\",\"scale\":{},\"refresh_hz\":{:.1},\"seconds\":{until},\"fps\":{fps:.1},\"interval_median_ms\":{fm:.2},\"interval_p95_ms\":{fp:.2},\"interval_max_ms\":{fx:.2},\"render_median_ms\":{rm:.2},\"render_p95_ms\":{rp:.2},\"render_max_ms\":{rx:.2},\"frames\":{}}}", ui.size.0, ui.size.1, ctx.scale, ctx.refresh_hz(), self.dts.len()),
                 );
                 self.until = None;
                 ctx.animate(false);
@@ -232,8 +232,8 @@ fn gpu_selftest(ui: &Ui, frames: &[(f64, usize, f64)], intervals: &[(f64, bool)]
     let gpu_ms = med(frames.iter().filter(|f| f.1 > 0).skip(5).map(|f| f.2).collect());
     let fps = |on: bool| { let v: Vec<f64> = intervals.iter().filter(|i| i.1 == on).skip(5).map(|i| i.0).collect(); if v.is_empty() { 0.0 } else { 1000.0 * v.len() as f64 / v.iter().sum::<f64>() } };
     let commit = env!("HYPERPANE_COMMIT");
-    let json = format!("{{\"commit\":\"{commit}\",\"device\":{:?},\"adapter\":{:?},\"device_create_ms\":{:.1},\"layers\":[{}],\"policy\":[{}],\"presents\":{},\"frames\":{},\"render_ms_median_cpu_only\":{before:.2},\"render_ms_median_with_gpu_layers\":{after:.2},\"gpu_layers_ms_median\":{gpu_ms:.2},\"fps_cpu_only\":{:.1},\"fps_with_gpu_layers\":{:.1},\"all_checks_ok\":{},\"checks\":[{}]}}
-", g.device, g.adapter, g.create_ms, placed.join(","), report.join(","), g.presents, frames.len(), fps(false), fps(true), checks.len() == 6 && checks.iter().all(|c| c.contains("\"ok\":true")), checks.join(","));
+    let json = format!("{{\"commit\":\"{commit}\",\"refresh_hz\":{:.1},\"frame_budget_ms\":{:.2},\"device\":{:?},\"adapter\":{:?},\"device_create_ms\":{:.1},\"layers\":[{}],\"policy\":[{}],\"presents\":{},\"frames\":{},\"render_ms_median_cpu_only\":{before:.2},\"render_ms_median_with_gpu_layers\":{after:.2},\"gpu_layers_ms_median\":{gpu_ms:.2},\"fps_cpu_only\":{:.1},\"fps_with_gpu_layers\":{:.1},\"all_checks_ok\":{},\"checks\":[{}]}}
+", ctx.refresh_hz(), ctx.frame_budget_ms(), g.device, g.adapter, g.create_ms, placed.join(","), report.join(","), g.presents, frames.len(), fps(false), fps(true), checks.len() == 6 && checks.iter().all(|c| c.contains("\"ok\":true")), checks.join(","));
     let _ = std::fs::create_dir_all("out");
     let _ = std::fs::write("out/gpu-selftest.json", json);
 }
@@ -246,9 +246,17 @@ fn main() {
     }
     let until = args.iter().position(|a| a == "--bench-window").map(|i| args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(10.0));
     let mode = if args.iter().any(|a| a == "--fullscreen") { WindowMode::Fullscreen } else { WindowMode::Normal };
-    let (ui, ids, state) = motion::build();
+    let (mut ui, ids, state) = motion::build();
     let bar = TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
     let gpu_test = args.iter().any(|a| a == "--gpu-selftest").then_some(9.5);
+    if gpu_test.is_some() {
+        // Since the CPU fast paths the flow field and interference cost about 1.5 ms each
+        // and the policy keeps them on the CPU; the self-test checks the GPU path (layers
+        // placed on their nodes, a dialog over one, a lost device), so it asks for it.
+        for p in [ids.panels[1], ids.panels[5]] {
+            ui.set_render(p, hyperpane::layers::Render::Gpu);
+        }
+    }
     let app = Motion { ids, state, started: false, until, dts: Vec::new(), renders: Vec::new(), last_stats: 0.0, gpu_test, gpu_frames: Vec::new(), gpu_intervals: Vec::new(), gpu_checks: Vec::new(), gpu_step: 0, dialog: None, gpu_since: None };
     let code = hyperpane::platform::run_mode(Options { title: "Hyperpane motion lab".into(), width: 1366.0, height: 768.0, min_width: 900.0, min_height: 560.0, maximized: false }, mode, ui, bar, Box::new(app));
     std::process::exit(code);

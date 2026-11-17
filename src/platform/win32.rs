@@ -21,7 +21,7 @@ use crate::skia::clear_glyph_cache;
 use crate::widgets::{Clipboard, Cursor, Icon, Key, Mods, Ui, UiEvent};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::*;
-use windows_sys::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmFlush};
+use windows_sys::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmFlush, DwmGetCompositionTimingInfo, DWM_TIMING_INFO};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -36,9 +36,20 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 pub struct Ctx {
     hwnd: HWND,
     pub scale: f32,
+    budget_ms: f32,
 }
 
 impl Ctx {
+    /// The frame budget in milliseconds: one refresh of the display the window is on (16.7
+    /// at 60 Hz, 6.9 at 144 Hz), as the layer policy and the frame clock use it.
+    pub fn frame_budget_ms(&self) -> f32 {
+        self.budget_ms
+    }
+    /// The display's refresh rate in Hz.
+    pub fn refresh_hz(&self) -> f32 {
+        1000.0 / self.budget_ms
+    }
+
     /// What the GPU layers did (feature `gpu`): the device, each layer, presents.
     #[cfg(feature = "gpu")]
     pub fn gpu_stats(&self) -> gpu_layers::GpuStats {
@@ -177,6 +188,10 @@ struct Win {
     app: Box<dyn App>,
     bar: TitleBar,
     scale: f32,
+    /// One refresh of the window's display, in milliseconds (`display_refresh_hz`).
+    budget_ms: f32,
+    /// The monitor the budget was read for.
+    monitor: HMONITOR,
     min_size: (f32, f32),
     mem_dc: HDC,
     dib: HBITMAP,
@@ -239,7 +254,17 @@ fn hi(l: LPARAM) -> i32 {
 
 impl Win {
     fn ctx(&self) -> Ctx {
-        Ctx { hwnd: self.hwnd, scale: self.scale }
+        Ctx { hwnd: self.hwnd, scale: self.scale, budget_ms: self.budget_ms }
+    }
+
+    /// Reads the display's refresh rate again when the window is on another monitor than
+    /// last time, or `force` (a mode change): the policy and the clock follow the display.
+    fn refresh_budget(&mut self, force: bool) {
+        let m = unsafe { MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST) };
+        if force || m != self.monitor {
+            self.monitor = m;
+            self.budget_ms = 1000.0 / display_refresh_hz(self.hwnd);
+        }
     }
 
     fn resize(&mut self, w: i32, h: i32) {
@@ -289,6 +314,7 @@ impl Win {
             self.dispatch(pending);
         }
         let t = Instant::now();
+        self.ui.layer_cx.budget_ms = self.budget_ms;
         self.ui.layout();
         let damage = crate::damage::merge(self.ui.take_damage(), crate::damage::MAX_RECTS);
         #[cfg(feature = "access")]
@@ -312,7 +338,9 @@ impl Win {
             unsafe { InvalidateRect(self.hwnd, &r, 0) };
         }
         self.render_ms += t.elapsed().as_secs_f64() * 1000.0;
-        // Each paint node's cost this frame, for the layer policy.
+        // Each paint node's cost this frame, for the layer policy; a GPU node's CPU cost is
+        // measured again now and then.
+        self.ui.estimate_gpu_costs(self.scale);
         self.ui.end_frame();
         // Promoted nodes are drawn into their GPU layers, which are placed and shown.
         #[cfg(feature = "gpu")]
@@ -700,6 +728,36 @@ pub fn system_settings() -> SystemSettings {
     s
 }
 
+/// The refresh rate, in Hz, of the display the window is on: the current mode of its
+/// monitor (`EnumDisplaySettings`, what the window's frames are shown at), else the
+/// compositor's rate (`DwmGetCompositionTimingInfo`, what `DwmFlush` paces by), else 60.
+/// A fixed 60 made the layer policy promote at the wrong threshold on a 144 Hz display and
+/// the "fps" reports wrong.
+pub fn display_refresh_hz(hwnd: HWND) -> f32 {
+    unsafe {
+        let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut mi: MONITORINFOEXW = std::mem::zeroed();
+        mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if !mon.is_null() && GetMonitorInfoW(mon, &mut mi as *mut MONITORINFOEXW as *mut MONITORINFO) != 0 {
+            let mut dm: DEVMODEW = std::mem::zeroed();
+            dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+            // 0 and 1 mean "the hardware's default", not a rate.
+            if EnumDisplaySettingsW(mi.szDevice.as_ptr(), ENUM_CURRENT_SETTINGS, &mut dm) != 0 && dm.dmDisplayFrequency > 1 {
+                return dm.dmDisplayFrequency as f32;
+            }
+        }
+        let mut info: DWM_TIMING_INFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<DWM_TIMING_INFO>() as u32;
+        if DwmGetCompositionTimingInfo(std::ptr::null_mut(), &mut info) >= 0 && info.rateRefresh.uiDenominator > 0 {
+            let hz = info.rateRefresh.uiNumerator as f32 / info.rateRefresh.uiDenominator as f32;
+            if (20.0..=1000.0).contains(&hz) {
+                return hz;
+            }
+        }
+    }
+    60.0
+}
+
 /// The Windows UI language as a tag for [`crate::widgets::CaptionNames::for_language`].
 fn ui_language() -> &'static str {
     let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF;
@@ -797,8 +855,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_SIZE => {
             let (w, h) = ((lp & 0xFFFF) as i32, ((lp >> 16) & 0xFFFF) as i32);
+            st.refresh_budget(false);
             st.resize(w, h);
             return 0;
+        }
+        WM_MOVE => {
+            // Dragged onto another monitor: its refresh rate.
+            st.refresh_budget(false);
         }
         WM_GETMINMAXINFO => {
             let m = &mut *(lp as *mut MINMAXINFO);
@@ -821,6 +884,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_DPICHANGED => {
             st.scale = (wp >> 16 & 0xFFFF) as f32 / 96.0;
+            st.refresh_budget(true);
             clear_glyph_cache();
             st.w = 0; // force a new buffer and a full repaint
             let r = &*(lp as *const RECT);
@@ -1000,7 +1064,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 g.simulate_loss();
             }
             // The policy learns it this frame; the nodes are drawn on the CPU again.
-            st.ui.set_layer_context(1000.0 / 60.0, crate::layers::Device::None);
+            st.ui.set_layer_context(st.budget_ms, crate::layers::Device::None);
             st.ui.damage_all();
             st.update();
             return 0;
@@ -1039,10 +1103,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             st.apply_mode(mode);
             return 0;
         }
-        WM_DISPLAYCHANGE if st.mode != WindowMode::Normal => {
-            // The monitor's resolution changed: cover it again.
-            let m = st.mode;
-            st.apply_mode(m);
+        WM_DISPLAYCHANGE => {
+            // The monitor's mode changed: its refresh rate, and a fullscreen window or
+            // kiosk covers it again.
+            st.refresh_budget(true);
+            if st.mode != WindowMode::Normal {
+                let m = st.mode;
+                st.apply_mode(m);
+            }
         }
         WM_DESTROY => {
             SetThreadExecutionState(ES_CONTINUOUS);
@@ -1118,6 +1186,8 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
             app,
             bar,
             scale,
+            budget_ms: 1000.0 / display_refresh_hz(hwnd),
+            monitor: MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
             min_size: (opts.min_width, opts.min_height),
             mem_dc: CreateCompatibleDC(std::ptr::null_mut()),
             dib: std::ptr::null_mut(),

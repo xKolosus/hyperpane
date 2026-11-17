@@ -296,15 +296,22 @@ fn glyph(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> Rc<GlyphBitmap> {
     GLYPHS.with(|g| g.borrow_mut().entry(key).or_insert_with(|| Rc::new(rasterize(font, id, px, sub, lcd))).clone())
 }
 
-/// Cached pictures ([`Canvas::draw_cached`]): per key, what it was drawn for and the pixels.
+/// Cached pictures ([`Canvas::draw_cached`]): per (scope, key), what it was drawn for and
+/// the pixels. The scope is the paint node's id ([`Canvas::cache_scope`]), so two nodes
+/// using the same key never draw each other's picture.
 type LayerMeta = (u32, u32, i32, i32, u32, bool);
 thread_local! {
-    static LAYERS: RefCell<HashMap<u64, (LayerMeta, sk::Pixmap)>> = RefCell::new(HashMap::new());
+    static LAYERS: RefCell<HashMap<(u64, u64), (LayerMeta, sk::Pixmap)>> = RefCell::new(HashMap::new());
 }
 
 /// Drops every cached picture (memory, or after a theme change the keys do not cover).
 pub fn clear_layer_cache() {
     LAYERS.with(|l| l.borrow_mut().clear());
+}
+
+/// Drops the cached pictures of one scope (a paint node that was removed).
+pub fn forget_cache_scope(scope: u64) {
+    LAYERS.with(|l| l.borrow_mut().retain(|k, _| k.0 != scope));
 }
 
 /// How many pictures are cached, and their bytes.
@@ -352,6 +359,8 @@ pub struct SkiaCanvas<'a> {
     clip: Clip,
     stack: Vec<(Transform, Clip)>,
     swap: bool,
+    /// Whose [`Canvas::draw_cached`] keys these are ([`Canvas::cache_scope`]).
+    scope: u64,
     /// Pixels for a primitive that crosses the clip: the part of its bounds inside the clip
     /// is drawn here (transparent, its own size) and copied in. Grows to the largest such
     /// region; never the whole target.
@@ -365,7 +374,7 @@ impl<'a> SkiaCanvas<'a> {
     /// region being repainted).
     pub fn new(pix: sk::PixmapMut<'a>, base: Transform, swap_rb: bool) -> SkiaCanvas<'a> {
         let clip = (0, 0, pix.width() as i32, pix.height() as i32);
-        SkiaCanvas { pix, ctm: base, clip, stack: Vec::new(), swap: swap_rb, scratch: Vec::new(), lcd_ok: true }
+        SkiaCanvas { pix, ctm: base, clip, stack: Vec::new(), swap: swap_rb, scope: 0, scratch: Vec::new(), lcd_ok: true }
     }
 
     pub fn clear(&mut self, c: Color) {
@@ -767,7 +776,12 @@ impl Canvas for SkiaCanvas<'_> {
         self
     }
 
+    fn cache_scope(&mut self, scope: u64) {
+        self.scope = scope;
+    }
+
     fn draw_cached(&mut self, key: u64, r: Rect, draw: &dyn Fn(&mut dyn Canvas, Rect)) {
+        let key = (self.scope, key);
         let t = self.ctm;
         // Rotated or skewed: no cache, draw it.
         if !t.is_axis_aligned() || t.sx <= 0.0 || t.sy <= 0.0 {
@@ -788,6 +802,7 @@ impl Canvas for SkiaCanvas<'_> {
                 let base = Transform { tx: t.tx - x0 as f32, ty: t.ty - y0 as f32, ..t };
                 let mut c = SkiaCanvas::new(pm.as_mut(), base, self.swap);
                 c.lcd_ok = false;
+                c.scope = self.scope;
                 draw(&mut c, r);
             }
             LAYERS.with(|l| l.borrow_mut().insert(key, (meta, pm)));
@@ -839,7 +854,7 @@ impl Canvas for SkiaCanvas<'_> {
 
     fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, color: Color, width: f32) {
         if let Some(w) = self.uniform_width(width) {
-            if self.thin_line(self.ctm.apply(x0, y0), self.ctm.apply(x1, y1), w, color, false) {
+            if self.thin_line(self.ctm.apply(x0, y0), self.ctm.apply(x1, y1), w, color, true) {
                 return;
             }
         }
@@ -856,10 +871,11 @@ impl Canvas for SkiaCanvas<'_> {
     }
 
     fn stroke_path(&mut self, path: &Path, color: Color, width: f32) {
-        if self.thin_segments(path, color, width, false) {
+        // Round caps, as every backend (`Canvas::stroke_path`).
+        if self.thin_segments(path, color, width, true) {
             return;
         }
-        self.stroke_slow(path, color, width, false);
+        self.stroke_slow(path, color, width, true);
     }
 
     fn fill_path_with(&mut self, path: &Path, fill: &Fill) {
@@ -1072,12 +1088,14 @@ mod tests {
     }
 
     #[test]
-    fn a_thin_axis_aligned_line_with_butt_caps_is_its_rectangle() {
+    fn a_thin_axis_aligned_line_is_its_rectangle_between_the_caps() {
+        // Butt caps: exactly the rectangle. Round caps: the same away from the ends, and
+        // the ends reach half a width further.
         let mut line = canvas_pixmap(40, 30);
         {
             let mut c = SkiaCanvas::new(line.as_mut(), Transform::IDENTITY, false);
-            c.line(4.3, 10.6, 30.1, 10.6, Color::hex(0xF5D547).alpha(200), 1.4);
-            c.line(20.5, 3.2, 20.5, 25.9, Color::hex(0x7AA2FF), 2.0);
+            c.thin_line((4.3, 10.6), (30.1, 10.6), 1.4, Color::hex(0xF5D547).alpha(200), false);
+            c.thin_line((20.5, 3.2), (20.5, 25.9), 2.0, Color::hex(0x7AA2FF), false);
         }
         let mut rect = canvas_pixmap(40, 30);
         {
@@ -1087,6 +1105,15 @@ mod tests {
         }
         let (worst, over2) = max_diff(&line, &rect);
         assert!(worst <= 3 && over2 == 0, "worst {worst}, {over2} over 2");
+        let mut round = canvas_pixmap(40, 30);
+        {
+            let mut c = SkiaCanvas::new(round.as_mut(), Transform::IDENTITY, false);
+            c.line(10.0, 15.5, 30.0, 15.5, Color::WHITE, 2.0);
+        }
+        let px = |pm: &sk::Pixmap, x: usize, y: usize| pm.data()[(y * 40 + x) * 4];
+        assert_eq!(px(&round, 20, 15), 255, "full inside");
+        assert!(px(&round, 9, 15) > 100 && px(&round, 30, 15) > 100, "round caps reach a pixel past each end");
+        assert_eq!(px(&round, 7, 15), 20, "and no further");
     }
 
     #[test]
@@ -1104,7 +1131,7 @@ mod tests {
         let mut slow = sk::Pixmap::new(40, 30).unwrap();
         {
             let mut cv = SkiaCanvas::new(slow.as_mut(), Transform::IDENTITY, false);
-            cv.stroke_slow(&p, c, 1.4, false);
+            cv.stroke_slow(&p, c, 1.4, true);
         }
         let ink = |pm: &sk::Pixmap| pm.data().chunks_exact(4).map(|p| p[3] as u64).sum::<u64>() as f64;
         let (a, b) = (ink(&fast), ink(&slow));

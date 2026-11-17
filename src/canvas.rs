@@ -276,6 +276,8 @@ pub trait Canvas {
     /// Intersects the clip with `r` (in current coordinates).
     fn clip_rect(&mut self, r: Rect);
     fn fill_path(&mut self, path: &Path, color: Color);
+    /// Strokes `path` with round caps and miter joins, the same on every backend (the CPU,
+    /// Direct2D and PDF), so a picture does not change when a node moves to a GPU layer.
     fn stroke_path(&mut self, path: &Path, color: Color, width: f32);
     /// Draws a shaped run with its baseline starting at (`x`, `baseline`).
     fn draw_text(&mut self, run: &TextRun, x: f32, baseline: f32, color: Color);
@@ -284,10 +286,17 @@ pub trait Canvas {
     /// Draws a picture that changes rarely (a gauge's face, a chart's grid, a map's land)
     /// through a cache: a backend that can keep bitmaps draws it once per `key`, size and
     /// position, then copies it, clipped to what is being repainted. Change `key` when the
-    /// picture changes. Others (PDF) just draw it.
+    /// picture changes. Keys are the paint node's own (see [`Canvas::cache_scope`]): two
+    /// nodes may both use key 1. Others (PDF) just draw it.
     fn draw_cached(&mut self, key: u64, r: Rect, draw: &dyn Fn(&mut dyn Canvas, Rect)) {
         let _ = key;
         draw(self.as_dyn(), r);
+    }
+    /// Sets the scope [`Canvas::draw_cached`] keys belong to from here on. The toolkit
+    /// calls it with the paint node's id before the node draws, so keys never collide
+    /// between nodes; apps need not call it. Backends without a cache ignore it.
+    fn cache_scope(&mut self, scope: u64) {
+        let _ = scope;
     }
     /// This canvas as a trait object (for default methods that hand it on).
     fn as_dyn(&mut self) -> &mut dyn Canvas;

@@ -123,7 +123,8 @@ impl GpuLayers {
             self.drop_layers();
             self.comp = None;
         }
-        ui.set_layer_context(1000.0 / 60.0, self.devices.state);
+        // The budget is the window's (one refresh of its display); only the device is ours.
+        ui.set_layer_context(ui.layer_cx.budget_ms, self.devices.state);
         let t = Instant::now();
         if self.devices.state == Device::Ready && self.comp.is_none() && self.make_comp().is_err() {
             self.devices.turn_off();

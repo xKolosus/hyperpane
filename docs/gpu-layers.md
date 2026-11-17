@@ -93,9 +93,16 @@ flowchart TB
 ## The policy (pure, testable)
 
 Inputs per paint node: its hint; the last 60 frames (drawn or not, CPU ms); the display's
-frame budget `B` (16.7 ms at 60 Hz, from the compositor); the device state (none, creating,
-ready, failed); whether an overlay covers the node; whether the machine is on battery or in a
-remote session.
+frame budget `B` (one refresh of the monitor the window is on: 16.7 ms at 60 Hz, 6.9 ms at
+144 Hz, `platform::display_refresh_hz`, read again when the window changes monitor or the
+mode changes); the device state (none, creating, ready, failed); whether an overlay covers
+the node; whether the machine is on battery or in a remote session.
+
+While a node is on the GPU its CPU cost is not measured by the frame, so every 60 drawn GPU
+frames the window draws it once on the CPU into a scratch bitmap (`Ui::estimate_gpu_costs`)
+and the policy judges it by that; a frozen frame (drawn on the CPU under a dialog) counts
+too. So "GPU → CPU when its median would now be < B/10" really fires: a node that got
+cheaper comes back within about a window after the first estimate.
 
 | From | To | When |
 |---|---|---|
@@ -136,6 +143,10 @@ remote session.
   composition commit happen in the same frame, so they never tear apart.
 - **Overlays:** a dialog or popup over a GPU layer would be hidden by it, so while one
   overlaps, the layer is frozen to a CPU snapshot (rule above). Simple and always right.
+- **Resources live with the device, not the frame:** one solid brush recoloured per draw,
+  the stroke style, a gradient brush per stop list, an image's bitmap in `Image::backend`,
+  and each layer's Direct2D target (made once, again after a resize). A new device gets new
+  ones (`gpu::d2d::clear_resources` when the device goes).
 - **Text in a GPU layer:** Direct2D draws our own glyph runs (our shaping, our positions)
   through a DirectWrite font face made from the same font bytes, so text lands where the CPU
   would put it. Grayscale unless the layer is opaque.

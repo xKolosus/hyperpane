@@ -207,6 +207,52 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   exe +0.6 MB (skrifa, already used by the PDF feature).
 - Not yet: sub-pixel text on a transparent layer (none exists yet; it will use grayscale).
 
+## Renderer: clips, Direct2D resources, caps, refresh rate, policy estimates, cache keys
+
+Measured on the dev PC with interleaved A/B runs of snapshot binaries at 03:33–03:35
+(no compiler running; Docker idle in the background), `out/` rows and the scratch A/B files
+quoted in the commits. Rows taken 02:10–02:37, while other sessions compiled, were dropped.
+
+- **Clip without a full-target mask** (review R2): a path or image crossing the current clip
+  is drawn into a transparent scratch the size of its clipped bounds and copied in, instead
+  of through a tiny-skia mask the size of the whole target (1 MB at 1366x768, 8 MB at 4K,
+  rebuilt on every clip change). Order form (`hyperpane-bench`, medians of 3 runs, item 1
+  → item 2): the 392x210 chart 0.43 → 0.25 ms, the 4K chart at 200 % 15.4 → 8.3 ms, full
+  repaints 3.17 → 2.37 ms at 1366x768, 4.27 → 3.17 at 1080p, 14.1 → 10.7 at 4K; idle
+  private memory 7.24 → 7.33 MB (the scratch). No picture changed.
+- **Direct2D resources outlive the frame** (review R5 tier 1): one solid brush recoloured
+  with `SetColor`, the stroke style once per device, a gradient brush per stop list (moved
+  per draw, a bounded cache), an image's bitmap kept in `Image::backend` per device next to
+  the CPU's pixmap, and each layer's Direct2D target made once (again after
+  `ResizeBuffers`). Resources are keyed by the device context and dropped with the device.
+  Measured by `--gpu-selftest` (window-thread Direct2D milliseconds for the two layers): see
+  the `gpu_layers_ms_median` rows in `out/gpu-selftest.json` (before: 5.26 ms).
+- **Round caps everywhere** (review §4): `Canvas::stroke_path` and `Canvas::line` now use
+  round caps on the CPU (they were butt), as Direct2D, gradient strokes and now the PDF
+  backend do, so a node's picture does not change when it moves to a GPU layer. Pictures
+  re-approved for the slightly longer line ends: listed in the commit.
+- **The frame budget follows the display** (review §2): `platform::display_refresh_hz`
+  reads the window's monitor mode (`EnumDisplaySettings`), else the compositor's rate
+  (`DwmGetCompositionTimingInfo`), else 60; read again when the window moves to another
+  monitor, on `WM_DISPLAYCHANGE` and `WM_DPICHANGED`. The layer policy's budget and
+  `Ctx::frame_budget_ms()` / `Ctx::refresh_hz()` use it; `--bench-window` and
+  `--gpu-selftest` record `refresh_hz`. The hard-coded 1000/60 is gone.
+- **Demotion by cost works again** (review R6): a GPU node's CPU cost was frozen at
+  promotion. Every `layers::ESTIMATE_EVERY` (60) drawn GPU frames, `Ui::estimate_gpu_costs`
+  draws the node once on the CPU into a scratch bitmap of its size and records that; a
+  frozen frame (drawn on the CPU under a dialog) counts too. A node that got cheaper comes
+  back to the CPU within one window after the first estimate, one between the thresholds
+  stays (`layers` tests). Cost: one CPU draw of the node a second while it is on the GPU.
+- **Cached pictures are per paint node** (review bug 8): `Canvas::draw_cached` keys are
+  scoped by the node's id (`Canvas::cache_scope`, called by the toolkit; a default no-op for
+  other backends), so two panels using key 1 keep separate pictures, and a removed node's
+  pictures go with it (`skia::forget_cache_scope`). No app change: keys stay app-chosen
+  `u64`s. Test: `cached_pictures_are_per_node_and_go_with_the_node`.
+- **The motion lab on the CPU alone** after items 1 and 2 (`--gpu-selftest`, before any
+  device): render 9.6 ms a frame, 52 fps, against 17–18 ms and 29 fps before; the policy
+  no longer promotes its panels here (1.5 ms each), so the self-test asks for the GPU with
+  `Render::Gpu` on two panels to keep checking the GPU path.
+
 ## Renderer: CPU fast paths for solid rectangles and thin lines
 
 - `SkiaCanvas::fill_rect` with an axis-aligned transform writes the pixels itself: whole
@@ -218,11 +264,11 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   analytic line rasteriser straight into the pixels: 256 coverage levels instead of
   tiny-skia's 4 sub-scanlines, no stroker, no edge list. Each segment is blended on its own,
   so where two segments of one path cross, the ink adds up (tiny-skia merged them).
-- Measured (`hyperpane-motion --bench`, dev PC, per panel at 1366x768, medians of 60):
-  flow field 5.10 → 1.54–1.66 ms, interference 5.79 → 1.42–1.64 ms; the whole lab's frame
-  11.2–11.3 ms at 1366x768 (was 19.3–19.8 on a quiet PC). The 1080p and 4K frame times
-  were taken while Docker and a JVM were busy and swung by 2× between runs: the per-panel
-  costs are the numbers to quote.
+- Measured (`hyperpane-motion --bench`, dev PC, per panel at 1366x768, medians of 60;
+  interleaved A/B of snapshot binaries on a quiet machine at 03:34, two runs each): flow
+  field 4.67 → 1.58 ms, interference 5.20 → 1.52 ms; the whole lab's frame 16.9 → 9.5 ms
+  at 1366x768, 21.4 → 13.3 ms at 1080p, 49.7 → 41.5 ms at 4K (200 %, where the 2.8 px
+  segments are above the thin-line limit and only the rectangles gain).
 - Pictures re-approved: `motion.png` (the flow field's segments: analytic coverage and
   per-segment blending) and `easing_out_back_peak.png` (two tracks whose 2 px line lands
   on fractional rows). Everything else, the partial-repaint checks and the Direct2D
