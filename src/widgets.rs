@@ -825,7 +825,7 @@ pub struct Ui {
     pub(crate) render: std::collections::HashMap<Id, crate::layers::Render>,
     /// CPU milliseconds each paint node took in the frame being drawn.
     paint_ms: RefCell<std::collections::HashMap<Id, f32>>,
-    /// Nanoseconds of rasterising thread time per painted device pixel, learned from the
+    /// Nanoseconds of rasterising thread time per repainted device pixel, learned from the large
     /// frames drawn so far (zero until one was); sizes the next frame's thread count
     /// ([`crate::skia::render_rects`]).
     pub(crate) raster_cost: std::cell::Cell<f32>,

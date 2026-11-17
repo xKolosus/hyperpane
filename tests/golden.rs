@@ -306,9 +306,9 @@ fn leftovers(name: &str, pm: &tiny_skia::Pixmap, full: &tiny_skia::Pixmap) -> us
 /// differently.
 #[test]
 fn partial_repaints_match_full_repaints() {
-    // Once with every large frame on every core (the thread policy would keep this screen
-    // on one thread: too cheap to wake anyone), once as the policy decides.
-    for slice in [Some(0.001), None] {
+    // Once with every large frame on the calling thread alone (the bands drawn in turn, a
+    // full repaint in place), once as the thread policy decides: on every core here.
+    for slice in [Some(1.0e6), None] {
         hyperpane::skia::set_thread_slice_ms(slice);
         partial_repaints_match_full_repaints_once();
     }

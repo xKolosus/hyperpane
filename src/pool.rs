@@ -1,11 +1,12 @@
 //! A small persistent thread pool for rasterising tiles ([`crate::skia::render_rects`]).
 //!
 //! Workers are started on demand: a frame that asks for `k` threads ([`run_on`]) gets
-//! `k - 1` workers, started if they do not exist yet and woken one by one (each has its own
-//! condition variable), so an app whose frames are cheap never pays for a thread and one
-//! whose frames need two never wakes six. The calling thread works too, so no core idles
-//! while it waits. Jobs are indices `0..n` claimed from an atomic counter: a slow tile does
-//! not hold up the others (work stealing in its simplest form).
+//! `k - 1` workers, the ones alive woken one by one (each has its own condition variable)
+//! and the missing ones started, each going straight to the frame that started it. So an
+//! app whose frames are small never pays for a thread, and one that sits still gives its
+//! threads back. The calling thread works too, so no core idles while it waits. Jobs are
+//! indices `0..n` claimed from an atomic counter: a slow tile does not hold up the others
+//! (work stealing in its simplest form).
 //!
 //! A job that panics does not hang the frame: the panic is caught on the thread that ran it,
 //! the other jobs still run, and the panic is raised again on the calling thread once every
@@ -14,20 +15,36 @@
 //!
 //! A worker idle for [`IDLE_TRIM`] after a job runs the functions given to [`on_idle`] on
 //! its own thread, so per-thread buffers (a band's pixels, a stroke's rows) go back to the
-//! system while the app sits still and stay warm while it animates. Idle for [`IDLE_EXIT`]
-//! more, it exits, and its stack and thread-locals go too; the next frame that wants it
-//! starts a new one (tens of microseconds a thread, once).
+//! system while the app sits still and stay warm while it animates. Idle a while longer it
+//! exits, and its stack and thread-locals go too (a thread kept asleep holds about 240 KB):
+//! [`IDLE_EXIT`] after the trim when it drew one frame (a form's first frame, a resize),
+//! up to [`IDLE_EXIT_MAX`] when it has been drawing for a while (scrolling, an animation:
+//! the user is likely to go on), since the frame that starts workers afresh is drawn by
+//! fewer threads until they arrive (`starting_a_worker_costs_little` prints what that is).
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long a worker waits without a job before it frees its per-thread buffers.
 pub const IDLE_TRIM: Duration = Duration::from_millis(1000);
 
-/// How long a worker waits after that, still without a job, before it exits.
-pub const IDLE_EXIT: Duration = Duration::from_secs(10);
+/// How long a worker waits after that, still without a job, before it exits, when all it
+/// drew was a frame or two: the app is one whose frames are small (a form: its first
+/// frame, a resize), and a sleeping thread is memory held for nothing. Not zero, so a
+/// screen redrawn once a second (a clock, a poll) keeps its threads between frames.
+pub const IDLE_EXIT: Duration = Duration::from_millis(250);
+
+/// The longest a trimmed worker waits before it exits: one that has drawn frames over a
+/// second or more (it waits [`IDLE_KEEP_FACTOR`] times the span of its frames, between
+/// [`IDLE_EXIT`] and this). Starting threads again costs the first frame after the pause
+/// about a millisecond (they arrive one by one while the others draw), so an app in use
+/// keeps them through the user's pauses and gives them back when left alone.
+pub const IDLE_EXIT_MAX: Duration = Duration::from_secs(10);
+
+/// A trimmed worker stays this many times as long as its frames have spanned so far.
+pub const IDLE_KEEP_FACTOR: u32 = 10;
 
 static TRIMS: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
 
@@ -122,29 +139,30 @@ fn pool() -> &'static Arc<Pool> {
     POOL.get_or_init(|| Arc::new(Pool { posted: Mutex::new(Posted { generation: 0, job: None, workers: Vec::new() }) }))
 }
 
-/// Starts workers until `k` are alive (under the pool's lock, held by the caller).
-fn ensure_workers(pool: &Arc<Pool>, g: &mut Posted, k: usize) {
-    while g.workers.len() < k {
-        let me = Arc::new(Worker { cv: Condvar::new() });
-        let (p, w) = (pool.clone(), me.clone());
-        let i = SPAWNED.fetch_add(1, Ordering::Relaxed) + 1;
-        match std::thread::Builder::new().name(format!("hyperpane-raster-{i}")).spawn(move || worker(p, w)) {
-            Ok(_) => g.workers.push(me),
-            Err(_) => return,
-        }
+/// Starts the thread of a worker already listed in the pool. `seen` is the generation
+/// before the job that wanted it, so the job is the first thing it sees. If the system
+/// refuses a thread the worker is taken off the list and the frame goes on without it.
+fn start_worker(pool: &Arc<Pool>, me: Arc<Worker>, seen: u64) {
+    let (p, w) = (pool.clone(), me.clone());
+    let i = SPAWNED.fetch_add(1, Ordering::Relaxed) + 1;
+    if std::thread::Builder::new().name(format!("hyperpane-raster-{i}")).spawn(move || worker(p, w, seen)).is_err() {
+        SPAWNED.fetch_sub(1, Ordering::Relaxed);
+        pool.posted.lock().unwrap_or_else(|e| e.into_inner()).workers.retain(|w| !Arc::ptr_eq(w, &me));
     }
 }
 
-fn worker(pool: Arc<Pool>, me: Arc<Worker>) {
-    let mut seen = pool.posted.lock().unwrap_or_else(|e| e.into_inner()).generation;
+fn worker(pool: Arc<Pool>, me: Arc<Worker>, mut seen: u64) {
     // Buffers may be held since the last job: trim them after IDLE_TRIM without one, and
-    // leave after IDLE_EXIT more.
+    // leave a while after that: the longer this thread has been drawing, the longer.
     let mut warm = false;
+    // The first and last job since the thread started.
+    let mut drew: Option<(Instant, Instant)> = None;
     loop {
         let job = {
             let mut g = pool.posted.lock().unwrap_or_else(|e| e.into_inner());
             while g.generation == seen {
-                let (g2, t) = me.cv.wait_timeout(g, if warm { IDLE_TRIM } else { IDLE_EXIT }).unwrap_or_else(|e| e.into_inner());
+                let keep = drew.map_or(IDLE_EXIT, |(a, b)| ((b - a) * IDLE_KEEP_FACTOR).clamp(IDLE_EXIT, IDLE_EXIT_MAX));
+                let (g2, t) = me.cv.wait_timeout(g, if warm { IDLE_TRIM } else { keep }).unwrap_or_else(|e| e.into_inner());
                 g = g2;
                 if t.timed_out() && g.generation == seen {
                     if warm {
@@ -153,7 +171,7 @@ fn worker(pool: Arc<Pool>, me: Arc<Worker>) {
                         warm = false;
                         g = pool.posted.lock().unwrap_or_else(|e| e.into_inner());
                     } else {
-                        // Nobody asked for this thread in IDLE_TRIM + IDLE_EXIT: give it back.
+                        // Nobody asked for this thread all that time: give it back.
                         g.workers.retain(|w| !Arc::ptr_eq(w, &me));
                         return;
                     }
@@ -165,6 +183,8 @@ fn worker(pool: Arc<Pool>, me: Arc<Worker>) {
         if let Some((f, shared)) = job {
             run_jobs(&f, &shared);
             warm = true;
+            let now = Instant::now();
+            drew = Some((drew.map_or(now, |d| d.0), now));
         }
     }
 }
@@ -199,8 +219,8 @@ pub fn run(n: usize, f: impl Fn(usize) + Send + Sync + 'static) {
 }
 
 /// Runs `f(0..n)` on `threads` threads in all (the calling thread and `threads - 1` workers,
-/// started if need be and woken one by one; never more than [`threads`]), returning when
-/// every call is done. `f` must not borrow anything that outlives the call: it is boxed and
+/// woken one by one or started if they do not exist; never more than [`threads`]), returning
+/// when every call is done. `f` must not borrow anything that outlives the call: it is boxed and
 /// shared, so give it `Arc`s or copies. With one thread (or one job) it just runs them in
 /// order, on the caller, waking nobody. If a call panics, the others still run and the
 /// panic is raised again here afterwards.
@@ -220,14 +240,25 @@ pub fn run_on(threads: usize, n: usize, f: impl Fn(usize) + Send + Sync + 'stati
     let f: Job = Arc::new(f);
     let shared = Arc::new(Shared { n, next: AtomicUsize::new(0), done: AtomicUsize::new(0), finished: Mutex::new(false), finished_cv: Condvar::new(), panicked: Mutex::new(None) });
     let pool = pool();
-    {
+    let (wake, start, seen) = {
         let mut g = pool.posted.lock().unwrap_or_else(|e| e.into_inner());
-        ensure_workers(pool, &mut g, k - 1);
+        let seen = g.generation;
         g.generation += 1;
         g.job = Some((f.clone(), shared.clone()));
-        for w in g.workers.iter().take(k - 1) {
-            w.cv.notify_one();
-        }
+        let wake: Vec<Arc<Worker>> = g.workers.iter().take(k - 1).cloned().collect();
+        let start: Vec<Arc<Worker>> = (wake.len()..k - 1).map(|_| Arc::new(Worker { cv: Condvar::new() })).collect();
+        g.workers.extend(start.iter().cloned());
+        (wake, start, seen)
+    };
+    // Woken with the lock released, so a worker waking does not stop at it; one that timed
+    // out meanwhile checks the generation under the lock and takes the job all the same.
+    for w in &wake {
+        w.cv.notify_one();
+    }
+    // The missing ones are started after that: the workers alive are drawing already, and
+    // each new one joins as soon as its thread runs.
+    for w in start {
+        start_worker(pool, w, seen);
     }
     run_jobs(&f, &shared);
     let mut done = shared.finished.lock().unwrap_or_else(|e| e.into_inner());
@@ -299,6 +330,80 @@ mod tests {
         assert_eq!(spawned() - before, started, "one thread: nobody started");
         assert_eq!(last_threads(), 1);
         assert!(peak_threads() >= 2);
+    }
+
+    /// Waits until every worker has left (each idle for IDLE_TRIM, then IDLE_EXIT or more:
+    /// workers of an earlier test may have drawn for a while).
+    fn wait_for_no_workers() {
+        let t = std::time::Instant::now();
+        while live() > 0 && t.elapsed() < IDLE_TRIM + IDLE_EXIT_MAX + Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn a_worker_draws_in_the_frame_that_started_it_and_leaves_when_idle() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        if threads() < 2 {
+            return;
+        }
+        run_on(2, 8, |_| std::thread::sleep(Duration::from_millis(1)));
+        wait_for_no_workers();
+        assert_eq!(live(), 0, "idle workers exit");
+        let caller = std::thread::current().id();
+        let others = Arc::new(AtomicUsize::new(0));
+        let (o, before) = (others.clone(), spawned());
+        run_on(2, 32, move |_| {
+            std::thread::sleep(Duration::from_millis(1));
+            if std::thread::current().id() != caller {
+                o.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        assert_eq!(spawned() - before, 1, "one worker started");
+        assert!(others.load(Ordering::Relaxed) > 0, "and it drew part of the frame that started it");
+    }
+
+    /// What a frame pays for its threads: the time until every thread is drawing, with the
+    /// workers started (nobody alive) and with them woken. Printed (`--nocapture`); the
+    /// figures are in docs/wiki/cpu-and-gpu.md.
+    #[test]
+    fn starting_a_worker_costs_little() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let k = threads();
+        if k < 2 {
+            return;
+        }
+        // k jobs, each holding its thread until all k have arrived (or 2 s: no hang if a
+        // thread could not be started), so the call's time is the last thread's arrival.
+        let all_arrive = move || {
+            let arrived = Arc::new(AtomicUsize::new(0));
+            let t = std::time::Instant::now();
+            run_on(k, k, move |_| {
+                arrived.fetch_add(1, Ordering::AcqRel);
+                let t = std::time::Instant::now();
+                while arrived.load(Ordering::Acquire) < k && t.elapsed() < Duration::from_secs(2) {
+                    std::hint::spin_loop();
+                }
+            });
+            t.elapsed().as_secs_f64() * 1e6
+        };
+        let (mut cold, mut warm) = (Vec::new(), Vec::new());
+        for _ in 0..3 {
+            wait_for_no_workers();
+            cold.push(all_arrive());
+            // Workers asleep on their condition variables, as between two frames.
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_millis(7));
+                warm.push(all_arrive());
+            }
+        }
+        let median = |v: &mut Vec<f64>| {
+            v.sort_by(|a, b| a.total_cmp(b));
+            v[v.len() / 2]
+        };
+        let (c, w) = (median(&mut cold), median(&mut warm));
+        eprintln!("pool: {k} threads all drawing after {c:.0} us when {} are started, {w:.0} us when woken", k - 1);
+        assert!(c < 50_000.0, "starting the workers took {c:.0} us");
     }
 
     use std::sync::atomic::AtomicU64;

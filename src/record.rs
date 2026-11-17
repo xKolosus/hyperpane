@@ -53,14 +53,6 @@ pub(crate) struct Op {
     pub path: bool,
 }
 
-impl Op {
-    /// Whether the command puts pixels down (a state change, a clip or a scope does not),
-    /// so its bounds within the target count as rasterising work.
-    pub fn draws(&self) -> bool {
-        !matches!(self.cmd, Cmd::Save | Cmd::Restore | Cmd::Concat(_) | Cmd::Clip(_) | Cmd::Scope(_))
-    }
-}
-
 pub(crate) struct Recording {
     pub ops: Vec<Op>,
     /// The window thread's text settings, for the replaying threads.
