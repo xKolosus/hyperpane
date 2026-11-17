@@ -95,14 +95,112 @@ pub fn text_rendering() -> TextRendering {
     RENDERING.with(|c| c.get())
 }
 
+/// A cached glyph: where it sits and its coverage. Cheap to clone (the coverage is shared).
+#[derive(Clone)]
 pub struct GlyphBitmap {
     left: i32,
     top: i32,
     w: i32,
     h: i32,
     /// Coverage per pixel, or per pixel and channel (red, green, blue) when `lcd`.
+    cov: Cov,
+    lcd: bool,
+}
+
+/// A glyph bitmap's coverage bytes: a stretch of a shared slab, or a block of its own for
+/// a large one.
+#[derive(Clone)]
+enum Cov {
+    Empty,
+    Own(Arc<[u8]>),
+    Packed { slab: Arc<Slab>, at: u32, len: u32 },
+}
+
+impl std::ops::Deref for Cov {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Cov::Empty => &[],
+            Cov::Own(v) => v,
+            // Written once, before anything could read it (`pack`), and never again.
+            Cov::Packed { slab, at, len } => unsafe { std::slice::from_raw_parts(slab.0.add(*at as usize), *len as usize) },
+        }
+    }
+}
+
+/// A block of [`SLAB`] bytes that cached glyphs' coverage is packed into, freed when the
+/// last glyph in it goes ([`clear_glyph_cache`]).
+///
+/// Why not a block per glyph: a cold first frame makes a screen's glyphs on every raster
+/// thread at once, in between each thread's short-lived blocks (outlines, the rasteriser's
+/// edges, a scratch pixmap per glyph). The glyphs are what the frame leaves behind, and as
+/// some six hundred small blocks they sit scattered over the heap those short-lived
+/// blocks had grown, each keeping its page committed. So the cache keeps a glyph by value
+/// in its table and the coverage in slabs: a screen's glyphs are a table and a handful of
+/// 32 KB blocks, wherever and between whatever they were made. Measured on the order form
+/// at idle, the first frame drawn on six threads: 0.07 MB less committed than with a block
+/// per glyph, and two allocations fewer per glyph made.
+struct Slab(*mut u8);
+unsafe impl Send for Slab {}
+unsafe impl Sync for Slab {}
+
+const SLAB: usize = 32 * 1024;
+
+impl Slab {
+    fn layout() -> std::alloc::Layout {
+        std::alloc::Layout::new::<[u8; SLAB]>()
+    }
+}
+
+impl Drop for Slab {
+    fn drop(&mut self) {
+        unsafe { std::alloc::dealloc(self.0, Slab::layout()) }
+    }
+}
+
+/// The slab being filled and how much of it is taken.
+static FILLING: std::sync::Mutex<Option<(Arc<Slab>, usize)>> = std::sync::Mutex::new(None);
+
+/// Copies coverage bytes into the slab being filled (a new one when they do not fit). A
+/// bitmap of a quarter slab or more (text a hundred pixels tall) gets a block of its own.
+fn pack(bytes: &[u8]) -> Cov {
+    if bytes.is_empty() {
+        return Cov::Empty;
+    }
+    if bytes.len() > SLAB / 4 {
+        return Cov::Own(Arc::from(bytes));
+    }
+    let mut f = FILLING.lock().unwrap();
+    if f.as_ref().is_none_or(|(_, used)| used + bytes.len() > SLAB) {
+        let p = unsafe { std::alloc::alloc(Slab::layout()) };
+        if p.is_null() {
+            return Cov::Own(Arc::from(bytes));
+        }
+        *f = Some((Arc::new(Slab(p)), 0));
+    }
+    let (slab, used) = f.as_mut().unwrap();
+    let at = *used;
+    // Nobody has a reference to these bytes yet: they are handed out below, once written.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), slab.0.add(at), bytes.len()) };
+    *used += bytes.len();
+    Cov::Packed { slab: slab.clone(), at: at as u32, len: bytes.len() as u32 }
+}
+
+/// A glyph as [`rasterize`] makes it, its coverage still in a block of its own.
+struct RawGlyph {
+    left: i32,
+    top: i32,
+    w: i32,
+    h: i32,
     cov: Vec<u8>,
     lcd: bool,
+}
+
+/// A glyph in the cache: the bitmap by value, and the shared handle [`glyph_bitmap`] gives
+/// other backends, made the first time one asks.
+struct CachedGlyph {
+    bm: GlyphBitmap,
+    shared: std::sync::OnceLock<Arc<GlyphBitmap>>,
 }
 
 impl GlyphBitmap {
@@ -140,13 +238,53 @@ type GlyphKey = (Font, u16, u32, u8, u64);
 
 /// Glyph bitmaps, shared by every rasterising thread (a bitmap is read-only once made; the
 /// key carries everything it depends on, so threads with different settings never collide).
-static GLYPHS: RwLock<Option<HashMap<GlyphKey, Arc<GlyphBitmap>>>> = RwLock::new(None);
+static GLYPHS: RwLock<Option<HashMap<GlyphKey, CachedGlyph>>> = RwLock::new(None);
 
 thread_local! {
-    /// skrifa's outlines per font, and hinting instances per (font, size, LCD): per thread,
-    /// so no lock is held while a glyph is hinted.
+    /// skrifa's outlines per font (a few table offsets: made in microseconds), per thread.
     static OUTLINES: RefCell<HashMap<Font, skrifa::OutlineGlyphCollection<'static>>> = RefCell::new(HashMap::new());
-    static HINTERS: RefCell<HashMap<(Font, u32, bool), Option<skrifa::outline::HintingInstance>>> = RefCell::new(HashMap::new());
+}
+
+/// A hinting instance, made once by the first thread that needs it; `None` inside when the
+/// font cannot be hinted.
+type Hinter = Arc<std::sync::OnceLock<Option<skrifa::outline::HintingInstance>>>;
+
+/// Hinting state shared by every rasterising thread: the automatic hinter's glyph styles
+/// per font and its instances per (font, size, LCD). An instance is read-only once made
+/// (the metrics it works out on first use sit behind its own lock), so six threads drawing
+/// a cold first frame make each one once, not once each: less work, and a sixth of the
+/// memory. Only the map is locked here, never while a glyph is hinted.
+#[derive(Default)]
+struct HintState {
+    styles: HashMap<Font, skrifa::outline::GlyphStyles>,
+    hinters: HashMap<(Font, u32, bool), Hinter>,
+}
+
+static HINTING: RwLock<Option<HintState>> = RwLock::new(None);
+
+/// The shared instance for (font, size in 1/64 px, LCD), made now if nobody has yet.
+fn hinter(font: Font, px: f32, lcd: bool, outlines: &skrifa::OutlineGlyphCollection<'static>) -> Hinter {
+    use skrifa::outline::{GlyphStyles, HintingInstance, SmoothMode, Target};
+    use skrifa::prelude::{LocationRef, Size};
+    let key = (font, (px * 64.0).round() as u32, lcd);
+    let found = HINTING.read().unwrap().as_ref().and_then(|h| h.hinters.get(&key).cloned());
+    let cell = found.unwrap_or_else(|| HINTING.write().unwrap().get_or_insert_with(HintState::default).hinters.entry(key).or_default().clone());
+    cell.get_or_init(|| {
+        // The glyph styles are the font's, whatever the size: worked out once per font.
+        let known = HINTING.read().unwrap().as_ref().and_then(|h| h.styles.get(&font).cloned());
+        let styles = known.unwrap_or_else(|| {
+            let s = GlyphStyles::new(outlines);
+            HINTING.write().unwrap().get_or_insert_with(HintState::default).styles.entry(font).or_insert(s).clone()
+        });
+        let mode = if lcd { SmoothMode::Lcd } else { SmoothMode::Light };
+        let target = Target::Smooth { mode, symmetric_rendering: true, preserve_linear_metrics: true };
+        // skrifa's automatic hinter: a third of the cost of running the font's own
+        // TrueType instructions (2 vs 7 ms on a cold first frame of the order form),
+        // the same look, and it also hints fonts that carry no instructions.
+        let options = skrifa::outline::HintingOptions { engine: skrifa::outline::Engine::Auto(Some(styles)), target };
+        HintingInstance::new(outlines, Size::new(px), LocationRef::default(), options).ok()
+    });
+    cell
 }
 
 /// Drop every cached glyph bitmap (after a DPI or text-rendering change).
@@ -154,6 +292,8 @@ pub fn clear_glyph_cache() {
     if let Some(g) = GLYPHS.write().unwrap().as_mut() {
         g.clear();
     }
+    // The slab being filled goes with its glyphs; the next glyph starts a new one.
+    *FILLING.lock().unwrap() = None;
 }
 
 /// A skrifa pen building a tiny-skia path: pixels, y down, shifted by (ox, oy).
@@ -186,8 +326,7 @@ impl skrifa::outline::OutlinePen for HintedPen<'_> {
 /// The glyph's hinted outline at `px` pixels, its x scaled by `sx` and shifted by (ox, oy);
 /// `None` when the font cannot be hinted (the caller uses the exact outline).
 fn hinted_outline(font: Font, id: u16, px: f32, lcd: bool, sx: f32, ox: f32, oy: f32) -> Option<sk::Path> {
-    use skrifa::outline::{DrawSettings, HintingInstance, SmoothMode, Target};
-    use skrifa::prelude::{LocationRef, Size};
+    use skrifa::outline::DrawSettings;
     use skrifa::MetadataProvider;
     OUTLINES.with(|o| {
         let mut o = o.borrow_mut();
@@ -197,23 +336,11 @@ fn hinted_outline(font: Font, id: u16, px: f32, lcd: bool, sx: f32, ox: f32, oy:
         }
         let outlines = o.get(&font)?;
         let glyph = outlines.get(skrifa::GlyphId::new(id as u32))?;
-        HINTERS.with(|h| {
-            let mut h = h.borrow_mut();
-            let key = (font, (px * 64.0).round() as u32, lcd);
-            let hinter = h.entry(key).or_insert_with(|| {
-                let mode = if lcd { SmoothMode::Lcd } else { SmoothMode::Light };
-                let target = Target::Smooth { mode, symmetric_rendering: true, preserve_linear_metrics: true };
-                // skrifa's automatic hinter: a third of the cost of running the font's own
-                // TrueType instructions (2 vs 7 ms on a cold first frame of the order form),
-                // the same look, and it also hints fonts that carry no instructions.
-                let options = skrifa::outline::HintingOptions { engine: skrifa::outline::Engine::Auto(None), target };
-                HintingInstance::new(outlines, Size::new(px), LocationRef::default(), options).ok()
-            });
-            let hinter = hinter.as_ref()?;
-            let mut pb = sk::PathBuilder::new();
-            glyph.draw(DrawSettings::hinted(hinter, false), &mut HintedPen { pb: &mut pb, sx, ox, oy }).ok()?;
-            pb.finish()
-        })
+        let cell = hinter(font, px, lcd, outlines);
+        let hinter = cell.get()?.as_ref()?;
+        let mut pb = sk::PathBuilder::new();
+        glyph.draw(DrawSettings::hinted(hinter, false), &mut HintedPen { pb: &mut pb, sx, ox, oy }).ok()?;
+        pb.finish()
     })
 }
 
@@ -274,8 +401,8 @@ impl OutlineBuilder for PathOutline<'_> {
     }
 }
 
-fn rasterize(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> GlyphBitmap {
-    let empty = GlyphBitmap { left: 0, top: 0, w: 0, h: 0, cov: Vec::new(), lcd: false };
+fn rasterize(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> RawGlyph {
+    let empty = RawGlyph { left: 0, top: 0, w: 0, h: 0, cov: Vec::new(), lcd: false };
     let r = text_rendering();
     let lcd = lcd && r.subpixel != Subpixel::None;
     let off = sub as f32 / SUBPX;
@@ -311,7 +438,7 @@ fn rasterize(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> GlyphBitmap {
     let lift = |c: u32| (c + c * (255 - c) * k / (255 * 256)).min(255) as u8;
     if !lcd {
         let cov = pm.data().chunks_exact(4).map(|p| lift(p[3] as u32)).collect();
-        return GlyphBitmap { left, top, w, h, cov, lcd: false };
+        return RawGlyph { left, top, w, h, cov, lcd: false };
     }
     // FreeType's default LCD filter (0x08 0x4D 0x56 0x4D 0x08), over each row's samples.
     const F: [u32; 5] = [8, 77, 86, 77, 8];
@@ -336,17 +463,47 @@ fn rasterize(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> GlyphBitmap {
             cov.extend_from_slice(&ch);
         }
     }
-    GlyphBitmap { left, top, w, h, cov, lcd: true }
+    RawGlyph { left, top, w, h, cov, lcd: true }
 }
 
-fn glyph(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> Arc<GlyphBitmap> {
-    let key = (font, id, (px * 64.0).round() as u32, sub | (lcd as u8) << 7, rendering_bits(&text_rendering()));
+thread_local! {
+    /// Nanoseconds this thread has spent making glyph bitmaps (cache misses: hinting and
+    /// filling an outline), so a frame's rasterising cost can leave them out: they happen
+    /// once per glyph, not once per frame, and a cold first frame would otherwise teach the
+    /// thread policy that its pixels are three times dearer than they are.
+    static GLYPH_MAKE_NS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Nanoseconds this thread has spent making glyph bitmaps so far (see `GLYPH_MAKE_NS`).
+pub(crate) fn glyph_make_ns() -> u64 {
+    GLYPH_MAKE_NS.with(|c| c.get())
+}
+
+fn glyph_key(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> GlyphKey {
+    (font, id, (px * 64.0).round() as u32, sub | (lcd as u8) << 7, rendering_bits(&text_rendering()))
+}
+
+fn glyph(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> GlyphBitmap {
+    let key = glyph_key(font, id, px, sub, lcd);
     if let Some(g) = GLYPHS.read().unwrap().as_ref().and_then(|g| g.get(&key)) {
-        return g.clone();
+        return g.bm.clone();
     }
-    // Rasterised outside the lock (two threads may both make it; the first in stays).
-    let bm = Arc::new(rasterize(font, id, px, sub, lcd));
-    GLYPHS.write().unwrap().get_or_insert_with(HashMap::new).entry(key).or_insert(bm).clone()
+    // Rasterised outside the lock (two threads may both make it; the first in stays, and
+    // only that one's coverage is packed into a slab).
+    let t = Instant::now();
+    let raw = rasterize(font, id, px, sub, lcd);
+    let made = {
+        let mut g = GLYPHS.write().unwrap();
+        match g.get_or_insert_with(HashMap::new).entry(key) {
+            std::collections::hash_map::Entry::Occupied(e) => e.get().bm.clone(),
+            std::collections::hash_map::Entry::Vacant(v) => {
+                let bm = GlyphBitmap { left: raw.left, top: raw.top, w: raw.w, h: raw.h, cov: pack(&raw.cov), lcd: raw.lcd };
+                v.insert(CachedGlyph { bm, shared: std::sync::OnceLock::new() }).bm.clone()
+            }
+        }
+    };
+    GLYPH_MAKE_NS.with(|c| c.set(c.get() + t.elapsed().as_nanos() as u64));
+    made
 }
 
 /// The cached bitmap of glyph `id` of `font` at `px` device pixels (the run's size times the
@@ -354,9 +511,15 @@ fn glyph(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> Arc<GlyphBitmap> {
 /// coverage when `lcd` and this thread's [`TextRendering`] allows it. For other backends (a
 /// GPU glyph atlas) to put the very same pixels on screen as the CPU: draw it with its
 /// top-left at (pen x rounded down + `left()`, baseline rounded + `top()`), multiplying the
-/// text colour's alpha by each coverage value.
+/// text colour's alpha by each coverage value. The same handle every time for a cached
+/// glyph, its coverage the cache's own bytes.
 pub fn glyph_bitmap(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> Arc<GlyphBitmap> {
-    glyph(font, id, px, sub.min(GLYPH_SUBPX as u8 - 1), lcd)
+    let sub = sub.min(GLYPH_SUBPX as u8 - 1);
+    let bm = glyph(font, id, px, sub, lcd);
+    let key = glyph_key(font, id, px, sub, lcd);
+    let shared = GLYPHS.read().unwrap().as_ref().and_then(|g| g.get(&key)).map(|g| g.shared.get_or_init(|| Arc::new(g.bm.clone())).clone());
+    // Not there only if the cache was cleared in between: the bitmap just made will do.
+    shared.unwrap_or_else(|| Arc::new(bm))
 }
 
 /// Cached pictures ([`Canvas::draw_cached`]): per (scope, key), what it was drawn for and
@@ -590,6 +753,54 @@ impl<'a> SkiaCanvas<'a> {
         };
         let Some(r) = sk::Rect::from_xywh(dest.x, dest.y, dest.w, dest.h) else { return };
         self.draw_in_clip(&dev, |pm, t| pm.fill_rect(r, &paint, t, None));
+    }
+
+    /// A shaped run's glyphs at (x, baseline): what [`Canvas::draw_text`] draws, from the
+    /// parts of the run drawing needs (a recording keeps those, not the run: `record::Cmd::Text`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_glyphs(&mut self, font: Font, size: f32, width: f32, glyphs: &[crate::text::Glyph], x: f32, baseline: f32, color: Color) {
+        if glyphs.is_empty() {
+            return;
+        }
+        let t = self.ctm;
+        let line = font.line_height_exact(size);
+        let bounds = t.map_rect(&Rect::new(x - 2.0, baseline - line, width + 4.0, line * 1.5));
+        if bounds.intersect(&self.clip_rect_f()).is_none() {
+            return;
+        }
+        if !t.is_axis_aligned() || (t.sx - t.sy).abs() > 1e-4 || t.sx <= 0.0 {
+            // Rotated or stretched text: fill the outlines as paths.
+            let mut path = Path::new();
+            for g in glyphs {
+                let face = g.font.ttf();
+                let s = size / face.units_per_em() as f32;
+                let mut o = PathOutline { path: &mut path, s, ox: x + g.pen + g.dx, oy: baseline + g.dy };
+                face.outline_glyph(GlyphId(g.id), &mut o);
+            }
+            return self.fill_path(&path, color);
+        }
+        let px = size * t.sx;
+        let by = (t.ty + baseline * t.sy).round() as i32;
+        // The cache is read under one lock for the whole run and its glyphs are blitted
+        // where they lie: no lock and no reference count per glyph, which six threads
+        // drawing text at once would pass back and forth. A glyph not made yet lets go of
+        // the lock, is made (`glyph`), and the run goes on.
+        let (size64, bits, lcd) = ((px * 64.0).round() as u32, rendering_bits(&text_rendering()), (self.lcd_ok as u8) << 7);
+        let mut cache = GLYPHS.read().unwrap();
+        for g in glyphs {
+            let fx = t.tx + (x + g.pen + g.dx) * t.sx;
+            let ix = fx.floor();
+            let sub = (((fx - ix) * SUBPX) as u8).min(SUBPX as u8 - 1);
+            let gy = by + (g.dy * t.sy).round() as i32;
+            if let Some(bm) = cache.as_ref().and_then(|m| m.get(&(g.font, g.id, size64, sub | lcd, bits))).map(|c| &c.bm) {
+                self.blit(bm, ix as i32 + bm.left, gy + bm.top, color);
+                continue;
+            }
+            drop(cache);
+            let bm = glyph(g.font, g.id, px, sub, self.lcd_ok);
+            self.blit(&bm, ix as i32 + bm.left, gy + bm.top, color);
+            cache = GLYPHS.read().unwrap();
+        }
     }
 
     fn blit(&mut self, bm: &GlyphBitmap, ox: i32, oy: i32, c: Color) {
@@ -1040,36 +1251,7 @@ impl Canvas for SkiaCanvas<'_> {
     }
 
     fn draw_text(&mut self, run: &TextRun, x: f32, baseline: f32, color: Color) {
-        if run.glyphs.is_empty() {
-            return;
-        }
-        let t = self.ctm;
-        let line = run.font.line_height_exact(run.size);
-        let bounds = t.map_rect(&Rect::new(x - 2.0, baseline - line, run.width + 4.0, line * 1.5));
-        if bounds.intersect(&self.clip_rect_f()).is_none() {
-            return;
-        }
-        if !t.is_axis_aligned() || (t.sx - t.sy).abs() > 1e-4 || t.sx <= 0.0 {
-            // Rotated or stretched text: fill the outlines as paths.
-            let mut path = Path::new();
-            for g in &run.glyphs {
-                let face = g.font.ttf();
-                let s = run.size / face.units_per_em() as f32;
-                let mut o = PathOutline { path: &mut path, s, ox: x + g.pen + g.dx, oy: baseline + g.dy };
-                face.outline_glyph(GlyphId(g.id), &mut o);
-            }
-            return self.fill_path(&path, color);
-        }
-        let px = run.size * t.sx;
-        let by = (t.ty + baseline * t.sy).round() as i32;
-        for g in &run.glyphs {
-            let fx = t.tx + (x + g.pen + g.dx) * t.sx;
-            let ix = fx.floor();
-            let sub = (((fx - ix) * SUBPX) as u8).min(SUBPX as u8 - 1);
-            let bm = glyph(g.font, g.id, px, sub, self.lcd_ok);
-            let gy = by + (g.dy * t.sy).round() as i32;
-            self.blit(&bm, ix as i32 + bm.left, gy + bm.top, color);
-        }
+        self.draw_glyphs(run.font, run.size, run.width, &run.glyphs, x, baseline, color);
     }
 
     fn draw_image(&mut self, image: &Image, dest: Rect) {
@@ -1193,40 +1375,128 @@ const APRON: i32 = 2;
 
 thread_local! {
     /// A band's pixels on the thread drawing it (an apron's rows above and below included).
+    /// From the process heap, like any `Vec`: tried from the system's pages directly
+    /// (`VirtualAlloc`) and from a heap of their own, the same frames were 0.05 to 0.1 ms
+    /// slower (the form's full repaint 0.72 -> 0.82 ms, the motion lab at 1366x768 3.65 ->
+    /// 3.75), for no memory gained once the heap is trimmed when idle ([`compact_heap`]).
     static BAND_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Frees what a rasterising worker keeps between frames (the pool calls it once the
-/// worker has been idle a while): its band buffer, the stroke rows and hinting state.
-/// The shared glyph cache stays.
+/// Frees what a rasterising thread keeps between frames: its band buffer, the stroke rows
+/// and font outlines, then compacts the process heap. The pool calls it on a worker idle for
+/// [`crate::pool::IDLE_TRIM`]; the window calls it on its own thread when the app has sat
+/// still as long ([`trim_caller_thread`]). The shared glyph cache stays.
 fn trim_raster_thread() {
     BAND_SCRATCH.with(|s| *s.borrow_mut() = Vec::new());
     OUTLINES.with(|o| o.borrow_mut().clear());
-    HINTERS.with(|h| h.borrow_mut().clear());
     crate::stroke::trim_thread();
-    // Freed blocks stay committed in the process heap until it is compacted; idle, the
-    // cost (well under a millisecond) is nobody's frame.
+    compact_heap();
+}
+
+/// Gives the heap's unused memory back to the system: idle, the cost (well under a
+/// millisecond) is nobody's frame. Freed blocks stay committed until the heap is compacted,
+/// and the small-block buckets each thread filled during a busy frame stay cached, thread
+/// by thread, until the heap is told the process has gone quiet (`HeapOptimizeResources`,
+/// what Windows does itself to a suspended app; without it each raster thread that had
+/// drawn left about 0.1 MB committed after it exited).
+fn compact_heap() {
     #[cfg(windows)]
     unsafe {
-        use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapCompact};
+        use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapCompact, HeapOptimizeResources, HeapSetInformation};
+        // HEAP_OPTIMIZE_RESOURCES_INFORMATION { Version: 1 (the current one), Flags: 0 }.
+        let info = [1u32, 0u32];
+        HeapSetInformation(std::ptr::null_mut(), HeapOptimizeResources, info.as_ptr() as *const _, std::mem::size_of_val(&info));
         HeapCompact(GetProcessHeap(), 0);
     }
 }
 
+/// Frees the calling thread's rasterising buffers (what [`trim_raster_thread`] frees on a
+/// worker) and the shared hinting state (made again, in tens of microseconds, by the next
+/// glyph not yet in the cache), and compacts the heap: for the window's thread once the app
+/// has been still for [`crate::pool::IDLE_TRIM`]. Costs well under a millisecond; the next
+/// frame grows the buffers again.
+pub fn trim_caller_thread() {
+    *HINTING.write().unwrap() = None;
+    DAMAGE_SCRATCH.with(|s| *s.borrow_mut() = Vec::new());
+    trim_raster_thread();
+}
+
+/// Rasterising work a thread must have to be worth waking: a large frame estimated at up
+/// to this many milliseconds of it is drawn on the calling thread alone, one up to twice
+/// it on two threads, and so on up to the pool's size. A tenth of a millisecond: what it
+/// takes a sleeping thread to wake and start drawing (measured: the first of five woken
+/// threads draws after 0.07 ms, the last after 0.11). With less than that to do, a thread
+/// arrives when the others have nearly finished; with more, it makes the frame quicker,
+/// and quicker is the rule: threads cost nothing once the app is still, they exit
+/// ([`crate::pool::IDLE_EXIT`]). A motion-lab panel alone at 1080p (0.7 to 2 ms of work)
+/// takes every core; only a repaint that is nearly all flat fill stays on one thread.
+/// `HYPERPANE_SLICE_MS` overrides it (a huge value: never a thread; 2: the first round-4
+/// policy, a thread per 2 ms).
+pub const THREAD_SLICE_MS: f32 = 0.1;
+
+static SLICE_OVERRIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Sets the per-thread slice ([`THREAD_SLICE_MS`]) for this process, over the constant and
+/// `HYPERPANE_SLICE_MS`: a tiny value puts every large frame on every core, a huge one
+/// keeps every frame on the calling thread; `None` goes back to the default.
+pub fn set_thread_slice_ms(ms: Option<f32>) {
+    SLICE_OVERRIDE.store(ms.filter(|v| *v > 0.0).map_or(0, f32::to_bits), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn thread_slice_ms() -> f32 {
+    let over = SLICE_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed);
+    if over != 0 {
+        return f32::from_bits(over);
+    }
+    static S: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var("HYPERPANE_SLICE_MS").ok().and_then(|s| s.parse().ok()).filter(|v: &f32| *v > 0.0).unwrap_or(THREAD_SLICE_MS))
+}
+
+/// Threads for a frame repainting `area` device pixels, from the cost per pixel learned so
+/// far. None known (the first large frame): every thread, since that frame is the dearest
+/// an app draws (it makes its glyphs) and the one the user waits for.
+fn threads_for(ui: &Ui, area: u64, max: usize) -> usize {
+    let cost = ui.raster_cost.get();
+    if cost <= 0.0 {
+        return max;
+    }
+    let est_ms = area as f32 * cost / 1.0e6;
+    ((est_ms / thread_slice_ms()).ceil() as usize).clamp(1, max)
+}
+
+/// Folds a frame's rasterising thread time over the `area` it repainted into the learned
+/// cost per pixel. A dearer frame is believed at once and a cheaper one by half, so the
+/// estimate errs towards threads: a thread woken for little costs the frame microseconds,
+/// a dear frame left on one thread costs it milliseconds.
+fn learn_cost(ui: &Ui, area: u64, raster_ns: f64) {
+    if area == 0 {
+        return;
+    }
+    let now = (raster_ns / area as f64) as f32;
+    let old = ui.raster_cost.get();
+    ui.raster_cost.set(if now >= old { now } else { 0.5 * old + 0.5 * now });
+}
+
 /// Paints several device rectangles of a `w`×`h` target, each as [`render_rect`] would, but
 /// large damage is recorded once per rectangle ([`crate::record`]) and rasterised in bands on
-/// every core ([`crate::pool`]). The pixels are those of a direct repaint: a band makes the
-/// same drawing calls into a smaller target (what a partial repaint already is), and a path
-/// crossing a band boundary is rasterised whole, once, and copied into the bands, because
-/// tiny-skia's anti-aliasing shifts where a cut path's edge lands. Each paint node's
-/// rasterising time, summed over bands and cores and divided by the cores (its share of the wall time), is added to its cost for the layer
-/// policy.
+/// as many threads as make it quicker ([`crate::pool`], [`THREAD_SLICE_MS`]): the pixels
+/// repainted times the rasterising cost per pixel learned from the large frames before
+/// give its work, and every tenth of a millisecond of it is a thread, so all but the
+/// flattest frames take every core (the first one too, which has no cost to go by). A frame
+/// that cheap is replayed on the calling thread alone, which wakes nobody: a full repaint
+/// straight into the target, anything smaller through bands in this thread's band buffer.
+/// The pixels are those of a direct repaint: a band makes
+/// the same drawing calls into a smaller target (what a partial repaint already is), and a
+/// path crossing a band boundary is rasterised whole, once, and copied into the bands,
+/// because tiny-skia's anti-aliasing shifts where a cut path's edge lands. Each paint node's
+/// rasterising time, summed over bands and threads and divided by the threads (its share of
+/// the wall time), is added to its cost for the layer policy.
 #[allow(clippy::too_many_arguments)]
 pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i32, i32, i32)], scale: f32, swap_rb: bool, scratch: &mut Vec<u8>) {
     use crate::record::{replay, Recorder, Slot};
     let area: u64 = rects.iter().map(|r| ((r.2 - r.0).max(0) as u64) * ((r.3 - r.1).max(0) as u64)).sum();
-    let threads = crate::pool::threads();
-    if threads == 1 || area < PARALLEL_MIN_PX {
+    let max_threads = crate::pool::threads();
+    if max_threads == 1 || area < PARALLEL_MIN_PX {
         for &r in rects {
             render_rect(ui, target, w, h, r, scale, swap_rb, scratch);
         }
@@ -1235,12 +1505,8 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     // `HYPERPANE_TRACE=1`: one line per frame on stderr with where the time went.
     let trace = std::env::var_os("HYPERPANE_TRACE").is_some();
     let t_start = Instant::now();
-    // Record each rectangle (the app's paint closures run here, once, as before), split it
-    // into bands, and find the path commands that cross a band boundary.
+    // Record each rectangle (the app's paint closures run here, once, as before).
     let mut recordings = Vec::with_capacity(rects.len());
-    let mut rasters: Vec<Vec<Slot>> = Vec::with_capacity(rects.len());
-    let mut band_jobs: Vec<(usize, (i32, i32, i32, i32))> = Vec::new();
-    let mut path_jobs: Vec<(usize, usize, f32)> = Vec::new();
     for &(l, t, r, b) in rects {
         let (rw, rh) = ((r - l).max(0) as u32, (b - t).max(0) as u32);
         if rw == 0 || rh == 0 {
@@ -1249,13 +1515,28 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
         let region = Rect::new(l as f32 / scale, t as f32 / scale, rw as f32 / scale, rh as f32 / scale);
         let mut rec = Recorder::new(Transform::scale(scale, scale), (l, t, r, b), swap_rb);
         ui.paint(&mut rec, region);
-        let rec = rec.finish();
+        recordings.push((rec.finish(), (l, t, r, b)));
+    }
+    // How many threads the frame is worth: its pixels times the cost per pixel learned so far.
+    let threads = threads_for(ui, area, max_threads);
+    let t_recorded = Instant::now();
+    // Split each rectangle into bands and find the path commands that cross a band boundary.
+    // On one thread the bands are drawn in turn on the caller (the pool runs them inline),
+    // the same pixels either way; a rectangle the size of the target is then one band drawn
+    // straight into it, with no band buffer and no copy.
+    let mut rasters: Vec<Vec<Slot>> = Vec::with_capacity(recordings.len());
+    let mut band_jobs: Vec<(usize, (i32, i32, i32, i32))> = Vec::new();
+    let mut path_jobs: Vec<(usize, usize, f32)> = Vec::new();
+    let recordings: Vec<crate::record::Recording> = recordings
+        .into_iter()
+        .enumerate()
+        .map(|(k, (rec, (l, t, r, b)))| {
+        let (rw, rh) = ((r - l) as u32, (b - t) as u32);
         // About six bands per thread, none under 48 rows: enough to balance a dear panel,
         // not so many that replaying the list per band costs more than it saves.
-        let n = (rh as usize / 48).clamp(1, threads * 6);
+        let n = if threads == 1 && rw == w && rh == h { 1 } else { (rh as usize / 48).clamp(1, threads * 6) };
         let cuts = band_cuts((l, t, r, b), n, &rec.ops);
         let bands: Vec<(i32, i32, i32, i32)> = cuts.windows(2).map(|c| (l, c[0], r, c[1])).collect();
-        let k = recordings.len();
         // The band holding device row y: the last cut at or above it.
         let band_of = |y: f32| cuts[1..n].partition_point(|&c| (c as f32) <= y);
         // A rounded rectangle crossing bands only through its straight sides is exact band
@@ -1277,10 +1558,10 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
             }
         }
         rasters.push(slots);
-        recordings.push(rec);
         band_jobs.extend(bands.into_iter().map(|band| (k, band)));
-    }
-    let t_recorded = Instant::now();
+        rec
+        })
+        .collect();
     // One run: the crossing paths first, the biggest first (a big path is the frame's longest
     // job, so it starts at once), then the bands; a band that reaches a path still being
     // rasterised waits for it, one not started yet it makes itself. Bands are ordered by the
@@ -1301,14 +1582,17 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     let recordings = Arc::new(recordings);
     let rasters = Arc::new(rasters);
     let times: Arc<std::sync::Mutex<Vec<(u64, f32)>>> = Arc::default();
+    // Thread time of every job, summed: the frame's rasterising cost on one thread.
+    let raster_ns = Arc::new(std::sync::atomic::AtomicU64::new(0));
     // With the trace: each job's (kind, index, start ms, end ms, thread, ms waited).
     let jobs_trace: Arc<std::sync::Mutex<Vec<(char, usize, f64, f64, String, f32)>>> = Arc::default();
     let out = Arc::new(Target(target.as_mut_ptr(), target.len()));
     let (jobs, paths) = (Arc::new(band_jobs), Arc::new(path_jobs));
-    let (recs, ras, tms, jobs_, paths_, jtr) = (recordings.clone(), rasters.clone(), times.clone(), jobs.clone(), paths.clone(), jobs_trace.clone());
+    let (recs, ras, tms, jobs_, paths_, jtr, rns) = (recordings.clone(), rasters.clone(), times.clone(), jobs.clone(), paths.clone(), jobs_trace.clone(), raster_ns.clone());
     crate::pool::on_idle(trim_raster_thread);
-    crate::pool::run(n_paths + jobs.len(), move |i| {
+    crate::pool::run_on(threads, n_paths + jobs.len(), move |i| {
         let t0 = Instant::now();
+        let glyphs0 = glyph_make_ns();
         let mut waited = 0.0f32;
         let (jobs, paths) = (&jobs_, &paths_);
         if i < n_paths {
@@ -1316,7 +1600,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
             let rec = &recs[k];
             set_text_rendering_local(rec.text);
             let op = &rec.ops[j];
-            ras[k][j].get_or_make(op, swap_rb);
+            ras[k][j].get_or_make(op, &rec.glyphs, swap_rb);
             if op.node != 0 {
                 tms.lock().unwrap().push((op.node, t0.elapsed().as_secs_f32() * 1000.0));
             }
@@ -1328,6 +1612,15 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
             let (aw, ah) = ((r - l) as u32, (ab - at) as u32);
             let (tw, th) = ((r - l) as u32, (b - t) as u32);
             let mut node_ms = Vec::new();
+            if l == 0 && at == 0 && aw == w && ah == h {
+                // The whole target in one band (one thread, a full repaint): drawn in place.
+                // No other job touches the target then: the rectangles are disjoint and this
+                // one covers it.
+                let pixels = unsafe { std::slice::from_raw_parts_mut(out.0, out.1) };
+                let pm = sk::PixmapMut::from_bytes(pixels, w, h).expect("target");
+                let mut c = SkiaCanvas::new(pm, Transform::scale(scale, scale), swap_rb);
+                replay(rec, &ras[k], swap_rb, &mut c, Rect::new(0.0, 0.0, w as f32, h as f32), &mut node_ms, &mut waited);
+            } else {
             BAND_SCRATCH.with(|s| {
                 let mut s = s.borrow_mut();
                 s.clear();
@@ -1347,10 +1640,12 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
                     unsafe { std::ptr::copy_nonoverlapping(s.as_ptr().add((oy + y) * row), out.0.add(d), row) };
                 }
             });
+            }
             if !node_ms.is_empty() {
                 tms.lock().unwrap().extend(node_ms);
             }
         }
+        rns.fetch_add((t0.elapsed().as_nanos() as u64).saturating_sub(glyph_make_ns() - glyphs0), std::sync::atomic::Ordering::Relaxed);
         if trace {
             let ms = |t: Instant| (t - t_recorded).as_secs_f64() * 1000.0;
             let name = std::thread::current().name().map(|n| n.trim_start_matches("hyperpane-raster-").to_string()).unwrap_or_else(|| "?".into());
@@ -1363,9 +1658,12 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     for (id, ms) in times.lock().unwrap().drain(..) {
         ui.add_paint_ms(id as usize, ms / threads as f32);
     }
+    // The time waited for whole paths is thread time too, but not work: a wider frame
+    // would wait as much. Close enough for sizing; the trace shows the waiting apart.
+    learn_cost(ui, area, raster_ns.load(std::sync::atomic::Ordering::Relaxed) as f64);
     if trace {
         let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
-        eprintln!("render_rects: {area} px, {n_ops} ops, {n_paths} whole paths, {n_bands} bands on {threads} threads: record {:.2} ms, raster {:.2} ms", ms(t_start, t_recorded), ms(t_recorded, Instant::now()));
+        eprintln!("render_rects: {area} px, {n_ops} ops, {n_paths} whole paths, {n_bands} bands on {threads} of {max_threads} threads (cost {:.1} ns/px): record {:.2} ms, raster {:.2} ms", ui.raster_cost.get(), ms(t_start, t_recorded), ms(t_recorded, Instant::now()));
         // `HYPERPANE_TRACE=jobs`: every job, longest first, and what each thread did.
         if std::env::var("HYPERPANE_TRACE").is_ok_and(|v| v == "jobs") {
             let mut j = jobs_trace.lock().unwrap();
@@ -1391,10 +1689,13 @@ pub fn repaint_damage(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize, u
     r
 }
 
+thread_local! {
+    /// [`repaint_damage`]'s partial-repaint scratch (the window keeps its own), freed by
+    /// [`trim_caller_thread`].
+    static DAMAGE_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
 fn repaint_damage_inner(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize, u64) {
-    thread_local! {
-        static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-    }
     let t0 = Instant::now();
     ui.layout();
     let damage = crate::damage::merge(ui.take_damage(), crate::damage::MAX_RECTS);
@@ -1402,7 +1703,7 @@ fn repaint_damage_inner(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize,
     let rects: Vec<(i32, i32, i32, i32)> = damage.iter().map(|r| device_rect(r, scale, w as i32, h as i32)).collect();
     let px = rects.iter().map(|dev| ((dev.2 - dev.0).max(0) * (dev.3 - dev.1).max(0)) as u64).sum();
     let t1 = Instant::now();
-    SCRATCH.with(|s| render_rects(ui, pm.data_mut(), w, h, &rects, scale, false, &mut s.borrow_mut()));
+    DAMAGE_SCRATCH.with(|s| render_rects(ui, pm.data_mut(), w, h, &rects, scale, false, &mut s.borrow_mut()));
     if std::env::var_os("HYPERPANE_TRACE").is_some() {
         let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
         eprintln!("repaint_damage: layout+merge {:.2} ms, render {:.2} ms, {} rects", ms(t0, t1), ms(t1, Instant::now()), rects.len());
@@ -1453,9 +1754,10 @@ mod tests {
         assert!(bm.coverage().iter().any(|&c| c == 255), "a 14 px H has solid pixels");
         assert!(bm.top() < 0 && bm.top() + bm.height() >= 0, "the H stands on the baseline: top {} height {}", bm.top(), bm.height());
         assert!(glyph_cache_len() >= before + 1);
-        assert!(Arc::ptr_eq(&bm, &glyph(g.font, g.id, 14.0, 0, false)), "the same entry, not a copy");
+        assert!(Arc::ptr_eq(&bm, &glyph_bitmap(g.font, g.id, 14.0, 0, false)), "the same handle every time");
+        assert!(std::ptr::eq(bm.coverage().as_ptr(), glyph(g.font, g.id, 14.0, 0, false).coverage().as_ptr()), "the cache's bytes, not a copy");
         // Out-of-range sub-pixel offsets clamp rather than make a new key.
-        assert!(Arc::ptr_eq(&glyph_bitmap(g.font, g.id, 14.0, 9, false), &glyph(g.font, g.id, 14.0, 3, false)));
+        assert!(std::ptr::eq(glyph_bitmap(g.font, g.id, 14.0, 9, false).coverage().as_ptr(), glyph(g.font, g.id, 14.0, 3, false).coverage().as_ptr()));
     }
 
     #[test]

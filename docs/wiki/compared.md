@@ -100,7 +100,7 @@ flowchart LR
 | PDF from the same drawing | No | No | Yes (`Canvas` → krilla) |
 | Platforms | macOS, Linux, Windows | Desktop, mobile, web, embedded | Windows (others planned) |
 | First paint, this PC | 582 ms | 558 ms | **≈390 ms from outside (the floor); 86 ms in-process** |
-| Private memory | ≈104 MB | 10.1 MB | **7.0 MB** |
+| Private memory | ≈104 MB | 10.1 MB | **7.4 MB** |
 | .exe | — | 19 MB | **2.0 MB** |
 | Licence | Apache-2.0 | GPLv3 / royalty-free with conditions / paid | parts permissive; own licence to choose |
 

@@ -132,8 +132,9 @@ pub struct Label {
     pub run: TextRun,
     /// When the text is wider than its box ([`Ellipsis::End`] unless set).
     pub ellipsis: Ellipsis,
-    /// The shortened run last drawn: (box width, full text, shortened run).
-    fitted: RefCell<Option<(f32, String, TextRun)>>,
+    /// The shortened run last drawn: (box width, full text, shortened run). Boxed: most
+    /// labels never need one, and it would otherwise be the largest part of every node.
+    fitted: RefCell<Option<Box<(f32, String, TextRun)>>>,
 }
 
 impl Label {
@@ -156,10 +157,10 @@ impl Label {
         if self.run.width <= width + 0.5 || self.ellipsis == Ellipsis::None {
             return Shown::Whole(&self.run);
         }
-        let fresh = matches!(&*self.fitted.borrow(), Some((w, t, _)) if (*w - width).abs() < 0.01 && *t == self.run.text);
+        let fresh = matches!(&*self.fitted.borrow(), Some(f) if (f.0 - width).abs() < 0.01 && f.1 == self.run.text);
         if !fresh {
             let run = fit(self.font, self.size, &self.run, width, self.ellipsis);
-            *self.fitted.borrow_mut() = Some((width, self.run.text.clone(), run));
+            *self.fitted.borrow_mut() = Some(Box::new((width, self.run.text.clone(), run)));
         }
         Shown::Fitted(Ref::map(self.fitted.borrow(), |f| &f.as_ref().unwrap().2))
     }
@@ -824,6 +825,10 @@ pub struct Ui {
     pub(crate) render: std::collections::HashMap<Id, crate::layers::Render>,
     /// CPU milliseconds each paint node took in the frame being drawn.
     paint_ms: RefCell<std::collections::HashMap<Id, f32>>,
+    /// Nanoseconds of rasterising thread time per repainted device pixel, learned from the large
+    /// frames drawn so far (zero until one was); sizes the next frame's thread count
+    /// ([`crate::skia::render_rects`]).
+    pub(crate) raster_cost: std::cell::Cell<f32>,
     /// Each paint node's last frames and where it stands ([`crate::layers`]).
     tracks: std::collections::HashMap<Id, crate::layers::Track>,
     /// The frame budget and the GPU device, for the layer policy.
@@ -898,7 +903,7 @@ impl CaptionNames {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -1386,6 +1391,24 @@ impl Ui {
     /// How many nodes are alive (for tests and memory checks).
     pub fn live_nodes(&self) -> usize {
         self.nodes.len() - self.free.len()
+    }
+
+    /// Gives back the room the node list grew ahead of itself: a `Vec` doubles when full, so
+    /// a tree of 2,563 nodes sits in room for 4,096 (0.36 MB unused at 248 bytes a node).
+    /// Keeps an eighth spare, so the nodes added next (a row, a dialog) cost no copy, and
+    /// does nothing while less than a quarter is unused. The copy it makes (a tenth of a
+    /// millisecond per megabyte of nodes) is why it is not done while the tree is built:
+    /// the window calls it once the app has been still for a second, an app without a
+    /// window (a test, a server drawing pictures) may call it after building.
+    pub fn shrink(&mut self) {
+        let n = self.nodes.len();
+        if self.nodes.capacity() > n + n / 4 {
+            self.nodes.shrink_to(n + n / 8);
+        }
+        let f = self.free.len();
+        if self.free.capacity() > 2 * f + 16 {
+            self.free.shrink_to(f + f / 8);
+        }
     }
     pub fn row(&mut self, parent: Id, style: Style) -> Id {
         self.add(parent, Kind::Row, style)
@@ -3356,6 +3379,50 @@ fn draw_icon(c: &mut dyn Canvas, r: Rect, icon: Icon, color: Color) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A node is a `Vec` slot: its size is paid by every node, used or not (and up to twice
+    /// over, in the vector's spare capacity). The budget is what fits in four cache lines;
+    /// the sizes are printed (`--nocapture`) so a growth is easy to place.
+    #[test]
+    fn a_node_fits_in_four_cache_lines() {
+        use std::mem::size_of;
+        for (name, size) in [
+            ("Node", size_of::<Node>()),
+            ("Kind", size_of::<Kind>()),
+            ("Style", size_of::<Style>()),
+            ("Label", size_of::<Label>()),
+            ("Button", size_of::<Button>()),
+            ("Paragraph", size_of::<Paragraph>()),
+            ("Toggle", size_of::<Toggle>()),
+            ("Swatch", size_of::<Swatch>()),
+            ("TextRun", size_of::<TextRun>()),
+            ("Glyph", size_of::<crate::text::Glyph>()),
+            ("Field (boxed)", size_of::<Field>()),
+            ("Choice (boxed)", size_of::<Choice>()),
+        ] {
+            println!("{name:14} {size:4} bytes");
+        }
+        assert!(size_of::<Node>() <= 256, "Node is {} bytes", size_of::<Node>());
+    }
+
+    #[test]
+    fn shrink_gives_back_the_node_list_s_spare_room_and_keeps_some() {
+        let mut ui = Ui::new(Theme::neutral(crate::text::tests::tab()));
+        let col = ui.column(ui.root, Style::new());
+        let ids: Vec<Id> = (0..2600).map(|_| ui.column(col, Style::new())).collect();
+        let (n, before) = (ui.nodes.len(), ui.nodes.capacity());
+        assert!(before >= 4096, "a Vec doubles: {before}");
+        ui.shrink();
+        let after = ui.nodes.capacity();
+        assert!(after >= n + n / 8 && after < n + n / 4, "an eighth spare: {after} for {n}");
+        // Nothing moved as far as the tree can tell, and adding goes on without a copy.
+        assert!(ids.iter().all(|&id| ui.nodes[id].parent == Some(col)));
+        ui.column(col, Style::new());
+        assert_eq!(ui.nodes.capacity(), after);
+        // Little to give back: left alone.
+        ui.shrink();
+        assert_eq!(ui.nodes.capacity(), after);
+    }
 
     struct NoClip;
     impl Clipboard for NoClip {

@@ -71,7 +71,10 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   `Ctx::hwnd()`. New key: `Key::Insert`.
 - **Changing the tree:** `Ui::insert(parent, index, kind, style)`, `Ui::remove(id)`,
   `Ui::clear(parent)`, `Ui::move_child(parent, from, to)`, `Ui::index_in_parent(id)`,
-  `Ui::live_nodes()`; removed slots are reused.
+  `Ui::live_nodes()`; removed slots are reused. `Ui::shrink()` gives back the node
+  list's spare room (a `Vec` doubles as it grows: 0.36 MB unused at 2,563 nodes), keeping
+  an eighth; the window calls it once the app has been still for a second, an app without
+  a window may call it after building.
 - **Styling and fields:** `Style::clickable()` (a row or column reports `Clicked`),
   `Field::placeholder(text, color)`, `Field::focus_ring` (a ring around the field from
   outside), `Ui::set_color`, `Ui::set_border`, `Ui::focused_input()`. Long labels are clipped
@@ -92,8 +95,10 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   `scroll_to_row`, `virtual_rows` (pooled row ids and their items).
 - Focusable: Up, Down, Page Up/Down, Home, End select (`Changed(list)`); Enter and a double
   click send `Submit(list)`; a click selects. Rows should not contain focusable widgets.
-- Measured (ledger sample): 143 nodes and 9.7 MB for a million rows; a scroll step
-  1.2–1.6 ms; jump to the end 1.2–2.4 ms.
+- Measured (ledger sample, `out/ledger.jsonl` rows 32-37): 143 nodes for a million rows;
+  13.3 MB of private memory while scrolling and 10.0 MB left alone (the raster threads and
+  their buffers given back); a scroll step 0.89 ms, Page Down 1.0 ms, a jump to the end
+  1.1 ms.
 - `damage::merge(rects, damage::MAX_RECTS)`: the window's merge, for headless tests.
 
 ## Multi-line text (a600398)

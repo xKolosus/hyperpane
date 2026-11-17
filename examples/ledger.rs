@@ -3,7 +3,10 @@
 //! `--rows N` (default 100000), `--dark`. `--bench` runs headless (no window) and appends
 //! one JSON line to `out/ledger.jsonl`: building the screen, nodes, memory, a full repaint,
 //! scrolling (wheel steps and Page Down: layout + repainting the damage), jumping to the
-//! end, filtering and sorting.
+//! end, filtering and sorting; then the memory once left alone (`idle_private_mb`: the
+//! raster threads gone, `idle_after_ms` later, and the idle trimming a window does); and,
+//! like every bench row, the machine's other load, the raster threads and the display's
+//! refresh rate.
 #![windows_subsystem = "windows"]
 
 #[path = "common/ledger.rs"]
@@ -60,6 +63,7 @@ fn frame(ui: &mut Ui, pm: &mut tiny_skia::Pixmap) -> f64 {
 }
 
 fn bench(n: u32) {
+    let load = screen::Load::start();
     let mem0 = private_mb();
     let t = Instant::now();
     let (mut ui, ids, data) = ledger::build(n, &screen::LIGHT);
@@ -107,10 +111,22 @@ fn bench(n: u32) {
     ledger::handle(&mut ui, &ids, &data, UiEvent::Changed(ids.sort));
     frame(&mut ui, &mut pm);
     let sort_ms = t.elapsed().as_secs_f64() * 1000.0;
+    // Left alone, as a window is once its last frame is a second old: the raster threads
+    // trim and then exit (the longer they drew, the later), and the window's thread gives
+    // back the node list's spare room, its buffers and the heap's slack. The pixmap stays:
+    // it stands for the window's back buffer.
+    let t = Instant::now();
+    while hyperpane::pool::live() > 0 && t.elapsed().as_secs() < 15 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let idle_after_ms = t.elapsed().as_secs_f64() * 1000.0;
+    ui.shrink();
+    hyperpane::skia::trim_caller_thread();
+    let mem_idle = private_mb();
     let commit = env!("HYPERPANE_COMMIT");
     let line = format!(
-        "{{\"bench\":\"hyperpane-ledger 1\",\"commit\":\"{commit}\",\"rows\":{n},\"build_ms\":{build_ms:.2},\"nodes\":{nodes},\"private_mb_after_build\":{:.1},\"private_mb_grown\":{:.1},\"full_repaint_ms\":{full_ms:.2},\"wheel_frame_median_ms\":{:.3},\"wheel_frame_max_ms\":{:.3},\"page_down_frame_median_ms\":{:.3},\"end_jump_ms\":{end_ms:.2},\"filter_keystroke_median_ms\":{:.2},\"filter_shown\":{shown},\"sort_by_amount_ms\":{sort_ms:.1}}}",
-        mem_scrolled, mem_scrolled - mem0, median(wheel.clone()), wheel.iter().cloned().fold(0.0, f64::max), median(pages), median(filter_ms)
+        "{{\"bench\":\"hyperpane-ledger 1\",\"commit\":\"{commit}\",\"rows\":{n},\"build_ms\":{build_ms:.2},\"nodes\":{nodes},\"private_mb_after_build\":{:.1},\"private_mb_grown\":{:.1},\"full_repaint_ms\":{full_ms:.2},\"wheel_frame_median_ms\":{:.3},\"wheel_frame_max_ms\":{:.3},\"page_down_frame_median_ms\":{:.3},\"end_jump_ms\":{end_ms:.2},\"filter_keystroke_median_ms\":{:.2},\"filter_shown\":{shown},\"sort_by_amount_ms\":{sort_ms:.1},\"idle_private_mb\":{mem_idle:.2},\"idle_after_ms\":{idle_after_ms:.0},\"threads_peak\":{},\"workers_spawned\":{},{}}}",
+        mem_scrolled, mem_scrolled - mem0, median(wheel.clone()), wheel.iter().cloned().fold(0.0, f64::max), median(pages), median(filter_ms), hyperpane::pool::peak_threads(), hyperpane::pool::spawned(), load.fields()
     );
     let _ = std::fs::create_dir_all("out");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("out/ledger.jsonl") {

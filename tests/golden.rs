@@ -306,6 +306,16 @@ fn leftovers(name: &str, pm: &tiny_skia::Pixmap, full: &tiny_skia::Pixmap) -> us
 /// differently.
 #[test]
 fn partial_repaints_match_full_repaints() {
+    // Once with every large frame on the calling thread alone (the bands drawn in turn, a
+    // full repaint in place), once as the thread policy decides: on every core here.
+    for slice in [Some(1.0e6), None] {
+        hyperpane::skia::set_thread_slice_ms(slice);
+        partial_repaints_match_full_repaints_once();
+    }
+    hyperpane::skia::set_thread_slice_ms(None);
+}
+
+fn partial_repaints_match_full_repaints_once() {
     let (mut ui, ids, mut data) = screen::build(24);
     ui.size = (1366.0, 768.0);
     let (_, mut pm) = render_offscreen(&mut ui, 1366, 768, 1.0);

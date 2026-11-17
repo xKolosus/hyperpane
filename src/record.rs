@@ -11,7 +11,7 @@
 
 use crate::canvas::{Canvas, Color, Fill, Image, Path, Rect, Transform};
 use crate::skia::{self, Clip, SkiaCanvas, TextRendering};
-use crate::text::TextRun;
+use crate::text::{Font, Glyph, TextRun};
 use std::sync::Arc;
 use std::time::Instant;
 use tiny_skia as sk;
@@ -30,7 +30,9 @@ pub(crate) enum Cmd {
     Line(f32, f32, f32, f32, Color, f32),
     FillPath(Path, Fill),
     StrokePath(Path, Fill, f32),
-    Text(TextRun, f32, f32, Color),
+    /// A run of text: its glyphs are `Recording::glyphs[glyphs]`, the rest is what drawing
+    /// needs of the run (font, size, width), then x, baseline and colour.
+    Text { font: Font, size: f32, width: f32, glyphs: std::ops::Range<u32>, x: f32, baseline: f32, color: Color },
     /// A premultiplied image, scaled into the rectangle.
     Image(Arc<sk::Pixmap>, Rect),
     /// A cached picture at a device position.
@@ -55,6 +57,11 @@ pub(crate) struct Op {
 
 pub(crate) struct Recording {
     pub ops: Vec<Op>,
+    /// Every text command's glyphs, one after the other: one buffer for the recording, where
+    /// a copy of each run (its own `Vec`) was an allocation per text command per frame. Not
+    /// shared with the tree's runs: `TextRun::glyphs` is a public `Vec`, and a run handed
+    /// to `draw_text` may be a temporary (a shortened label, a chart's axis value).
+    pub glyphs: Vec<Glyph>,
     /// The window thread's text settings, for the replaying threads.
     pub text: TextRendering,
 }
@@ -65,6 +72,7 @@ const ALWAYS: Rect = Rect { x: -1.0e9, y: -1.0e9, w: 2.0e9, h: 2.0e9 };
 /// culls and how it resolves cached pictures is what direct drawing would do.
 pub(crate) struct Recorder {
     ops: Vec<Op>,
+    glyphs: Vec<Glyph>,
     ctm: Transform,
     clip: Clip,
     stack: Vec<(Transform, Clip)>,
@@ -76,11 +84,11 @@ impl Recorder {
     /// `base` maps logical pixels to the target's device pixels; `clip` is the rectangle
     /// being repainted, in device pixels.
     pub fn new(base: Transform, clip: Clip, swap_rb: bool) -> Recorder {
-        Recorder { ops: Vec::with_capacity(1024), ctm: base, clip, stack: Vec::new(), swap: swap_rb, scope: 0 }
+        Recorder { ops: Vec::with_capacity(1024), glyphs: Vec::new(), ctm: base, clip, stack: Vec::new(), swap: swap_rb, scope: 0 }
     }
 
     pub fn finish(self) -> Recording {
-        Recording { ops: self.ops, text: skia::text_rendering() }
+        Recording { ops: self.ops, glyphs: self.glyphs, text: skia::text_rendering() }
     }
 
     fn clip_f(&self) -> Rect {
@@ -234,13 +242,16 @@ impl Canvas for Recorder {
         if b.intersect(&self.clip_f()).is_none() {
             return;
         }
-        // The glyphs and metrics are all drawing needs; the string is not copied.
-        let run = TextRun { font: run.font, size: run.size, text: String::new(), glyphs: run.glyphs.clone(), width: run.width };
+        // The glyphs and metrics are all drawing needs: the glyphs go to the end of the
+        // recording's one buffer, the string is not copied.
+        let at = self.glyphs.len() as u32;
+        self.glyphs.extend_from_slice(&run.glyphs);
+        let cmd = Cmd::Text { font: run.font, size: run.size, width: run.width, glyphs: at..self.glyphs.len() as u32, x, baseline, color };
         let t = self.ctm;
         if !t.is_axis_aligned() || (t.sx - t.sy).abs() > 1e-4 || t.sx <= 0.0 {
-            self.push_path(b, Cmd::Text(run, x, baseline, color));
+            self.push_path(b, cmd);
         } else {
-            self.push(b, Cmd::Text(run, x, baseline, color));
+            self.push(b, cmd);
         }
     }
 
@@ -284,7 +295,7 @@ pub(crate) fn cmd_name(cmd: &Cmd) -> String {
         Cmd::Line(..) => "line".into(),
         Cmd::FillPath(p, f) => format!("fill_path {} els{}", p.els.len(), if matches!(f, Fill::Solid(_)) { "" } else { " gradient" }),
         Cmd::StrokePath(p, f, w) => format!("stroke_path {} els, {w} wide{}", p.els.len(), if matches!(f, Fill::Solid(_)) { "" } else { " gradient" }),
-        Cmd::Text(..) => "text".into(),
+        Cmd::Text { .. } => "text".into(),
         Cmd::Image(..) => "image".into(),
         Cmd::Picture(..) => "picture".into(),
         Cmd::Save | Cmd::Restore | Cmd::Concat(_) | Cmd::Clip(_) | Cmd::Scope(_) => "state".into(),
@@ -294,7 +305,8 @@ pub(crate) fn cmd_name(cmd: &Cmd) -> String {
 /// A path command rasterised whole: its pixels and their device position.
 pub(crate) type Raster = (Arc<sk::Pixmap>, i32, i32);
 
-fn draw_cmd(c: &mut SkiaCanvas, cmd: &Cmd) {
+/// Draws one command; `glyphs` is its recording's glyph buffer ([`Recording::glyphs`]).
+fn draw_cmd(c: &mut SkiaCanvas, cmd: &Cmd, glyphs: &[Glyph]) {
     match cmd {
         Cmd::FillRect(r, col) => c.fill_rect(*r, *col),
         Cmd::FillRoundRect(r, rad, col) => c.fill_round_rect(*r, *rad, *col),
@@ -308,7 +320,7 @@ fn draw_cmd(c: &mut SkiaCanvas, cmd: &Cmd) {
             Fill::Solid(col) => c.stroke_path(p, *col, *w),
             _ => c.stroke_path_with(p, fill, *w),
         },
-        Cmd::Text(run, x, y, col) => c.draw_text(run, *x, *y, *col),
+        Cmd::Text { font, size, width, glyphs: g, x, baseline, color } => c.draw_glyphs(*font, *size, *width, &glyphs[g.start as usize..g.end as usize], *x, *baseline, *color),
         Cmd::Image(pm, dest) => c.draw_pixmap(pm, *dest),
         Cmd::Picture(..) | Cmd::Save | Cmd::Restore | Cmd::Concat(_) | Cmd::Clip(_) | Cmd::Scope(_) => {}
     }
@@ -318,7 +330,7 @@ fn draw_cmd(c: &mut SkiaCanvas, cmd: &Cmd) {
 /// drawing uses for it (its clip, cut to its bounds, a pixel larger: `SkiaCanvas::draw_in_clip`),
 /// so copying the result into any band gives the pixels direct drawing gives. `None` when
 /// nothing of it is inside its clip.
-pub(crate) fn rasterise(op: &Op, swap: bool) -> Option<Raster> {
+pub(crate) fn rasterise(op: &Op, glyphs: &[Glyph], swap: bool) -> Option<Raster> {
     let clip = skia::clip_rect_f(op.clip);
     let region = clip.intersect(&op.bounds)?;
     let (rx, ry) = (region.x.floor() as i32, region.y.floor() as i32);
@@ -327,7 +339,7 @@ pub(crate) fn rasterise(op: &Op, swap: bool) -> Option<Raster> {
     {
         let t = Transform { tx: op.ctm.tx - rx as f32, ty: op.ctm.ty - ry as f32, ..op.ctm };
         let mut c = SkiaCanvas::new(pm.as_mut(), t, swap);
-        draw_cmd(&mut c, &op.cmd);
+        draw_cmd(&mut c, &op.cmd, glyphs);
     }
     Some((Arc::new(pm), rx, ry))
 }
@@ -348,8 +360,8 @@ impl Slot {
 
     /// The raster: made here if nobody has started it, else waited for (`OnceLock` parks the
     /// waiting thread until the one in the middle of it is done: no spinning, no CPU).
-    pub fn get_or_make(&self, op: &Op, swap: bool) -> &Option<Raster> {
-        self.done.get_or_init(|| rasterise(op, swap))
+    pub fn get_or_make(&self, op: &Op, glyphs: &[Glyph], swap: bool) -> &Option<Raster> {
+        self.done.get_or_init(|| rasterise(op, glyphs, swap))
     }
 
     /// Whether the raster is already made (a band can tell before it decides to wait).
@@ -360,7 +372,8 @@ impl Slot {
 
 /// Replays `rec` into `c`, whose pixels are `tile` (device coordinates of the recording's
 /// target; `c`'s pixel (0, 0) is the tile's corner), skipping commands that cannot touch it.
-/// A crossing command (`slots[i].crossing`) is copied from its whole raster ([`Slot`]).
+/// A crossing command (`slots[i].crossing`) is copied from its whole raster ([`Slot`]); with
+/// no slots (one band: nothing crosses) every command is drawn.
 /// Each paint node's milliseconds are appended to `times`; the time spent waiting for (or
 /// making) a whole raster another band had not finished is added to `waited_ms`.
 pub(crate) fn replay(rec: &Recording, slots: &[Slot], swap: bool, c: &mut SkiaCanvas, tile: Rect, times: &mut Vec<(u64, f32)>, waited_ms: &mut f32) {
@@ -385,9 +398,9 @@ pub(crate) fn replay(rec: &Recording, slots: &[Slot], swap: bool, c: &mut SkiaCa
                 c.cache_scope(*s);
             }
             Cmd::Picture(pm, x0, y0) => c.blit_pixmap(pm, *x0 - ox, *y0 - oy),
-            _ if slots[i].crossing => {
+            _ if slots.get(i).is_some_and(|s| s.crossing) => {
                 let waiting = if slots[i].is_done() { None } else { Some(Instant::now()) };
-                let r = slots[i].get_or_make(op, swap);
+                let r = slots[i].get_or_make(op, &rec.glyphs, swap);
                 if let Some(t) = waiting {
                     *waited_ms += t.elapsed().as_secs_f32() * 1000.0;
                 }
@@ -395,7 +408,7 @@ pub(crate) fn replay(rec: &Recording, slots: &[Slot], swap: bool, c: &mut SkiaCa
                     c.blit_pixmap(pm, *x0 - ox, *y0 - oy);
                 }
             }
-            cmd => draw_cmd(c, cmd),
+            cmd => draw_cmd(c, cmd, &rec.glyphs),
         }
     }
     if let Some((id, t)) = node.take() {
