@@ -1292,7 +1292,9 @@ fn learn_cost(ui: &Ui, work: f64, raster_ns: f64) {
 /// as many threads as its cost asks for ([`crate::pool`], [`THREAD_SLICE_MS`]): the painted
 /// pixels of the recording times the rasterising cost per pixel learned from the frames
 /// before (the first such frame, and any frame cheap enough, is replayed on the calling
-/// thread alone, which wakes nobody). The pixels are those of a direct repaint: a band makes
+/// thread alone, which wakes nobody; a full repaint then goes straight into the target,
+/// anything smaller through bands in this thread's band buffer). The pixels are those of a
+/// direct repaint: a band makes
 /// the same drawing calls into a smaller target (what a partial repaint already is), and a
 /// path crossing a band boundary is rasterised whole, once, and copied into the bands,
 /// because tiny-skia's anti-aliasing shifts where a cut path's edge lands. Each paint node's
@@ -1332,48 +1334,10 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     }
     let threads = threads_for(ui, work, max_threads);
     let t_recorded = Instant::now();
-    let glyphs_before = glyph_make_ns();
-    if threads == 1 {
-        // The caller alone: each recording replayed straight into the target (or into the
-        // scratch for a rectangle smaller than it, as a direct repaint is), and timed, so
-        // the next frame knows what its pixels cost.
-        let mut node_ms = Vec::new();
-        let mut waited = 0.0f32;
-        for (rec, (l, t, r, b)) in &recordings {
-            let (rw, rh) = ((r - l) as u32, (b - t) as u32);
-            if rw == w && rh == h {
-                let pm = sk::PixmapMut::from_bytes(target, w, h).expect("target");
-                let mut c = SkiaCanvas::new(pm, Transform::scale(scale, scale), swap_rb);
-                replay(rec, &[], swap_rb, &mut c, Rect::new(0.0, 0.0, w as f32, h as f32), &mut node_ms, &mut waited);
-                continue;
-            }
-            scratch.clear();
-            scratch.resize((rw * rh * 4) as usize, 0);
-            {
-                let pm = sk::PixmapMut::from_bytes(scratch, rw, rh).expect("scratch");
-                let base = Transform::translate(-*l as f32, -*t as f32).then(&Transform::scale(scale, scale));
-                let mut c = SkiaCanvas::new(pm, base, swap_rb);
-                replay(rec, &[], swap_rb, &mut c, Rect::new(*l as f32, *t as f32, rw as f32, rh as f32), &mut node_ms, &mut waited);
-            }
-            let (stride, row) = (w as usize * 4, rw as usize * 4);
-            for y in 0..rh as usize {
-                let d = (*t as usize + y) * stride + *l as usize * 4;
-                target[d..d + row].copy_from_slice(&scratch[y * row..][..row]);
-            }
-        }
-        let raster_ns = t_recorded.elapsed().as_nanos() as f64;
-        for (id, ms) in node_ms {
-            ui.add_paint_ms(id as usize, ms);
-        }
-        learn_cost(ui, work, raster_ns - (glyph_make_ns() - glyphs_before) as f64);
-        crate::pool::run_on(1, 1, |_| {});
-        if trace {
-            let n_ops = recordings.iter().map(|(r, _)| r.ops.len()).sum::<usize>();
-            eprintln!("render_rects: {area} px, {n_ops} ops, {work:.0} px painted, 1 thread (cost {:.1} ns/px): record {:.2} ms, raster {:.2} ms", ui.raster_cost.get(), (t_recorded - t_start).as_secs_f64() * 1000.0, raster_ns / 1.0e6);
-        }
-        return;
-    }
     // Split each rectangle into bands and find the path commands that cross a band boundary.
+    // On one thread the bands are drawn in turn on the caller (the pool runs them inline),
+    // the same pixels either way; a rectangle the size of the target is then one band drawn
+    // straight into it, with no band buffer and no copy.
     let mut rasters: Vec<Vec<Slot>> = Vec::with_capacity(recordings.len());
     let mut band_jobs: Vec<(usize, (i32, i32, i32, i32))> = Vec::new();
     let mut path_jobs: Vec<(usize, usize, f32)> = Vec::new();
@@ -1381,10 +1345,10 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
         .into_iter()
         .enumerate()
         .map(|(k, (rec, (l, t, r, b)))| {
-        let rh = (b - t) as u32;
+        let (rw, rh) = ((r - l) as u32, (b - t) as u32);
         // About six bands per thread, none under 48 rows: enough to balance a dear panel,
         // not so many that replaying the list per band costs more than it saves.
-        let n = (rh as usize / 48).clamp(1, threads * 6);
+        let n = if threads == 1 && rw == w && rh == h { 1 } else { (rh as usize / 48).clamp(1, threads * 6) };
         let cuts = band_cuts((l, t, r, b), n, &rec.ops);
         let bands: Vec<(i32, i32, i32, i32)> = cuts.windows(2).map(|c| (l, c[0], r, c[1])).collect();
         // The band holding device row y: the last cut at or above it.
@@ -1462,6 +1426,15 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
             let (aw, ah) = ((r - l) as u32, (ab - at) as u32);
             let (tw, th) = ((r - l) as u32, (b - t) as u32);
             let mut node_ms = Vec::new();
+            if l == 0 && at == 0 && aw == w && ah == h {
+                // The whole target in one band (one thread, a full repaint): drawn in place.
+                // No other job touches the target then: the rectangles are disjoint and this
+                // one covers it.
+                let pixels = unsafe { std::slice::from_raw_parts_mut(out.0, out.1) };
+                let pm = sk::PixmapMut::from_bytes(pixels, w, h).expect("target");
+                let mut c = SkiaCanvas::new(pm, Transform::scale(scale, scale), swap_rb);
+                replay(rec, &ras[k], swap_rb, &mut c, Rect::new(0.0, 0.0, w as f32, h as f32), &mut node_ms, &mut waited);
+            } else {
             BAND_SCRATCH.with(|s| {
                 let mut s = s.borrow_mut();
                 s.clear();
@@ -1481,6 +1454,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
                     unsafe { std::ptr::copy_nonoverlapping(s.as_ptr().add((oy + y) * row), out.0.add(d), row) };
                 }
             });
+            }
             if !node_ms.is_empty() {
                 tms.lock().unwrap().extend(node_ms);
             }
