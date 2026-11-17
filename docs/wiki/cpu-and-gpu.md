@@ -15,7 +15,7 @@ need one. Measured on the dev PC (`probes/gpu-cost`, one step per fresh process)
 
 | What the process creates | Time | Private memory |
 |---|---|---|
-| A whole Hyperpane window, first frame on screen | 86 ms | 7.0 MB in total |
+| A whole Hyperpane window, first frame on screen | 86 ms | 7.4 MB in total |
 | A D3D11 device | +201 ms | +54 MB |
 | D3D11 + a swap chain, or + Direct2D | +210–215 ms | +55 MB |
 | A wgpu device (DX12) | +331 ms | +322 MB |
@@ -73,32 +73,61 @@ PC's cores are faster than its): 4K 200 % 33.8 → 18.2 ms, 1080p 10.9 → 7.7,
 judges a node by its share of the frame's wall time (its recording, plus its rasterising
 summed over the cores and divided by them).
 
-Round 4 (2026-11-17, memory): a frame is drawn on as many threads as its cost asks for,
-not on every core. The recording's painted pixels times the rasterising time per pixel
-learned from the frames before (glyph making left out, since it happens once per glyph)
-give the frame's work, and each 2 ms of it is a thread (`skia::THREAD_SLICE_MS`): the
-first large frame and any frame under the slice stay on the window's thread, which starts
-no worker; workers are started when a frame first wants them, woken one by one, and exit
-after 11 s idle. The window's thread also frees its own buffers after 1 s still. Measured on
-the order form alternated with main (`out/bench-memory.jsonl`): private memory at the first
-frame 10.3 → 7.3 MB and idle 8.7 → 7.3 MB (the one-thread figure; no worker started), the
-first frame rendered cold on one thread 4.6 → 10.3 ms (glyph making once, on one core
-instead of six), the first frame on screen 95 → 94 ms from process start; the form's warm
-full repaint, as the window draws it, asks for two threads and takes 1.5 ms. The motion
-lab is on every core from its second frame: headless 1366x768 3.8 → 3.8 ms, 1080p 4.1 → 3.9,
-4K 200 % 8.6 → 8.7 (one pair; the other pairs the same within 0.2 ms), the window 143.3 →
-143.3 frames a second (render median 3.2 → 3.4 ms). A single panel's repaint at 1080p (2 ms
-of work) now stays on one thread: 0.6 → 1.4 ms for that panel alone, under the budget either
-way. What a worker costs while it lives: about 240 KB private (its stack's committed pages,
-thread-locals, heap slack), measured as 1.2 MB for five at fb72f22.
+Round 4 (2026-11-17, memory without giving up speed): raster threads are started when a
+frame first wants them and given back when the app is still, and every large frame uses as
+many as make it quicker. The pixels repainted times the rasterising time per pixel learned
+from the large frames before (glyph making left out: it happens once per glyph) give the
+frame's work, and each tenth of a millisecond of it is a thread (`skia::THREAD_SLICE_MS`:
+what a sleeping thread takes to wake and start drawing, 0.07 to 0.11 ms measured), so all
+but a nearly flat repaint take every core. The first large frame, with no cost to go by,
+takes every thread too: it makes the glyphs and is the frame the user waits for. A worker
+idle for 1 s frees its buffers, then exits: 0.25 s later when all it drew was one burst (a
+form's first frame, a resize), up to 10 s later when it had been drawing for a while (ten
+times the span of its frames: scrolling, an animation), because five threads started
+afresh arrive over 0.5 to 1.7 ms, against 0.09 ms when woken. The window's thread gives
+back its own buffers and the node list's spare room after 1 s still (a blinking caret does
+not count as activity), and tells the heap the process is quiet (`HeapOptimizeResources`):
+that is what returns the memory the threads' small blocks had spread over. Without it the
+form sat at 7.9 MB after a first frame on six threads; with it at 7.4.
 
-What the rest of the memory is (the form at 1366x768, `mem_*` checkpoints): the process
-as started 1.2 MB; fonts +0.2; the tree +0.9 (183 nodes), of which the sample's decoded
-photo is 0.48 MB (462×260 RGBA, sized for a 2x display), decoding slack 0.3 and the nodes
-themselves about 0.1 (each 248 bytes, down from 336 with a label's fitted run boxed, plus
-its shaped glyphs at 20 bytes each: 714 bytes a node marginal, measured at 500 lines); the
-window's DIB +4.0 (one copy: tiny-skia draws into it and `BitBlt` presents it); the first
-frame +0.6 of glyph cache and hinting state; the heap at idle 1.4 MB of the 7.3.
+Measured alternated with main (`out/bench-memory.jsonl` rows 66-79, `out/ledger.jsonl`
+32-37, `out/motion.jsonl` 30-37, `out/motion-window.jsonl` 39-48; medians):
+
+| | main (c6137a5) | round 4 (1a28617) |
+|---|---|---|
+| Order form, private memory idle | 8.9 MB | **7.4 MB** (7.5 with a field focused, its caret blinking) |
+| Order form, private memory at the first frame | 10.5 MB | 10.3 MB |
+| Order form, first frame rendered / on screen from process start | 4.4 / 98 ms | 4.5 / 94 ms (runs spread over 8 ms) |
+| Order form, key to screen / full repaint at 4K 200 % | 2.13 / 10.4 ms | 2.10 / 10.5 ms |
+| Order form at 500 lines, private memory idle | 10.4 MB | 8.6 MB |
+| Ledger, a million rows: scroll step / Page Down / jump to the end | 0.91 / 1.01 / 1.01 ms | 0.89 / 1.01 / 1.05 ms |
+| Ledger, private memory scrolling / left alone | 13.1 MB / not measured | 13.3 / 10.0 MB |
+| Motion lab headless: 1366x768 / 1080p / 4K 200 % | 3.70 / 3.78 / 8.39 ms | 3.67 / 3.82 / 8.41 ms |
+| Motion lab, one panel alone at 1080p (bars) | 0.62 ms | 0.61 ms |
+| Motion lab window: frames a second / render median / p95 | 143.1 / 3.18 / 3.93 ms | 143.2 / 3.13 / 3.84 ms |
+
+A first version of the policy (one thread per 2 ms of work, the first large frame on the
+window's thread; `a2fd274`) reached the same idle figure by not using threads, and paid in
+time: the form's first frame rendered in 10.3 ms, a ledger scroll step 1.36 ms and a Page
+Down 2.10, a panel alone at 1080p 1.40 ms, the mail sample's repaint 1.08 ms against 0.67
+(the same files, the rows between; `HYPERPANE_SLICE_MS=2` brings it back to compare).
+Pictures did not change: the goldens regenerate byte for byte.
+
+What the memory is (the form at 1366x768, idle; `hyperpane-bench --heap`, rows 80-81):
+7.35 MB of private bytes, of which 4.19 are pages outside the heaps (the window's DIB 4.0,
+one copy: tiny-skia draws into it and `BitBlt` presents it; the rest stacks and the like),
+2.06 are committed by the heaps for 1.36 MB of the app's live blocks (the sample's photo
+twice, 0.46 MB each: decoded, and premultiplied for drawing; the tree; the glyph cache, a
+table and 32 KB slabs) plus Windows' own, and 1.1 are data pages of the exe and DLLs and
+mapped sections (the process as started is 1.2 MB). At the first frame it is 10.3 MB: six
+threads' stacks and band buffers (0.28 MB each at this size), gone 1.25 s later.
+
+A node costs 541 bytes of private memory at idle, 475 of them live (the form at 500 lines
+against 24 lines, 2,380 nodes more; `memory.per_node` in `out/summary.json`): the node
+itself, 248 bytes (336 before a label's fitted run was boxed), an eighth of spare room in
+the node list, its shaped glyphs at 20 bytes each, its text and its list of children. On
+main it was 670, and 1,133 against 712 with the tree just built: the node list doubles as
+it grows, and `Ui::shrink` gives the spare room back once the app is still.
 
 **Where the GPU stands after this:** with per-primitive Direct2D issue, a GPU layer costs
 the window's thread more than the banded CPU path does. Measured at 144 Hz: the whole lab

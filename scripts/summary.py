@@ -100,10 +100,38 @@ if bench:
 MEMORY_STORIES = [
     {"label": "fb72f22, six raster threads (the default): the window and first frame cost +7.6 MB, idle 8.6", "rows": [0, 2, 4, 6, 8], "commit": "fb72f22"},
     {"label": "fb72f22, HYPERPANE_THREADS=1, alternated with the rows above: +5.0 MB, idle 7.3", "rows": [1, 3, 5, 7, 9], "commit": "fb72f22"},
-    {"label": "round 4, before: main (c6137a5), interleaved with the next rows", "rows": [10, 12, 14, 16, 18], "commit": "c6137a5"},
-    {"label": "round 4, after: threads sized to the frame's cost (the form's frames stay on the window thread: no worker started), the window thread's buffers freed when idle", "rows": [11, 13, 15, 17, 19], "commit": "round 4"},
+    {"label": "round 4, first pass, before: main (c6137a5), interleaved with the next rows", "rows": [10, 12, 14, 16, 18], "commit": "c6137a5"},
+    {"label": "round 4, first pass, after: the first policy (a thread per 2 ms of estimated work, the first large frame on the window thread: no worker started for the form), the window thread's buffers freed when idle; idle 7.3 MB, first render 4.6 -> 10.7 ms", "rows": [11, 13, 15, 17, 19], "commit": "def46c1"},
+    {"label": "round 4, first pass, the tree at 500 lines (2,563 nodes), before: main, interleaved with the next rows", "rows": [20, 22, 24], "commit": "c6137a5"},
+    {"label": "round 4, first pass, the tree at 500 lines after Node 336 -> 248 bytes (a label's fitted run boxed)", "rows": [21, 23, 25], "commit": "7daecda"},
+    {"label": "round 4, first pass, the tree at 24 lines (183 nodes), before: main, interleaved with the next rows", "rows": [26, 28, 30], "commit": "c6137a5"},
+    {"label": "round 4, first pass, the tree at 24 lines after Node 336 -> 248 bytes", "rows": [27, 29, 31], "commit": "7daecda"},
+    {"label": "round 4, end of the first pass, before: main, interleaved with the next rows", "rows": [32, 34, 36], "commit": "c6137a5"},
+    {"label": "round 4, end of the first pass, after: one thread draws the same bands (the rows say +dirty: the docs were being edited, the code was 0873d30)", "rows": [33, 35, 37], "commit": "0873d30"},
+    {"label": "round 4, second pass, before: main (c6137a5), interleaved with the next rows", "rows": [38, 40, 42, 44, 46], "commit": "c6137a5"},
+    {"label": "round 4, second pass, after: every large frame on every thread (a thread per 0.1 ms of estimated work), the first one too; workers gone 1.25 s after a single frame and the heap trimmed when idle, so idle stays at 7.35 MB with the first render back at 4.6 ms", "rows": [39, 41, 43, 45, 47], "commit": "fa89cdf"},
+    {"label": "the first round-4 policy (a2fd274, the first pass as merged), interleaved with the next rows", "rows": [48, 50, 52], "commit": "a2fd274"},
+    {"label": "the second pass (fa89cdf), interleaved with the first policy", "rows": [49, 51, 53], "commit": "fa89cdf"},
+    {"label": "second pass, 500 lines, before: main, interleaved with the next rows", "rows": [54, 56, 58], "commit": "c6137a5"},
+    {"label": "second pass, 500 lines, after: the node list's spare room given back when idle (Ui::shrink)", "rows": [55, 57, 59], "commit": "fa89cdf"},
+    {"label": "500 lines, the first round-4 policy (a2fd274), interleaved with the next rows", "rows": [60, 62, 64], "commit": "a2fd274"},
+    {"label": "500 lines, the second pass (fa89cdf), interleaved with the first policy", "rows": [61, 63, 65], "commit": "fa89cdf"},
+    {"label": "round 4, final, before: main (c6137a5), interleaved with the next rows", "rows": [66, 68, 70, 72, 74], "commit": "c6137a5"},
+    {"label": "round 4, final, after (1a28617): as the second pass, plus idle trimming that a blinking caret does not put off; idle_caret_private_mb is 1.5 s after typing with the field focused", "rows": [67, 69, 71, 73, 75], "commit": "1a28617"},
+    {"label": "round 4, final, 500 lines, before: main, interleaved with the next rows", "rows": [76, 78], "commit": "c6137a5"},
+    {"label": "round 4, final, 500 lines, after (1a28617)", "rows": [77, 79], "commit": "1a28617"},
+    {"label": "round 4, final, with --heap (the heap counted: live blocks at each checkpoint, the heaps' committed and live bytes at idle; times not for quoting)", "rows": [80, 81], "commit": "1a28617"},
+    {"label": "round 4, final, with --heap at 500 lines", "rows": [82, 83], "commit": "1a28617"},
 ]
-MEMORY_KEYS = ["mem_main_private_mb", "mem_fonts_private_mb", "mem_tree_private_mb", "mem_first_frame_private_mb", "idle_private_mb", "mem_tree_heap_mb", "mem_first_frame_heap_mb", "idle_heap_mb", "mem_run_dib_private_mb", "threads", "threads_peak", "workers_spawned", "first_frame_ms", "first_render_ms", "repaint_1366x768_median_ms", "window_repaint_median_ms", "window_repaint_threads", "key_to_present_median_ms", "load_pct"]
+MEMORY_KEYS = ["nodes", "mem_main_private_mb", "mem_fonts_private_mb", "mem_tree_private_mb", "mem_first_frame_private_mb", "idle_private_mb", "idle_caret_private_mb", "mem_tree_heap_mb", "mem_first_frame_heap_mb", "mem_first_frame_heap_peak_mb", "idle_heap_mb", "idle_heaps_committed_mb", "idle_heaps_busy_mb", "idle_private_outside_heaps_mb", "mem_run_dib_private_mb", "threads", "threads_peak", "workers_spawned", "idle_workers_live", "tree_built_ms", "first_frame_ms", "run_first_render_ms", "first_render_ms", "repaint_1366x768_median_ms", "repaint_1920x1080_median_ms", "repaint_3840x2160_200pct_median_ms", "window_repaint_median_ms", "window_repaint_threads", "key_to_present_median_ms", "key_render_median_ms", "load_pct"]
+# What a node costs: the difference between the form at 500 lines and at 24, per node added,
+# from rows taken together (each entry: label, rows at 24 lines, rows at 500 lines).
+PER_NODE = [
+    ("main (c6137a5): Node 336 bytes", [66, 68, 70, 72, 74], [76, 78]),
+    ("the first round-4 policy (a2fd274): Node 248 bytes", [48, 50, 52], [60, 62, 64]),
+    ("round 4, final (1a28617): Node 248 bytes, the node list's spare room given back when idle", [67, 69, 71, 73, 75], [77, 79]),
+    ("round 4, final, the heap counted (--heap rows)", [80, 81], [82, 83]),
+]
 mem = rows("bench-memory.jsonl")
 if mem:
     stories = []
@@ -111,7 +139,17 @@ if mem:
         chosen = [mem[i] for i in st["rows"] if i < len(mem)]
         if chosen:
             stories.append(dict(st, n=len(chosen), medians={k: median_of(chosen, k) for k in MEMORY_KEYS if median_of(chosen, k) is not None}))
-    summary["memory"] = with_source({"rows": [dict(with_hz(r), row=i) for i, r in enumerate(mem)], "stories": stories}, "out/bench-memory.jsonl", "hyperpane-bench --out out/bench-memory.jsonl: private bytes at checkpoints (started, fonts, tree, first frame, idle), medians per story; compare within a story's pair only")
+    per_node = []
+    for label, small, big in PER_NODE:
+        a, b = [mem[i] for i in small if i < len(mem)], [mem[i] for i in big if i < len(mem)]
+        if a and b:
+            nodes = median_of(b, "nodes") - median_of(a, "nodes")
+            d = {"label": label, "rows_24_lines": small, "rows_500_lines": big, "nodes_added": nodes}
+            for key, name in [("mem_tree_private_mb", "bytes_per_node_private_tree_built"), ("idle_private_mb", "bytes_per_node_private_idle"), ("mem_tree_heap_mb", "bytes_per_node_live_heap_tree_built"), ("idle_heap_mb", "bytes_per_node_live_heap_idle")]:
+                if median_of(a, key) is not None and median_of(b, key) is not None:
+                    d[name] = round((median_of(b, key) - median_of(a, key)) * 1048576 / nodes)
+            per_node.append(d)
+    summary["memory"] = with_source({"rows": [dict(with_hz(r), row=i) for i, r in enumerate(mem)], "stories": stories, "per_node": per_node}, "out/bench-memory.jsonl", "hyperpane-bench --out out/bench-memory.jsonl: private bytes at checkpoints (started, fonts, tree, first frame, idle), medians per story; compare within a story's pair only. per_node: (the form at 500 lines - the form at 24) / the nodes added, in bytes, private and (with --heap) live heap")
 
 # Each demo: every row (index = order written), its latest, and explicit before/after
 # stories chosen by row, each with a label and the commit that made the difference.
@@ -136,6 +174,24 @@ STORIES["motion"] = [
     {"label": "round 3, after: band cuts that keep rounded rectangles exact, whole paths by cost, the polyline fast path (4K at 200 % under 10 ms)", "rows": [16, 18], "commit": "eb406b9"},
     {"label": "two raster threads (HYPERPANE_THREADS=2, a stand-in for a two-core laptop): main, then round 3", "rows": [19, 20], "commit": "80f9748, eb406b9"},
     {"label": "round 3, final (the polyline scan's ordered edges and touched blocks): 4K 200 % 8.4 ms, 1080p 3.9, 1366x768 3.8", "rows": [21], "commit": "0b8c5c1"},
+    {"label": "round 4, first pass, before: main (c6137a5), interleaved with the next rows", "rows": [22, 24, 26, 28], "commit": "c6137a5"},
+    {"label": "round 4, first pass: the first policy (a thread per 2 ms of estimated work); a panel alone at 1080p stays on one thread (panel_*_bands_ms 0.6 -> 1.4)", "rows": [23, 25, 27, 29], "commit": "def46c1, 0873d30"},
+    {"label": "round 4, second pass, before: main (c6137a5), interleaved with the next rows", "rows": [30, 32, 34, 36], "commit": "c6137a5"},
+    {"label": "round 4, second pass, after: a thread per 0.1 ms of estimated work, so a panel alone takes every core again", "rows": [31, 33, 35, 37], "commit": "264e496"},
+    {"label": "the first round-4 policy (a2fd274), then the second pass, interleaved", "rows": [38, 39, 40, 41], "commit": "a2fd274, 264e496"},
+]
+STORIES["ledger"] = [
+    {"label": "round 4, first pass, before: main (c6137a5), a million rows, interleaved with the next rows", "rows": [8, 10, 12, 14], "commit": "c6137a5"},
+    {"label": "round 4, first pass: the first policy keeps a scroll step on one thread (wheel 0.9 -> 1.35 ms, private memory while scrolling 13.1 -> 11.0 MB)", "rows": [9, 11, 13, 15], "commit": "7daecda, 0873d30"},
+    {"label": "round 4, second pass, before: main (c6137a5), interleaved with the next rows", "rows": [16, 18, 20, 22, 24], "commit": "c6137a5"},
+    {"label": "round 4, second pass, after: a scroll step on every thread again, text blitted under one lock per run", "rows": [17, 19, 21, 23, 25], "commit": "264e496"},
+    {"label": "the first round-4 policy (a2fd274), then the second pass, interleaved", "rows": [26, 27, 28, 29, 30, 31], "commit": "a2fd274, 264e496"},
+    {"label": "round 4, final, before: main (c6137a5), interleaved with the next rows", "rows": [32, 34, 36], "commit": "c6137a5"},
+    {"label": "round 4, final, after (1a28617): idle_private_mb is the ledger left alone (the raster threads gone idle_after_ms later, the window's idle trimming done)", "rows": [33, 35, 37], "commit": "1a28617"},
+]
+STORIES["mail"] = [
+    {"label": "the mail sample's first rows: the first round-4 policy, its full repaint as the window draws it on one thread", "rows": [0, 1, 2, 3], "commit": "7daecda"},
+    {"label": "the first round-4 policy (a2fd274), then round 4 final (1a28617: the window's repaint on every thread, 1.06 -> 0.67 ms), interleaved", "rows": [4, 5, 6, 7], "commit": "a2fd274, 1a28617"},
 ]
 STORIES["car"] += [
     {"label": "before bands, at 143 Hz, interleaved with the next row", "rows": [7], "commit": "e045256"},
@@ -154,6 +210,13 @@ STORIES["motion_window"] = [
     {"label": "round 3, after (no spinning on whole paths, band cuts, the polyline path): 143-144 fps against a 143 Hz display, render p95 5.4 -> 3.9 ms, interleaved with the rows above", "rows": [7, 9, 11], "commit": "b50ec71"},
     {"label": "two raster threads (HYPERPANE_THREADS=2): main, then round 3", "rows": [12, 13], "commit": "80f9748, eb406b9"},
     {"label": "round 3, final: 143.3 fps against 143 Hz, 4 frames lost of 860, none after a render over the budget (frames_lost in the row)", "rows": [14], "commit": "0b8c5c1"},
+    {"label": "round 4, first pass, before: main (c6137a5), interleaved with the next rows", "rows": [15, 17, 19, 21], "commit": "c6137a5"},
+    {"label": "round 4, first pass: the first policy (five threads of six on this frame: render median 3.2 -> 3.4 ms)", "rows": [16, 18, 20, 22], "commit": "def46c1, 0873d30"},
+    {"label": "round 4, second pass, before: main (c6137a5), interleaved with the next rows", "rows": [23, 25, 27, 29, 31], "commit": "c6137a5"},
+    {"label": "round 4, second pass, after: every thread on every large frame", "rows": [24, 26, 28, 30, 32], "commit": "264e496"},
+    {"label": "the first round-4 policy (a2fd274), then the second pass, interleaved", "rows": [33, 34, 35, 36, 37, 38], "commit": "a2fd274, 264e496"},
+    {"label": "round 4, final, before: main (c6137a5), interleaved with the next rows", "rows": [39, 41, 43, 45, 47], "commit": "c6137a5"},
+    {"label": "round 4, final, after (1a28617): the idle timer set once, not by every frame", "rows": [40, 42, 44, 46, 48], "commit": "1a28617"},
 ]
 SETUP_KEYS = {"ledger": "rows", "dashboard": "window"}
 demos = {}

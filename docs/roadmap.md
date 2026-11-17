@@ -13,7 +13,7 @@ also be taken on the ASUS F555L (Intel HD 5500) before a decision rests on it.
 | | Dev PC |
 |---|---|
 | First frame on screen, from process creation | 86 ms |
-| Private memory / working set, idle | 7.0 MB / 14.2 MB |
+| Private memory / working set, idle | 7.4 MB / 16.0 MB (2026-11-17, 1a28617: `out/bench.jsonl.summary.json`; 7.0 / 14.2 when this table was first taken) |
 | .exe | 2.0 MB |
 | Key to screen (posted to our window → presented) | 0.58 ms (p95 0.74) |
 | Rendering a keystroke's damage (about 20,000 px) | 0.15 ms |

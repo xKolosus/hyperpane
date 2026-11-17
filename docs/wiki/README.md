@@ -11,12 +11,14 @@ attribution.
 | On the dev PC (i5-8600K) | Bare Win32 window | Slint 1.18 (software) | GPUI | **Hyperpane** |
 |---|---|---|---|---|
 | First frame on screen | ≈110–400 ms (load) | 558 ms | 582 ms | **86 ms in-process, at the floor from outside** |
-| Private memory | 1.5 MB | 10.1 MB | ≈104 MB | **7.0 MB** |
+| Private memory | 1.5 MB | 10.1 MB | ≈104 MB | **7.4 MB** |
 | .exe | 0.12 MB | 19 MB | — | **2.0 MB** |
 | Key to pixels on screen | — | ≈5 ms per frame | — | **0.58 ms** |
 
 Sources: [`first-measurements.md`](../first-measurements.md) for Slint and GPUI (the same PC,
-same method), [`roadmap.md`](../roadmap.md) and `out/bench.jsonl` for Hyperpane. The ASUS
+same method), [`roadmap.md`](../roadmap.md) and `out/bench.jsonl` for Hyperpane (memory:
+the order form idle, 7.37 MB, median of 7 runs at 1a28617; this table read 7.0 MB when it
+was first taken, and main read 8.7 before round 4, with five raster threads kept asleep). The ASUS
 F555L (Intel HD 5500) numbers are still to be taken.
 
 ## Read on
