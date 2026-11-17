@@ -14,7 +14,10 @@
 //! - **chart**: the bar chart at 392×210 (first draw and warm) and stretched over 4K.
 //!
 //! Flags: `--lines N` (order lines, default 24), `--keys N`, `--out PATH`, `--label TEXT`
-//! (free text stored with the run: the device, say), `--shot PATH` (a PNG of the screen).
+//! (free text stored with the run: the device, say), `--shot PATH` (a PNG of the screen),
+//! `--still` (show the form and wait, measuring nothing: for `scripts/compare.ps1`, which
+//! times first paint from outside and reads memory, then closes the window).
+//! Every row records `load_pct` (other processes' CPU), `threads` and `refresh_hz`.
 #![windows_subsystem = "windows"]
 
 #[path = "common/screen.rs"]
@@ -150,11 +153,18 @@ struct Bench {
     first: bool,
     out: std::path::PathBuf,
     shot: Option<std::path::PathBuf>,
+    /// Other processes' CPU since start, for the row (a busy PC skews every figure).
+    load: screen::Load,
+    /// `--still`: show the form and wait, for a start-up timer outside the process.
+    still: bool,
 }
 
 impl Bench {
     fn finish(&mut self, ui: &mut Ui, ctx: &Ctx) {
         let j = &mut self.json;
+        j.num("load_pct", self.load.other_pct());
+        j.num("threads", hyperpane::pool::threads() as f64);
+        j.num("refresh_hz", platform::primary_refresh_hz() as f64);
         j.stats("key_to_present", &self.key_ms);
         j.stats("key_render", &self.render_ms);
         j.num("key_pixels_median", median(&self.pixels));
@@ -265,7 +275,9 @@ impl App for Bench {
             for (name, t) in platform::startup_marks() {
                 self.json.num(&format!("run_{name}_ms"), t);
             }
-            ctx.set_timer(T_IDLE, 1500);
+            if !self.still {
+                ctx.set_timer(T_IDLE, 1500);
+            }
         }
         let total = ui.nodes[self.ids.total].text().to_string();
         if let Some(t0) = self.sent.take() {
@@ -286,6 +298,7 @@ fn arg<T: std::str::FromStr>(args: &[String], name: &str) -> Option<T> {
 
 fn main() {
     let main_ms = since_process_start_ms();
+    let load = screen::Load::start();
     let args: Vec<String> = std::env::args().collect();
     let lines: usize = arg(&args, "--lines").unwrap_or(24);
     let keys: usize = arg(&args, "--keys").unwrap_or(60);
@@ -309,7 +322,7 @@ fn main() {
     json.num("nodes", ui.nodes.len() as f64);
 
     let bar = platform::TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
-    let app = Bench { ids, data, json, keys_wanted: keys, keys_sent: 0, sent: None, key_ms: Vec::new(), render_ms: Vec::new(), pixels: Vec::new(), followed: 0, last_total: String::new(), first: true, out, shot };
+    let app = Bench { ids, data, json, keys_wanted: keys, keys_sent: 0, sent: None, key_ms: Vec::new(), render_ms: Vec::new(), pixels: Vec::new(), followed: 0, last_total: String::new(), first: true, out, shot, load, still: args.iter().any(|a| a == "--still") };
     let code = platform::run(Options { title: "Hyperpane bench".into(), width: 1366.0, height: 768.0, min_width: 800.0, min_height: 500.0, maximized: false }, ui, bar, Box::new(app));
     std::process::exit(code);
 }
