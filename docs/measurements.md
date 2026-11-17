@@ -43,5 +43,17 @@ Every block carries `source` (the file) and often `note` (the conditions).
   what load does to the tail: p95 12.8 → 40.8 ms (car) and 4.8 → 22.4 ms (trading) with the
   medians improving; rerun quiet, interleaved with the first build, they are 3.1 and 3.7 ms
   (`out/ab/car.jsonl`, `out/ab/trading.jsonl`). A p95 row without a load figure says nothing.
+- **Tracing a frame:** `HYPERPANE_TRACE=1` prints one line per banded frame on stderr
+  (pixels, commands, whole paths, bands, threads, record and raster time) and the phases of
+  a headless repaint; `HYPERPANE_TRACE=jobs` adds every pool job with its thread, start, end
+  and the time it waited for a whole path, and the thread time spent in paths and bands.
+  That is how the cards' rounded rectangles were found to be the 4K frame's cost.
+- **The GPU self-test's checks** (`out/gpu-selftest.json`, `checks[]`) each carry
+  `waited_ms` and `frames`: how long the step took to see its condition (a dialog freezing
+  a layer: 1 frame; a new device after a loss: the 2 s retry plus creation), not whether a
+  fixed moment happened to be late.
+- **A window row's lost frames:** `frames_lost` counts intervals over one and a half
+  refreshes, `frames_lost_after_render_over_budget` those that followed a render longer
+  than the budget; the difference was lost to pacing, presenting or the machine.
 - **`out/startup.csv`** writes numbers with a decimal comma (`"1,5"`): parse accordingly.
 - Medians are the headline; p95 and max are in the rows for the tail.
