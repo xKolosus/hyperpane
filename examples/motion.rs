@@ -225,7 +225,13 @@ fn gpu_selftest(ui: &Ui, frames: &[(f64, usize, f64)], intervals: &[(f64, bool)]
         let (ew, eh) = ((((r.right() * s).ceil() as i32) - ex) as u32, (((r.bottom() * s).ceil() as i32) - ey) as u32);
         placed.push(format!("{{\"node\":{:?},\"at\":[{x},{y},{w},{h}],\"node_px\":[{ex},{ey},{ew},{eh}],\"exact\":{}}}", ui.name(id).unwrap_or("?"), (x, y, w, h) == (ex, ey, ew, eh)));
     }
-    let report: Vec<String> = ui.layer_report().iter().map(|l| format!("{{\"node\":{:?},\"state\":\"{:?}\",\"cpu_median_ms\":{:.2}}}", ui.name(l.id).unwrap_or("?"), l.state, l.median_ms)).collect();
+    // placed_by: "app" when the app asked for the GPU (Render::Gpu: the self-test does, for
+    // two panels the CPU now draws fast enough), "policy" when measured times decided.
+    // cpu_median_ms is the node's CPU time (estimated once a second while on the GPU).
+    let report: Vec<String> = ui.layer_report().iter().map(|l| {
+        let by = if ui.render_hint(l.id) == hyperpane::layers::Render::Auto { "policy" } else { "app" };
+        format!("{{\"node\":{:?},\"state\":\"{:?}\",\"placed_by\":\"{by}\",\"cpu_median_ms\":{:.2}}}", ui.name(l.id).unwrap_or("?"), l.state, l.median_ms)
+    }).collect();
     let med = |v: Vec<f64>| { let mut v = v; v.sort_by(f64::total_cmp); if v.is_empty() { 0.0 } else { v[v.len() / 2] } };
     let before = med(frames.iter().filter(|f| f.1 == 0).skip(5).map(|f| f.0).collect());
     let after = med(frames.iter().filter(|f| f.1 > 0).skip(5).map(|f| f.0).collect());

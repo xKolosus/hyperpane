@@ -1140,6 +1140,11 @@ impl Ui {
         self.render.insert(id, r);
     }
 
+    /// The hint set with [`Ui::set_render`] (`Render::Auto` when none).
+    pub fn render_hint(&self, id: Id) -> crate::layers::Render {
+        self.render.get(&id).copied().unwrap_or_default()
+    }
+
     /// The display's frame budget in milliseconds (16.7 at 60 Hz) and the GPU device's
     /// state, as the platform knows them.
     pub fn set_layer_context(&mut self, budget_ms: f32, device: crate::layers::Device) {

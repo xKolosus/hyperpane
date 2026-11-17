@@ -54,6 +54,22 @@ if bench:
     # The whole row: every field the benchmark records (medians of its runs).
     summary["startup"] = with_source(dict(b), "out/bench.jsonl.summary.json", "scripts/bench.ps1: medians of the runs")
     # What each start-up time counts from (asked by hyperpane-site, to chart it step by step).
+    # Keystrokes: the last runs that read steadily. Later rows (Fable's final x7 on
+    # 2026-11-17) read 0.2 or 0.68 ms on the same binary; the cause is not found, so the
+    # site shows this reference and says why.
+    allb = rows("bench.jsonl")
+    ref = allb[18:25]
+    if len(ref) == 7:
+        summary["startup"]["keystroke_reference"] = {
+            "label": "last steady keystroke runs: eb83762 on a quiet PC, 7 runs (medians of the runs); later runs read bimodal (0.2 or 0.68 ms render on the same binary), cause not found",
+            "commit": "eb83762",
+            "source_rows": "out/bench.jsonl rows 18-24",
+            "n": len(ref),
+            "key_to_present_median_ms": median_of(ref, "key_to_present_median_ms"),
+            "key_to_present_p95_ms": median_of(ref, "key_to_present_p95_ms"),
+            "key_render_median_ms": median_of(ref, "key_render_median_ms"),
+            "key_pixels_median": median_of(ref, "key_pixels_median"),
+        }
     summary["startup"]["clocks"] = {
         "main_ms": "process creation (GetProcessTimes) to the first line of main",
         "tree_built_ms": "a duration: building the widget tree in main, before platform::run",
@@ -77,8 +93,10 @@ STORIES = {
     ],
 }
 STORIES["motion"] = [
-    {"label": "reference: CPU only, a quiet PC", "rows": [0, 1], "commit": "2ff7b96 (motion lab)"},
+    {"label": "before the renderer's fast paths: CPU only, a quiet PC", "rows": [0, 1], "commit": "2ff7b96 (motion lab)"},
     {"label": "taken while other builds ran: not a reference", "rows": [2, 3], "commit": "41c16da"},
+    {"label": "baseline before the fast paths, measured again (quiet)", "rows": [4], "commit": "eb83762"},
+    {"label": "after the renderer's fast paths (rectangles, thin lines, clip scratch): reference", "rows": [10], "commit": "b081b03 (CPU 12-14 %)"},
 ]
 SETUP_KEYS = {"ledger": "rows", "dashboard": "window"}
 demos = {}
