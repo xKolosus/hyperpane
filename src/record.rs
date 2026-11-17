@@ -95,9 +95,10 @@ impl Recorder {
         self.ops.push(Op { bounds, cmd, ctm: self.ctm, clip: self.clip, node: self.scope, path: true });
     }
 
-    /// Whether `SkiaCanvas` strokes this with tiny-skia (not its own segment fast path).
+    /// Whether `SkiaCanvas` strokes this with tiny-skia (not its own segment or polyline
+    /// fast paths, which are exact under any cut).
     fn slow_stroke(&self, path: &Path, width: f32) -> bool {
-        !skia::thin_segments_ok(&self.ctm, path, width)
+        !skia::thin_segments_ok(&self.ctm, path, width) && !crate::stroke::polyline_ok(&self.ctm, path, width)
     }
 
     /// Device bounds of a drawn shape, `grow` device pixels larger on each side.
@@ -216,7 +217,11 @@ impl Canvas for Recorder {
 
     fn stroke_path_with(&mut self, path: &Path, fill: &Fill, width: f32) {
         let b = self.dev(&path.bounds(), self.stroke_grow(width));
-        self.push_path(b, Cmd::StrokePath(path.clone(), fill.clone(), width));
+        if crate::stroke::polyline_ok(&self.ctm, path, width) {
+            self.push(b, Cmd::StrokePath(path.clone(), fill.clone(), width));
+        } else {
+            self.push_path(b, Cmd::StrokePath(path.clone(), fill.clone(), width));
+        }
     }
 
     fn draw_text(&mut self, run: &TextRun, x: f32, baseline: f32, color: Color) {

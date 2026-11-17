@@ -840,6 +840,16 @@ impl SkiaCanvas<'_> {
         true
     }
 
+    /// A polyline (moves and lines, two or more lines in a row) stroked by
+    /// [`crate::stroke`]: tiny-skia's joins and caps, exact-area coverage, the colour per
+    /// pixel, inside the clip. Exact under any cut, so bands replay it instead of copying
+    /// a whole raster.
+    fn stroke_polyline(&mut self, path: &Path, fill: &Fill, width: f32) {
+        let stride = self.pix.width() as usize * 4;
+        let (ctm, clip, swap) = (self.ctm, self.clip, self.swap);
+        crate::stroke::stroke_polyline(path, &ctm, width, fill, swap, self.pix.data_mut(), stride, clip);
+    }
+
     fn stroke_slow(&mut self, path: &Path, color: Color, width: f32, round: bool) {
         let w = width * self.ctm.sx.abs().max(self.ctm.sy.abs());
         let dev = self.ctm.map_rect(&path.bounds()).inset(-w, -w, -w, -w);
@@ -964,6 +974,9 @@ impl Canvas for SkiaCanvas<'_> {
         if self.thin_segments(path, color, width, true) {
             return;
         }
+        if crate::stroke::polyline_ok(&self.ctm, path, width) {
+            return self.stroke_polyline(path, &Fill::Solid(color), width);
+        }
         self.stroke_slow(path, color, width, true);
     }
 
@@ -975,6 +988,9 @@ impl Canvas for SkiaCanvas<'_> {
     }
 
     fn stroke_path_with(&mut self, path: &Path, fill: &Fill, width: f32) {
+        if crate::stroke::polyline_ok(&self.ctm, path, width) {
+            return self.stroke_polyline(path, fill, width);
+        }
         let w = width * self.ctm.sx.abs().max(self.ctm.sy.abs());
         let dev = self.ctm.map_rect(&path.bounds()).inset(-w, -w, -w, -w);
         let Some(p) = sk_path(path) else { return };
@@ -1452,6 +1468,56 @@ mod tests {
         assert_eq!(cuts.len(), 12);
         assert!(cuts.windows(2).all(|c| c[1] > c[0]));
         assert!(cuts[1..11].iter().all(|&y| y <= 14 || (y >= 36 && y <= 294) || y >= 316), "cuts {cuts:?} still cross the corners");
+    }
+
+    /// The polyline path against tiny-skia's stroker on a few shapes (a vertical line
+    /// ending on a pixel edge, one ending mid-pixel, a bend, a zigzag with sharp joins, a
+    /// 40-segment circle whose caps meet, a gradient): the same ink within 1 %, no pixel more
+    /// than 40 levels apart (tiny-skia's 4x4 supersampling against exact x and 16 steps in
+    /// y), and nothing drawn where tiny-skia draws nothing.
+    #[test]
+    fn polylines_cover_what_tiny_skia_strokes() {
+        let line = |pts: &[(f32, f32)]| { let mut p = Path::new(); for (i, &(x, y)) in pts.iter().enumerate() { if i == 0 { p.move_to(x, y); } else { p.line_to(x, y); } } p };
+        let circle: Vec<(f32, f32)> = (0..=40).map(|i| { let a = i as f32 / 40.0 * std::f32::consts::TAU; (20.0 + 12.0 * a.cos(), 18.0 + 12.0 * a.sin()) }).collect();
+        let solid = Fill::Solid(Color::hex(0xFFFFFF));
+        let grad = Fill::Linear { from: (0.0, 0.0), to: (40.0, 36.0), stops: vec![(0.0, Color::hex(0xFF4040)), (1.0, Color::hex(0x4040FF).alpha(128))] };
+        let shapes: Vec<(&str, Path, f32, &Fill)> = vec![
+            ("vertical", line(&[(10.0, 30.0), (10.0, 20.0), (10.0, 10.0)]), 2.0, &solid),
+            ("vertical half", line(&[(10.5, 30.0), (10.5, 20.0), (10.5, 10.0)]), 2.0, &solid),
+            ("bend", line(&[(3.0, 4.0), (20.0, 20.0), (30.0, 8.0)]), 2.0, &solid),
+            ("zigzag", line(&[(2.0, 20.0), (8.0, 5.0), (14.0, 25.0), (20.0, 5.0), (26.0, 25.0)]), 1.75, &solid),
+            ("circle", line(&circle), 3.0, &solid),
+            ("gradient", line(&[(3.0, 30.0), (12.0, 6.0), (24.0, 28.0), (36.0, 4.0)]), 2.5, &grad),
+        ];
+        for (name, p, w, fill) in shapes {
+            assert!(crate::stroke::polyline_ok(&Transform::IDENTITY, &p, w), "{name} takes the polyline path");
+            let mut fast = sk::Pixmap::new(40, 36).unwrap();
+            {
+                let mut cv = SkiaCanvas::new(fast.as_mut(), Transform::IDENTITY, false);
+                cv.stroke_polyline(&p, fill, w);
+            }
+            let mut slow = sk::Pixmap::new(40, 36).unwrap();
+            {
+                let mut cv = SkiaCanvas::new(slow.as_mut(), Transform::IDENTITY, false);
+                match fill {
+                    Fill::Solid(c) => cv.stroke_slow(&p, *c, w, true),
+                    _ => {
+                        let Some(sp) = sk_path(&p) else { panic!() };
+                        let paint = cv.paint_fill(fill).unwrap();
+                        let stroke = sk::Stroke { width: w, line_cap: sk::LineCap::Round, ..sk::Stroke::default() };
+                        cv.pix.stroke_path(&sp, &paint, &stroke, sk::Transform::identity(), None);
+                    }
+                }
+            }
+            let ink = |pm: &sk::Pixmap| pm.data().chunks_exact(4).map(|p| p[3] as f64).sum::<f64>();
+            let (a, b) = (ink(&fast), ink(&slow));
+            assert!((a - b).abs() / b < 0.01, "{name}: ink {a} vs tiny-skia {b}");
+            for (i, (f, s)) in fast.data().chunks_exact(4).zip(slow.data().chunks_exact(4)).enumerate() {
+                let d = (0..4).map(|k| f[k].abs_diff(s[k])).max().unwrap();
+                assert!(d <= 40, "{name}: pixel ({}, {}) differs by {d}: {f:?} vs tiny-skia {s:?}", i % 40, i / 40);
+                assert!(!(s[3] == 0 && f[3] > 40), "{name}: pixel ({}, {}) drawn where tiny-skia drew nothing", i % 40, i / 40);
+            }
+        }
     }
 
     #[test]
