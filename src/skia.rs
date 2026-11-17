@@ -755,6 +755,54 @@ impl<'a> SkiaCanvas<'a> {
         self.draw_in_clip(&dev, |pm, t| pm.fill_rect(r, &paint, t, None));
     }
 
+    /// A shaped run's glyphs at (x, baseline): what [`Canvas::draw_text`] draws, from the
+    /// parts of the run drawing needs (a recording keeps those, not the run: `record::Cmd::Text`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_glyphs(&mut self, font: Font, size: f32, width: f32, glyphs: &[crate::text::Glyph], x: f32, baseline: f32, color: Color) {
+        if glyphs.is_empty() {
+            return;
+        }
+        let t = self.ctm;
+        let line = font.line_height_exact(size);
+        let bounds = t.map_rect(&Rect::new(x - 2.0, baseline - line, width + 4.0, line * 1.5));
+        if bounds.intersect(&self.clip_rect_f()).is_none() {
+            return;
+        }
+        if !t.is_axis_aligned() || (t.sx - t.sy).abs() > 1e-4 || t.sx <= 0.0 {
+            // Rotated or stretched text: fill the outlines as paths.
+            let mut path = Path::new();
+            for g in glyphs {
+                let face = g.font.ttf();
+                let s = size / face.units_per_em() as f32;
+                let mut o = PathOutline { path: &mut path, s, ox: x + g.pen + g.dx, oy: baseline + g.dy };
+                face.outline_glyph(GlyphId(g.id), &mut o);
+            }
+            return self.fill_path(&path, color);
+        }
+        let px = size * t.sx;
+        let by = (t.ty + baseline * t.sy).round() as i32;
+        // The cache is read under one lock for the whole run and its glyphs are blitted
+        // where they lie: no lock and no reference count per glyph, which six threads
+        // drawing text at once would pass back and forth. A glyph not made yet lets go of
+        // the lock, is made (`glyph`), and the run goes on.
+        let (size64, bits, lcd) = ((px * 64.0).round() as u32, rendering_bits(&text_rendering()), (self.lcd_ok as u8) << 7);
+        let mut cache = GLYPHS.read().unwrap();
+        for g in glyphs {
+            let fx = t.tx + (x + g.pen + g.dx) * t.sx;
+            let ix = fx.floor();
+            let sub = (((fx - ix) * SUBPX) as u8).min(SUBPX as u8 - 1);
+            let gy = by + (g.dy * t.sy).round() as i32;
+            if let Some(bm) = cache.as_ref().and_then(|m| m.get(&(g.font, g.id, size64, sub | lcd, bits))).map(|c| &c.bm) {
+                self.blit(bm, ix as i32 + bm.left, gy + bm.top, color);
+                continue;
+            }
+            drop(cache);
+            let bm = glyph(g.font, g.id, px, sub, self.lcd_ok);
+            self.blit(&bm, ix as i32 + bm.left, gy + bm.top, color);
+            cache = GLYPHS.read().unwrap();
+        }
+    }
+
     fn blit(&mut self, bm: &GlyphBitmap, ox: i32, oy: i32, c: Color) {
         let (cx0, cy0, cx1, cy1) = self.clip;
         let x0 = ox.max(cx0);
@@ -1203,48 +1251,7 @@ impl Canvas for SkiaCanvas<'_> {
     }
 
     fn draw_text(&mut self, run: &TextRun, x: f32, baseline: f32, color: Color) {
-        if run.glyphs.is_empty() {
-            return;
-        }
-        let t = self.ctm;
-        let line = run.font.line_height_exact(run.size);
-        let bounds = t.map_rect(&Rect::new(x - 2.0, baseline - line, run.width + 4.0, line * 1.5));
-        if bounds.intersect(&self.clip_rect_f()).is_none() {
-            return;
-        }
-        if !t.is_axis_aligned() || (t.sx - t.sy).abs() > 1e-4 || t.sx <= 0.0 {
-            // Rotated or stretched text: fill the outlines as paths.
-            let mut path = Path::new();
-            for g in &run.glyphs {
-                let face = g.font.ttf();
-                let s = run.size / face.units_per_em() as f32;
-                let mut o = PathOutline { path: &mut path, s, ox: x + g.pen + g.dx, oy: baseline + g.dy };
-                face.outline_glyph(GlyphId(g.id), &mut o);
-            }
-            return self.fill_path(&path, color);
-        }
-        let px = run.size * t.sx;
-        let by = (t.ty + baseline * t.sy).round() as i32;
-        // The cache is read under one lock for the whole run and its glyphs are blitted
-        // where they lie: no lock and no reference count per glyph, which six threads
-        // drawing text at once would pass back and forth. A glyph not made yet lets go of
-        // the lock, is made (`glyph`), and the run goes on.
-        let (size, bits, lcd) = ((px * 64.0).round() as u32, rendering_bits(&text_rendering()), (self.lcd_ok as u8) << 7);
-        let mut cache = GLYPHS.read().unwrap();
-        for g in &run.glyphs {
-            let fx = t.tx + (x + g.pen + g.dx) * t.sx;
-            let ix = fx.floor();
-            let sub = (((fx - ix) * SUBPX) as u8).min(SUBPX as u8 - 1);
-            let gy = by + (g.dy * t.sy).round() as i32;
-            if let Some(bm) = cache.as_ref().and_then(|m| m.get(&(g.font, g.id, size, sub | lcd, bits))).map(|c| &c.bm) {
-                self.blit(bm, ix as i32 + bm.left, gy + bm.top, color);
-                continue;
-            }
-            drop(cache);
-            let bm = glyph(g.font, g.id, px, sub, self.lcd_ok);
-            self.blit(&bm, ix as i32 + bm.left, gy + bm.top, color);
-            cache = GLYPHS.read().unwrap();
-        }
+        self.draw_glyphs(run.font, run.size, run.width, &run.glyphs, x, baseline, color);
     }
 
     fn draw_image(&mut self, image: &Image, dest: Rect) {
@@ -1592,7 +1599,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
             let rec = &recs[k];
             set_text_rendering_local(rec.text);
             let op = &rec.ops[j];
-            ras[k][j].get_or_make(op, swap_rb);
+            ras[k][j].get_or_make(op, &rec.glyphs, swap_rb);
             if op.node != 0 {
                 tms.lock().unwrap().push((op.node, t0.elapsed().as_secs_f32() * 1000.0));
             }

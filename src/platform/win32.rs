@@ -392,11 +392,13 @@ impl Win {
     }
 
     /// The app has been still for a while: the partial-repaint scratch (sized to the last
-    /// partial damage, which after a scroll is most of the window) and this thread's band
-    /// buffer go back to the system; the next frame grows them again.
+    /// partial damage, which after a scroll is most of the window), this thread's band
+    /// buffer and the node list's spare room go back to the system; the next frame grows
+    /// the buffers again.
     fn trim(&mut self) {
         unsafe { KillTimer(self.hwnd, TRIM) };
         self.scratch = Vec::new();
+        self.ui.shrink();
         crate::skia::trim_caller_thread();
     }
 
