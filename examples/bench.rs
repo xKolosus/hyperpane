@@ -4,7 +4,8 @@
 //! Measured, in this order:
 //! - **first frame**: process creation (`GetProcessTimes`) to the first frame `BitBlt`-ed and
 //!   `GdiFlush`-ed, plus the start-up marks of `platform::run`;
-//! - **memory** after 1.5 s idle: private bytes and working set;
+//! - **memory** after 1.5 s idle: private bytes and working set; and private bytes at
+//!   checkpoints (`mem_*_private_mb`: started, fonts parsed, tree built, first frame shown);
 //! - **key to present**: `--keys` keys (default 60) typed into the quantity field, '7' and
 //!   Backspace in turn, each posted to our own window (`PostMessageW`, never the OS input
 //!   queue) and timed until the damaged rectangles of the resulting frame are presented;
@@ -272,6 +273,7 @@ impl App for Bench {
             let ms = since_process_start_ms();
             self.json.num("first_frame_ms", ms);
             self.json.num("first_render_ms", frame.render_ms);
+            self.json.num("mem_first_frame_private_mb", memory_mb().0);
             for (name, t) in platform::startup_marks() {
                 self.json.num(&format!("run_{name}_ms"), t);
             }
@@ -306,7 +308,13 @@ fn main() {
     let shot = arg::<String>(&args, "--shot").map(Into::into);
 
     let t = Instant::now();
+    // Memory checkpoints, to see what each step costs: the process as started, the app's
+    // fonts parsed, the widget tree built; the window and first frame, then idle, follow.
+    let mem_main = memory_mb().0;
+    screen::fonts();
+    let mem_fonts = memory_mb().0;
     let (ui, ids, data) = screen::build(lines);
+    let mem_built = memory_mb().0;
     let built_ms = t.elapsed().as_secs_f64() * 1000.0;
 
     let mut json = Json::default();
@@ -321,6 +329,9 @@ fn main() {
     json.num("main_ms", main_ms);
     json.num("tree_built_ms", built_ms);
     json.num("nodes", ui.nodes.len() as f64);
+    json.num("mem_main_private_mb", mem_main);
+    json.num("mem_fonts_private_mb", mem_fonts);
+    json.num("mem_tree_private_mb", mem_built);
 
     let bar = platform::TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
     let app = Bench { ids, data, json, keys_wanted: keys, keys_sent: 0, sent: None, key_ms: Vec::new(), render_ms: Vec::new(), pixels: Vec::new(), followed: 0, last_total: String::new(), first: true, out, shot, load, still: args.iter().any(|a| a == "--still") };
