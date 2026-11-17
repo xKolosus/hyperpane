@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-17T06:59:13",
+ "generated": "2026-11-17T07:01:58",
  "machine": {
   "name": "dev PC",
   "cpu": "Intel Core i5-8600K (6 cores)",
@@ -67,6 +67,16 @@
   "chart_3840x2160_200pct_n": 8,
   "after_4k_private_mb": 39.855,
   "after_4k_working_set_mb": 49.211,
+  "keystroke_reference": {
+   "label": "last steady keystroke runs: eb83762 on a quiet PC, 7 runs (medians of the runs); later runs read bimodal (0.2 or 0.68 ms render on the same binary), cause not found",
+   "commit": "eb83762",
+   "source_rows": "out/bench.jsonl rows 18-24",
+   "n": 7,
+   "key_to_present_median_ms": 0.617,
+   "key_to_present_p95_ms": 0.783,
+   "key_render_median_ms": 0.172,
+   "key_pixels_median": 20354
+  },
   "clocks": {
    "main_ms": "process creation (GetProcessTimes) to the first line of main",
    "tree_built_ms": "a duration: building the widget tree in main, before platform::run",
@@ -2177,7 +2187,7 @@
    ],
    "stories": [
     {
-     "label": "reference: CPU only, a quiet PC",
+     "label": "before the renderer's fast paths: CPU only, a quiet PC",
      "rows": [
       0,
       1
@@ -2504,6 +2514,296 @@
        "3840x2160_200pct_frame_median_ms": 140.17,
        "3840x2160_200pct_frame_p95_ms": 245.91,
        "3840x2160_200pct_frame_max_ms": 268.46,
+       "3840x2160_200pct_pixels": 7341432
+      }
+     ]
+    },
+    {
+     "label": "baseline before the fast paths, measured again (quiet)",
+     "rows": [
+      4
+     ],
+     "commit": "eb83762",
+     "values": [
+      {
+       "bench": "hyperpane-motion 1",
+       "commit": "eb83762",
+       "1366x768_layers": [
+        {
+         "node": "Easing",
+         "state": "Cpu",
+         "median_ms": 0.25,
+         "drawn": 60
+        },
+        {
+         "node": "Flow field · 2,000 particles",
+         "state": "Wanting",
+         "median_ms": 5.52,
+         "drawn": 60
+        },
+        {
+         "node": "Morphing bars",
+         "state": "Cpu",
+         "median_ms": 1.23,
+         "drawn": 60
+        },
+        {
+         "node": "Gauges",
+         "state": "Cpu",
+         "median_ms": 1.02,
+         "drawn": 60
+        },
+        {
+         "node": "Curves · 1,200 points",
+         "state": "Cpu",
+         "median_ms": 1.64,
+         "drawn": 60
+        },
+        {
+         "node": "Interference · 5,184 cells",
+         "state": "Wanting",
+         "median_ms": 5.69,
+         "drawn": 60
+        }
+       ],
+       "1366x768_frame_median_ms": 19.79,
+       "1366x768_frame_p95_ms": 37.18,
+       "1366x768_frame_max_ms": 50.28,
+       "1366x768_pixels": 883036,
+       "panel_easing_ms": 0.298,
+       "panel_flow_ms": 5.1,
+       "panel_bars_ms": 1.43,
+       "panel_gauges_ms": 0.94,
+       "panel_curves_ms": 1.744,
+       "panel_interference_ms": 5.787,
+       "1920x1080_layers": [
+        {
+         "node": "Easing",
+         "state": "Cpu",
+         "median_ms": 0.27,
+         "drawn": 60
+        },
+        {
+         "node": "Flow field · 2,000 particles",
+         "state": "Wanting",
+         "median_ms": 6.09,
+         "drawn": 60
+        },
+        {
+         "node": "Morphing bars",
+         "state": "Cpu",
+         "median_ms": 1.85,
+         "drawn": 60
+        },
+        {
+         "node": "Gauges",
+         "state": "Cpu",
+         "median_ms": 1.36,
+         "drawn": 60
+        },
+        {
+         "node": "Curves · 1,200 points",
+         "state": "Cpu",
+         "median_ms": 2.13,
+         "drawn": 60
+        },
+        {
+         "node": "Interference · 5,184 cells",
+         "state": "Wanting",
+         "median_ms": 6.69,
+         "drawn": 60
+        }
+       ],
+       "1920x1080_frame_median_ms": 25.09,
+       "1920x1080_frame_p95_ms": 48.38,
+       "1920x1080_frame_max_ms": 55.02,
+       "1920x1080_pixels": 1838210,
+       "3840x2160_200pct_layers": [
+        {
+         "node": "Easing",
+         "state": "Cpu",
+         "median_ms": 0.41,
+         "drawn": 60
+        },
+        {
+         "node": "Flow field · 2,000 particles",
+         "state": "Wanting",
+         "median_ms": 11.54,
+         "drawn": 60
+        },
+        {
+         "node": "Morphing bars",
+         "state": "Wanting",
+         "median_ms": 5.08,
+         "drawn": 60
+        },
+        {
+         "node": "Gauges",
+         "state": "Cpu",
+         "median_ms": 1.96,
+         "drawn": 60
+        },
+        {
+         "node": "Curves · 1,200 points",
+         "state": "Wanting",
+         "median_ms": 4.63,
+         "drawn": 60
+        },
+        {
+         "node": "Interference · 5,184 cells",
+         "state": "Wanting",
+         "median_ms": 10.07,
+         "drawn": 60
+        }
+       ],
+       "3840x2160_200pct_frame_median_ms": 57.33,
+       "3840x2160_200pct_frame_p95_ms": 82.79,
+       "3840x2160_200pct_frame_max_ms": 95.81,
+       "3840x2160_200pct_pixels": 7341432
+      }
+     ]
+    },
+    {
+     "label": "after the renderer's fast paths (rectangles, thin lines, clip scratch): reference",
+     "rows": [
+      10
+     ],
+     "commit": "b081b03 (CPU 12-14 %)",
+     "values": [
+      {
+       "bench": "hyperpane-motion 1",
+       "commit": "b081b03",
+       "1366x768_layers": [
+        {
+         "node": "Easing",
+         "state": "Cpu",
+         "median_ms": 0.26,
+         "drawn": 60
+        },
+        {
+         "node": "Flow field · 2,000 particles",
+         "state": "Cpu",
+         "median_ms": 1.49,
+         "drawn": 60
+        },
+        {
+         "node": "Morphing bars",
+         "state": "Cpu",
+         "median_ms": 1.1,
+         "drawn": 60
+        },
+        {
+         "node": "Gauges",
+         "state": "Cpu",
+         "median_ms": 0.93,
+         "drawn": 60
+        },
+        {
+         "node": "Curves · 1,200 points",
+         "state": "Cpu",
+         "median_ms": 1.55,
+         "drawn": 60
+        },
+        {
+         "node": "Interference · 5,184 cells",
+         "state": "Cpu",
+         "median_ms": 1.35,
+         "drawn": 60
+        }
+       ],
+       "1366x768_frame_median_ms": 8.88,
+       "1366x768_frame_p95_ms": 10.47,
+       "1366x768_frame_max_ms": 15.72,
+       "1366x768_pixels": 883036,
+       "panel_easing_ms": 0.298,
+       "panel_flow_ms": 1.467,
+       "panel_bars_ms": 1.228,
+       "panel_gauges_ms": 0.808,
+       "panel_curves_ms": 1.502,
+       "panel_interference_ms": 1.428,
+       "1920x1080_layers": [
+        {
+         "node": "Easing",
+         "state": "Cpu",
+         "median_ms": 0.3,
+         "drawn": 60
+        },
+        {
+         "node": "Flow field · 2,000 particles",
+         "state": "Cpu",
+         "median_ms": 1.46,
+         "drawn": 60
+        },
+        {
+         "node": "Morphing bars",
+         "state": "Cpu",
+         "median_ms": 1.61,
+         "drawn": 60
+        },
+        {
+         "node": "Gauges",
+         "state": "Cpu",
+         "median_ms": 1.26,
+         "drawn": 60
+        },
+        {
+         "node": "Curves · 1,200 points",
+         "state": "Cpu",
+         "median_ms": 2.02,
+         "drawn": 60
+        },
+        {
+         "node": "Interference · 5,184 cells",
+         "state": "Cpu",
+         "median_ms": 1.67,
+         "drawn": 60
+        }
+       ],
+       "1920x1080_frame_median_ms": 11.89,
+       "1920x1080_frame_p95_ms": 14.16,
+       "1920x1080_frame_max_ms": 16.4,
+       "1920x1080_pixels": 1838210,
+       "3840x2160_200pct_layers": [
+        {
+         "node": "Easing",
+         "state": "Cpu",
+         "median_ms": 0.39,
+         "drawn": 60
+        },
+        {
+         "node": "Flow field · 2,000 particles",
+         "state": "Wanting",
+         "median_ms": 21.28,
+         "drawn": 60
+        },
+        {
+         "node": "Morphing bars",
+         "state": "Wanting",
+         "median_ms": 4.63,
+         "drawn": 60
+        },
+        {
+         "node": "Gauges",
+         "state": "Cpu",
+         "median_ms": 1.79,
+         "drawn": 60
+        },
+        {
+         "node": "Curves · 1,200 points",
+         "state": "Wanting",
+         "median_ms": 4.36,
+         "drawn": 60
+        },
+        {
+         "node": "Interference · 5,184 cells",
+         "state": "Cpu",
+         "median_ms": 2.72,
+         "drawn": 60
+        }
+       ],
+       "3840x2160_200pct_frame_median_ms": 51.37,
+       "3840x2160_200pct_frame_p95_ms": 55.77,
+       "3840x2160_200pct_frame_max_ms": 69.0,
        "3840x2160_200pct_pixels": 7341432
       }
      ]
@@ -3641,29 +3941,13 @@
    "source": "out/gpu-selftest.json",
    "note": "hyperpane-motion --gpu-selftest (feature gpu): a real window; the policy promotes panels to Direct2D layers placed by DirectComposition; frame rate and window-thread costs before and after",
    "latest": {
-    "commit": "6386d53+dirty",
+    "commit": "7d2b662",
     "refresh_hz": 60.0,
     "frame_budget_ms": 16.67,
     "device": "ready",
     "adapter": "NVIDIA GeForce GTX 1070 Ti",
-    "device_create_ms": 133.1,
+    "device_create_ms": 154.8,
     "layers": [
-     {
-      "node": "Interference · 5,184 cells",
-      "at": [
-       928,
-       437,
-       412,
-       307
-      ],
-      "node_px": [
-       928,
-       437,
-       412,
-       307
-      ],
-      "exact": true
-     },
      {
       "node": "Flow field · 2,000 particles",
       "at": [
@@ -3675,6 +3959,22 @@
       "node_px": [
        477,
        75,
+       412,
+       307
+      ],
+      "exact": true
+     },
+     {
+      "node": "Interference · 5,184 cells",
+      "at": [
+       928,
+       437,
+       412,
+       307
+      ],
+      "node_px": [
+       928,
+       437,
        412,
        307
       ],
@@ -3685,58 +3985,64 @@
      {
       "node": "Easing",
       "state": "Cpu",
-      "cpu_median_ms": 0.27
+      "placed_by": "policy",
+      "cpu_median_ms": 0.26
      },
      {
       "node": "Flow field · 2,000 particles",
       "state": "Gpu",
+      "placed_by": "app",
       "cpu_median_ms": 1.48
      },
      {
       "node": "Morphing bars",
       "state": "Cpu",
-      "cpu_median_ms": 1.25
+      "placed_by": "policy",
+      "cpu_median_ms": 1.16
      },
      {
       "node": "Gauges",
       "state": "Cpu",
-      "cpu_median_ms": 0.81
+      "placed_by": "policy",
+      "cpu_median_ms": 0.84
      },
      {
       "node": "Curves · 1,200 points",
       "state": "Cpu",
-      "cpu_median_ms": 1.28
+      "placed_by": "policy",
+      "cpu_median_ms": 1.32
      },
      {
       "node": "Interference · 5,184 cells",
       "state": "Gpu",
-      "cpu_median_ms": 1.39
+      "placed_by": "app",
+      "cpu_median_ms": 1.36
      }
     ],
-    "presents": 470,
-    "frames": 396,
-    "render_ms_median_cpu_only": 8.16,
-    "render_ms_median_with_gpu_layers": 5.29,
-    "gpu_layers_ms_median": 4.91,
-    "fps_cpu_only": 58.7,
-    "fps_with_gpu_layers": 57.9,
+    "presents": 471,
+    "frames": 400,
+    "render_ms_median_cpu_only": 8.23,
+    "render_ms_median_with_gpu_layers": 5.16,
+    "gpu_layers_ms_median": 4.85,
+    "fps_cpu_only": 59.1,
+    "fps_with_gpu_layers": 58.6,
     "all_checks_ok": true,
     "checks": [
      {
       "step": "before_dialog",
       "ok": true,
-      "t": 0.78,
+      "t": 0.75,
       "device": "ready",
       "layers": [
-       "Interference · 5,184 cells",
-       "Flow field · 2,000 particles"
+       "Flow field · 2,000 particles",
+       "Interference · 5,184 cells"
       ],
       "flow_field": "Gpu"
      },
      {
       "step": "dialog_open",
       "ok": true,
-      "t": 1.58,
+      "t": 1.55,
       "device": "ready",
       "layers": [
        "Interference · 5,184 cells"
@@ -3746,29 +4052,29 @@
      {
       "step": "dialog_closed",
       "ok": true,
-      "t": 2.78,
+      "t": 2.75,
       "device": "ready",
       "layers": [
-       "Interference · 5,184 cells",
-       "Flow field · 2,000 particles"
+       "Flow field · 2,000 particles",
+       "Interference · 5,184 cells"
       ],
       "flow_field": "Gpu"
      },
      {
       "step": "device_lost_at",
       "ok": true,
-      "t": 3.08,
+      "t": 3.05,
       "device": "ready",
       "layers": [
-       "Interference · 5,184 cells",
-       "Flow field · 2,000 particles"
+       "Flow field · 2,000 particles",
+       "Interference · 5,184 cells"
       ],
       "flow_field": "Gpu"
      },
      {
       "step": "after_loss",
       "ok": true,
-      "t": 3.28,
+      "t": 3.25,
       "device": "none",
       "layers": [],
       "flow_field": "Wanting"
@@ -3776,11 +4082,11 @@
      {
       "step": "after_retry",
       "ok": true,
-      "t": 6.28,
+      "t": 6.25,
       "device": "ready",
       "layers": [
-       "Interference · 5,184 cells",
-       "Flow field · 2,000 particles"
+       "Flow field · 2,000 particles",
+       "Interference · 5,184 cells"
       ],
       "flow_field": "Gpu"
      }
