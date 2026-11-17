@@ -250,6 +250,42 @@ impl Canvas for Recorder {
     }
 }
 
+/// Whether a path command's pixels stay exact when the target is cut at device row `y`:
+/// tiny-skia's anti-aliasing only shifts for a *sloped* edge cut by the target, so a cut
+/// through the straight sides of an axis-aligned rounded rectangle (below its top corners,
+/// above its bottom ones, the stroke's reach included) changes nothing, and such a command
+/// can be drawn band by band instead of whole. Anything else sloped or curved: false.
+pub(crate) fn exact_cut(op: &Op, y: f32) -> bool {
+    if !op.ctm.is_axis_aligned() {
+        return false;
+    }
+    let (r, radius, reach) = match &op.cmd {
+        Cmd::FillRoundRect(r, rad, _) => (r, *rad, 1.0),
+        Cmd::StrokeRoundRect(r, rad, _, w) => (r, *rad, w * op.ctm.sx.abs().max(op.ctm.sy.abs()) / 2.0 + 1.0),
+        _ => return false,
+    };
+    let d = op.ctm.map_rect(r);
+    let rad = radius.min(r.w / 2.0).min(r.h / 2.0) * op.ctm.sx.abs().max(op.ctm.sy.abs());
+    let (top, bottom) = (d.y + rad + reach, d.bottom() - rad - reach);
+    y < d.y - reach || y > d.bottom() + reach || (y >= top && y <= bottom)
+}
+
+/// A command's kind and size for traces (`HYPERPANE_TRACE=jobs`).
+pub(crate) fn cmd_name(cmd: &Cmd) -> String {
+    match cmd {
+        Cmd::FillRect(..) => "fill_rect".into(),
+        Cmd::FillRoundRect(r, ..) => format!("fill_round_rect {}x{}", r.w as i32, r.h as i32),
+        Cmd::StrokeRoundRect(r, ..) => format!("stroke_round_rect {}x{}", r.w as i32, r.h as i32),
+        Cmd::Line(..) => "line".into(),
+        Cmd::FillPath(p, f) => format!("fill_path {} els{}", p.els.len(), if matches!(f, Fill::Solid(_)) { "" } else { " gradient" }),
+        Cmd::StrokePath(p, f, w) => format!("stroke_path {} els, {w} wide{}", p.els.len(), if matches!(f, Fill::Solid(_)) { "" } else { " gradient" }),
+        Cmd::Text(..) => "text".into(),
+        Cmd::Image(..) => "image".into(),
+        Cmd::Picture(..) => "picture".into(),
+        Cmd::Save | Cmd::Restore | Cmd::Concat(_) | Cmd::Clip(_) | Cmd::Scope(_) => "state".into(),
+    }
+}
+
 /// A path command rasterised whole: its pixels and their device position.
 pub(crate) type Raster = (Arc<sk::Pixmap>, i32, i32);
 
@@ -297,39 +333,32 @@ pub(crate) fn rasterise(op: &Op, swap: bool) -> Option<Raster> {
 pub(crate) struct Slot {
     /// Whether this command needs a whole raster at all.
     pub crossing: bool,
-    claimed: std::sync::atomic::AtomicBool,
     done: std::sync::OnceLock<Option<Raster>>,
 }
 
 impl Slot {
     pub fn new(crossing: bool) -> Slot {
-        Slot { crossing, claimed: std::sync::atomic::AtomicBool::new(false), done: std::sync::OnceLock::new() }
+        Slot { crossing, done: std::sync::OnceLock::new() }
     }
 
-    /// The raster: made here if nobody has claimed it yet, else waited for (the other thread
-    /// is in the middle of it, which for a big path is the frame's longest job anyway).
+    /// The raster: made here if nobody has started it, else waited for (`OnceLock` parks the
+    /// waiting thread until the one in the middle of it is done: no spinning, no CPU).
     pub fn get_or_make(&self, op: &Op, swap: bool) -> &Option<Raster> {
-        if let Some(r) = self.done.get() {
-            return r;
-        }
-        if !self.claimed.swap(true, std::sync::atomic::Ordering::AcqRel) {
-            let _ = self.done.set(rasterise(op, swap));
-            return self.done.get().unwrap();
-        }
-        loop {
-            if let Some(r) = self.done.get() {
-                return r;
-            }
-            std::thread::yield_now();
-        }
+        self.done.get_or_init(|| rasterise(op, swap))
+    }
+
+    /// Whether the raster is already made (a band can tell before it decides to wait).
+    pub fn is_done(&self) -> bool {
+        self.done.get().is_some()
     }
 }
 
 /// Replays `rec` into `c`, whose pixels are `tile` (device coordinates of the recording's
 /// target; `c`'s pixel (0, 0) is the tile's corner), skipping commands that cannot touch it.
 /// A crossing command (`slots[i].crossing`) is copied from its whole raster ([`Slot`]).
-/// Each paint node's milliseconds are appended to `times`.
-pub(crate) fn replay(rec: &Recording, slots: &[Slot], swap: bool, c: &mut SkiaCanvas, tile: Rect, times: &mut Vec<(u64, f32)>) {
+/// Each paint node's milliseconds are appended to `times`; the time spent waiting for (or
+/// making) a whole raster another band had not finished is added to `waited_ms`.
+pub(crate) fn replay(rec: &Recording, slots: &[Slot], swap: bool, c: &mut SkiaCanvas, tile: Rect, times: &mut Vec<(u64, f32)>, waited_ms: &mut f32) {
     let mut node: Option<(u64, Instant)> = None;
     let (ox, oy) = (tile.x as i32, tile.y as i32);
     for (i, op) in rec.ops.iter().enumerate() {
@@ -352,7 +381,12 @@ pub(crate) fn replay(rec: &Recording, slots: &[Slot], swap: bool, c: &mut SkiaCa
             }
             Cmd::Picture(pm, x0, y0) => c.blit_pixmap(pm, *x0 - ox, *y0 - oy),
             _ if slots[i].crossing => {
-                if let Some((pm, x0, y0)) = slots[i].get_or_make(op, swap) {
+                let waiting = if slots[i].is_done() { None } else { Some(Instant::now()) };
+                let r = slots[i].get_or_make(op, swap);
+                if let Some(t) = waiting {
+                    *waited_ms += t.elapsed().as_secs_f32() * 1000.0;
+                }
+                if let Some((pm, x0, y0)) = r {
                     c.blit_pixmap(pm, *x0 - ox, *y0 - oy);
                 }
             }

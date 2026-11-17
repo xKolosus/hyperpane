@@ -1099,10 +1099,35 @@ unsafe impl Sync for Target {}
 /// near-horizontal stretch: a 2-px trace differed by 3/16 of its colour from a direct
 /// render. A horizontal cut keeps the rise exact and errs by 1/64 px at most, which is the
 /// variance a partial repaint already has.
-fn bands(rect: (i32, i32, i32, i32), n: usize) -> Vec<(i32, i32, i32, i32)> {
-    let (l, t, r, b) = rect;
+/// The rows where `n` bands of a device rectangle meet (`n + 1` values from its top to its
+/// bottom), evenly spaced, then each moved up or down by less than half a band when it would
+/// cut a large rounded rectangle through a corner (`record::exact_cut`): cut through its
+/// straight sides the rectangle is drawn band by band, through a corner it must be rasterised
+/// whole and copied into every band it crosses, which for a card the size of a panel costs
+/// more than the card itself.
+fn band_cuts(rect: (i32, i32, i32, i32), n: usize, ops: &[crate::record::Op]) -> Vec<i32> {
+    let (_, t, _, b) = rect;
     let n = n.clamp(1, (b - t).max(1) as usize) as i32;
-    (0..n).map(|i| (l, t + (b - t) * i / n, r, t + (b - t) * (i + 1) / n)).collect()
+    let mut cuts: Vec<i32> = (0..=n).map(|i| t + (b - t) * i / n).collect();
+    if n < 2 {
+        return cuts;
+    }
+    let big: Vec<&crate::record::Op> = ops.iter().filter(|op| op.path && op.bounds.area() >= 65536.0 && matches!(op.cmd, crate::record::Cmd::FillRoundRect(..) | crate::record::Cmd::StrokeRoundRect(..))).collect();
+    if big.is_empty() {
+        return cuts;
+    }
+    let ok = |y: i32| big.iter().all(|op| crate::record::exact_cut(op, y as f32));
+    let reach = (b - t) / n / 2 - 1;
+    for k in 1..n as usize {
+        let y = cuts[k];
+        if ok(y) {
+            continue;
+        }
+        if let Some(d) = (1..reach.max(1)).find(|d| ok(y - d) || ok(y + d)) {
+            cuts[k] = if ok(y - d) { y - d } else { y + d };
+        }
+    }
+    cuts
 }
 
 /// Rows a band is drawn with above and below itself, then cut off. A damage rectangle is
@@ -1150,15 +1175,27 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
         // About six bands per thread, none under 48 rows: enough to balance a dear panel,
         // not so many that replaying the list per band costs more than it saves.
         let n = (rh as usize / 48).clamp(1, threads * 6);
-        let bands = bands((l, t, r, b), n);
+        let cuts = band_cuts((l, t, r, b), n, &rec.ops);
+        let bands: Vec<(i32, i32, i32, i32)> = cuts.windows(2).map(|c| (l, c[0], r, c[1])).collect();
         let k = recordings.len();
-        let band_of = |y: f32| ((y - t as f32) * n as f32 / rh as f32).floor().clamp(0.0, n as f32 - 1.0) as usize;
+        // The band holding device row y: the last cut at or above it.
+        let band_of = |y: f32| cuts[1..n].partition_point(|&c| (c as f32) <= y);
+        // A rounded rectangle crossing bands only through its straight sides is exact band
+        // by band (`record::exact_cut`); the band edges are the rows where the bands meet.
+        let cuts_ok = |op: &crate::record::Op| (band_of(op.bounds.y) + 1..=band_of(op.bounds.bottom())).all(|k| crate::record::exact_cut(op, cuts[k] as f32));
         let mut slots = Vec::with_capacity(rec.ops.len());
         for (i, op) in rec.ops.iter().enumerate() {
-            let crossing = op.path && band_of(op.bounds.y) != band_of(op.bounds.bottom());
+            let crossing = op.path && band_of(op.bounds.y) != band_of(op.bounds.bottom()) && !cuts_ok(op);
             slots.push(Slot::new(crossing));
             if crossing {
-                path_jobs.push((k, i, op.bounds.area()));
+                // Its cost, to start the dearest first: its pixels, and a stroke of many
+                // segments (a curve) costs tiny-skia far more than a shape of a few.
+                let els = match &op.cmd {
+                    crate::record::Cmd::StrokePath(p, ..) => p.els.len() as f32,
+                    crate::record::Cmd::FillPath(p, ..) => p.els.len() as f32 / 4.0,
+                    _ => 0.0,
+                };
+                path_jobs.push((k, i, op.bounds.area() + els * 4000.0));
             }
         }
         rasters.push(slots);
@@ -1168,59 +1205,80 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     let t_recorded = Instant::now();
     // One run: the crossing paths first, the biggest first (a big path is the frame's longest
     // job, so it starts at once), then the bands; a band that reaches a path still being
-    // rasterised waits for it, one not started yet it makes itself.
+    // rasterised waits for it, one not started yet it makes itself. Bands are ordered by the
+    // biggest whole path they contain, smallest first, so the bands over the frame's longest
+    // path come up last, when it is most likely done, and nobody waits for it.
     path_jobs.sort_by(|a, b| b.2.total_cmp(&a.2));
     let n_paths = path_jobs.len();
+    let band_jobs = {
+        let biggest = |k: usize, band: &(i32, i32, i32, i32)| -> f32 {
+            let r = Rect::new(band.0 as f32, band.1 as f32, (band.2 - band.0) as f32, (band.3 - band.1) as f32);
+            recordings[k].ops.iter().enumerate().filter(|(i, op)| rasters[k][*i].crossing && op.bounds.intersect(&r).is_some()).map(|(_, op)| op.bounds.area()).fold(0.0, f32::max)
+        };
+        let mut keyed: Vec<(f32, (usize, (i32, i32, i32, i32)))> = band_jobs.into_iter().map(|j| (biggest(j.0, &j.1), j)).collect();
+        keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+        keyed.into_iter().map(|(_, j)| j).collect::<Vec<_>>()
+    };
     let (n_ops, n_bands) = (recordings.iter().map(|r| r.ops.len()).sum::<usize>(), band_jobs.len());
     let recordings = Arc::new(recordings);
     let rasters = Arc::new(rasters);
     let times: Arc<std::sync::Mutex<Vec<(u64, f32)>>> = Arc::default();
+    // With the trace: each job's (kind, index, start ms, end ms, thread, ms waited).
+    let jobs_trace: Arc<std::sync::Mutex<Vec<(char, usize, f64, f64, String, f32)>>> = Arc::default();
     let out = Arc::new(Target(target.as_mut_ptr(), target.len()));
-    let (recs, ras, tms, jobs, paths) = (recordings.clone(), rasters.clone(), times.clone(), Arc::new(band_jobs), Arc::new(path_jobs));
+    let (jobs, paths) = (Arc::new(band_jobs), Arc::new(path_jobs));
+    let (recs, ras, tms, jobs_, paths_, jtr) = (recordings.clone(), rasters.clone(), times.clone(), jobs.clone(), paths.clone(), jobs_trace.clone());
     crate::pool::run(n_paths + jobs.len(), move |i| {
         thread_local! {
             static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
         }
+        let t0 = Instant::now();
+        let mut waited = 0.0f32;
+        let (jobs, paths) = (&jobs_, &paths_);
         if i < n_paths {
-            let (k, i, _) = paths[i];
+            let (k, j, _) = paths[i];
             let rec = &recs[k];
             set_text_rendering_local(rec.text);
-            let t0 = Instant::now();
-            let op = &rec.ops[i];
-            ras[k][i].get_or_make(op, swap_rb);
+            let op = &rec.ops[j];
+            ras[k][j].get_or_make(op, swap_rb);
             if op.node != 0 {
                 tms.lock().unwrap().push((op.node, t0.elapsed().as_secs_f32() * 1000.0));
             }
-            return;
+        } else {
+            let (k, (l, t, r, b)) = jobs[i - n_paths];
+            let rec = &recs[k];
+            set_text_rendering_local(rec.text);
+            let (at, ab) = ((t - APRON).max(0), (b + APRON).min(h as i32));
+            let (aw, ah) = ((r - l) as u32, (ab - at) as u32);
+            let (tw, th) = ((r - l) as u32, (b - t) as u32);
+            let mut node_ms = Vec::new();
+            SCRATCH.with(|s| {
+                let mut s = s.borrow_mut();
+                s.clear();
+                s.resize((aw * ah * 4) as usize, 0);
+                {
+                    let pm = sk::PixmapMut::from_bytes(&mut s, aw, ah).expect("band");
+                    let base = Transform::translate(-l as f32, -at as f32).then(&Transform::scale(scale, scale));
+                    let mut c = SkiaCanvas::new(pm, base, swap_rb);
+                    replay(rec, &ras[k], swap_rb, &mut c, Rect::new(l as f32, at as f32, aw as f32, ah as f32), &mut node_ms, &mut waited);
+                }
+                let (stride, row) = (w as usize * 4, tw as usize * 4);
+                let oy = (t - at) as usize;
+                for y in 0..th as usize {
+                    let d = (t as usize + y) * stride + l as usize * 4;
+                    debug_assert!(d + row <= out.1);
+                    // Bands are disjoint: no other thread writes these bytes.
+                    unsafe { std::ptr::copy_nonoverlapping(s.as_ptr().add((oy + y) * row), out.0.add(d), row) };
+                }
+            });
+            if !node_ms.is_empty() {
+                tms.lock().unwrap().extend(node_ms);
+            }
         }
-        let (k, (l, t, r, b)) = jobs[i - n_paths];
-        let rec = &recs[k];
-        set_text_rendering_local(rec.text);
-        let (at, ab) = ((t - APRON).max(0), (b + APRON).min(h as i32));
-        let (aw, ah) = ((r - l) as u32, (ab - at) as u32);
-        let (tw, th) = ((r - l) as u32, (b - t) as u32);
-        let mut node_ms = Vec::new();
-        SCRATCH.with(|s| {
-            let mut s = s.borrow_mut();
-            s.clear();
-            s.resize((aw * ah * 4) as usize, 0);
-            {
-                let pm = sk::PixmapMut::from_bytes(&mut s, aw, ah).expect("band");
-                let base = Transform::translate(-l as f32, -at as f32).then(&Transform::scale(scale, scale));
-                let mut c = SkiaCanvas::new(pm, base, swap_rb);
-                replay(rec, &ras[k], swap_rb, &mut c, Rect::new(l as f32, at as f32, aw as f32, ah as f32), &mut node_ms);
-            }
-            let (stride, row) = (w as usize * 4, tw as usize * 4);
-            let oy = (t - at) as usize;
-            for y in 0..th as usize {
-                let d = (t as usize + y) * stride + l as usize * 4;
-                debug_assert!(d + row <= out.1);
-                // Bands are disjoint: no other thread writes these bytes.
-                unsafe { std::ptr::copy_nonoverlapping(s.as_ptr().add((oy + y) * row), out.0.add(d), row) };
-            }
-        });
-        if !node_ms.is_empty() {
-            tms.lock().unwrap().extend(node_ms);
+        if trace {
+            let ms = |t: Instant| (t - t_recorded).as_secs_f64() * 1000.0;
+            let name = std::thread::current().name().map(|n| n.trim_start_matches("hyperpane-raster-").to_string()).unwrap_or_else(|| "?".into());
+            jtr.lock().unwrap().push((if i < n_paths { 'P' } else { 'B' }, i, ms(t0), ms(Instant::now()), name, waited));
         }
     });
     // A node's rasterising time ran on `threads` cores at once, so its share of the frame's
@@ -1232,6 +1290,19 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     if trace {
         let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
         eprintln!("render_rects: {area} px, {n_ops} ops, {n_paths} whole paths, {n_bands} bands on {threads} threads: record {:.2} ms, raster {:.2} ms", ms(t_start, t_recorded), ms(t_recorded, Instant::now()));
+        // `HYPERPANE_TRACE=jobs`: every job, longest first, and what each thread did.
+        if std::env::var("HYPERPANE_TRACE").is_ok_and(|v| v == "jobs") {
+            let mut j = jobs_trace.lock().unwrap();
+            j.sort_by(|a, b| (b.3 - b.2).total_cmp(&(a.3 - a.2)));
+            let paths_ms: f64 = j.iter().filter(|x| x.0 == 'P').map(|x| x.3 - x.2).sum();
+            let bands_ms: f64 = j.iter().filter(|x| x.0 == 'B').map(|x| x.3 - x.2).sum();
+            let waited: f32 = j.iter().map(|x| x.5).sum();
+            eprintln!("  paths {paths_ms:.2} ms, bands {bands_ms:.2} ms of thread time, {waited:.2} ms of it waiting for whole paths");
+            for x in j.iter().take(12) {
+                let what = if x.0 == 'P' { let (k, i, _) = paths[x.1]; crate::record::cmd_name(&recordings[k].ops[i].cmd) } else { format!("band {:?}", jobs[x.1 - n_paths].1) };
+                eprintln!("  {} {:>5.2} ms  {:>5.2}..{:>5.2}  thread {}  waited {:.2}  {what}", x.0, x.3 - x.2, x.2, x.3, x.4, x.5);
+            }
+        }
     }
 }
 
@@ -1248,12 +1319,18 @@ fn repaint_damage_inner(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize,
     thread_local! {
         static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     }
+    let t0 = Instant::now();
     ui.layout();
     let damage = crate::damage::merge(ui.take_damage(), crate::damage::MAX_RECTS);
     let (w, h) = (pm.width(), pm.height());
     let rects: Vec<(i32, i32, i32, i32)> = damage.iter().map(|r| device_rect(r, scale, w as i32, h as i32)).collect();
     let px = rects.iter().map(|dev| ((dev.2 - dev.0).max(0) * (dev.3 - dev.1).max(0)) as u64).sum();
+    let t1 = Instant::now();
     SCRATCH.with(|s| render_rects(ui, pm.data_mut(), w, h, &rects, scale, false, &mut s.borrow_mut()));
+    if std::env::var_os("HYPERPANE_TRACE").is_some() {
+        let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
+        eprintln!("repaint_damage: layout+merge {:.2} ms, render {:.2} ms, {} rects", ms(t0, t1), ms(t1, Instant::now()), rects.len());
+    }
     (damage.len(), px)
 }
 
@@ -1334,6 +1411,47 @@ mod tests {
         assert_eq!(px(&round, 20, 15), 255, "full inside");
         assert!(px(&round, 9, 15) > 100 && px(&round, 30, 15) > 100, "round caps reach a pixel past each end");
         assert_eq!(px(&round, 7, 15), 20, "and no further");
+    }
+
+    /// `rows` of the `w`-wide picture `draw` makes, drawn on their own (a band's target).
+    fn rows_of(w: u32, rows: std::ops::Range<u32>, draw: &dyn Fn(&mut SkiaCanvas)) -> Vec<u8> {
+        let mut pm = sk::Pixmap::new(w, rows.end - rows.start).unwrap();
+        pm.fill(sk::Color::from_rgba8(20, 30, 40, 255));
+        {
+            let mut cv = SkiaCanvas::new(pm.as_mut(), Transform::translate(0.0, -(rows.start as f32)), false);
+            draw(&mut cv);
+        }
+        pm.data().to_vec()
+    }
+
+    #[test]
+    fn a_round_rect_cut_through_its_straight_sides_is_the_same_in_a_band() {
+        // Fractional edges, a 1.5 px border: the straight sides are exact under a horizontal
+        // cut (tiny-skia only shifts a cut *sloped* edge), so bands may draw it clipped.
+        let r = Rect::new(10.3, 7.6, 120.2, 90.7);
+        let draw = |cv: &mut SkiaCanvas| {
+            cv.fill_round_rect(r, 8.0, Color::hex(0x3366AA));
+            cv.stroke_round_rect(r, 8.0, Color::hex(0xFFFFFF).alpha(200), 1.5);
+        };
+        let (w, h) = (140u32, 110u32);
+        let whole = rows_of(w, 0..h, &draw);
+        let band = rows_of(w, 30..70, &draw);
+        assert_eq!(&whole[(30 * w * 4) as usize..(70 * w * 4) as usize], &band[..], "rows 30..70 drawn on their own differ from the whole picture");
+        let op = |cmd| crate::record::Op { bounds: r, cmd, ctm: Transform::IDENTITY, clip: (0, 0, w as i32, h as i32), node: 0, path: true };
+        let fill = op(crate::record::Cmd::FillRoundRect(r, 8.0, Color::hex(0x3366AA)));
+        let stroke = op(crate::record::Cmd::StrokeRoundRect(r, 8.0, Color::WHITE, 1.5));
+        assert!(crate::record::exact_cut(&fill, 30.0) && crate::record::exact_cut(&stroke, 30.0));
+        assert!(!crate::record::exact_cut(&fill, 10.0), "a cut through the top corners is not exact");
+        assert!(!crate::record::exact_cut(&stroke, 97.0), "nor through the bottom ones, the border's reach included");
+        // Band cuts move off the corners: with 10 bands of 30 rows over a 300-px card with
+        // 20-px corners, the cuts at 30 and 270 are fine, but a card from row 15 puts them
+        // in the corner zones (15..36 and 294..315), and they move to the straight sides.
+        let card = Rect::new(0.0, 15.0, 300.0, 300.0);
+        let big = crate::record::Op { bounds: card, ..op(crate::record::Cmd::FillRoundRect(card, 20.0, Color::WHITE)) };
+        let cuts = band_cuts((0, 0, 300, 330), 11, &[big]);
+        assert_eq!(cuts.len(), 12);
+        assert!(cuts.windows(2).all(|c| c[1] > c[0]));
+        assert!(cuts[1..11].iter().all(|&y| y <= 14 || (y >= 36 && y <= 294) || y >= 316), "cuts {cuts:?} still cross the corners");
     }
 
     #[test]
