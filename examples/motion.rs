@@ -247,7 +247,7 @@ fn gpu_selftest(ui: &Ui, frames: &[(f64, usize, f64)], intervals: &[(f64, bool)]
     let fps = |on: bool| { let v: Vec<f64> = intervals.iter().filter(|i| i.1 == on).skip(5).map(|i| i.0).collect(); if v.is_empty() { 0.0 } else { 1000.0 * v.len() as f64 / v.iter().sum::<f64>() } };
     let commit = env!("HYPERPANE_COMMIT");
     let json = format!("{{\"commit\":\"{commit}\",{},\"refresh_hz\":{:.1},\"frame_budget_ms\":{:.2},\"device\":{:?},\"adapter\":{:?},\"device_create_ms\":{:.1},\"layers\":[{}],\"policy\":[{}],\"presents\":{},\"sprites\":{},\"sprite_batches\":{},\"frames\":{},\"render_ms_median_cpu_only\":{before:.2},\"render_ms_median_with_gpu_layers\":{after:.2},\"gpu_layers_ms_median\":{gpu_ms:.2},\"fps_cpu_only\":{:.1},\"fps_with_gpu_layers\":{:.1},\"all_checks_ok\":{},\"checks\":[{}]}}
-", load.fields(), ctx.refresh_hz(), ctx.frame_budget_ms(), g.device, g.adapter, g.create_ms, placed.join(","), report.join(","), g.presents, g.sprites, g.sprite_batches, frames.len(), fps(false), fps(true), checks.len() == 6 && checks.iter().all(|c| c.contains("\"ok\":true")), checks.join(","));
+", load.load_fields(), ctx.refresh_hz(), ctx.frame_budget_ms(), g.device, g.adapter, g.create_ms, placed.join(","), report.join(","), g.presents, g.sprites, g.sprite_batches, frames.len(), fps(false), fps(true), checks.len() == 6 && checks.iter().all(|c| c.contains("\"ok\":true")), checks.join(","));
     let _ = std::fs::create_dir_all("out");
     let _ = std::fs::write("out/gpu-selftest.json", json);
 }

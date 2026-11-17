@@ -97,6 +97,20 @@ STORIES["motion"] = [
     {"label": "taken while other builds ran: not a reference", "rows": [2, 3], "commit": "41c16da"},
     {"label": "baseline before the fast paths, measured again (quiet)", "rows": [4], "commit": "eb83762"},
     {"label": "after the renderer's fast paths (rectangles, thin lines, clip scratch): reference", "rows": [10], "commit": "b081b03 (CPU 12-14 %)"},
+    {"label": "before bands, measured again at 143 Hz, interleaved with the next rows (the same machine, the same minute)", "rows": [11, 13], "commit": "e045256"},
+    {"label": "after bands on every core, straight strokes up to 8 px on the fast path, whole paths and bands in one pool run (load_pct in the row)", "rows": [12, 14], "commit": "0ba3b25"},
+]
+STORIES["car"] += [
+    {"label": "before bands, at 143 Hz, interleaved with the next row", "rows": [7], "commit": "e045256"},
+    {"label": "after bands on every core (load_pct in the row)", "rows": [8], "commit": "0ba3b25"},
+]
+STORIES["trading"] += [
+    {"label": "before bands, at 143 Hz, interleaved with the next row", "rows": [8], "commit": "e045256"},
+    {"label": "after bands on every core (load_pct in the row)", "rows": [9], "commit": "0ba3b25"},
+]
+STORIES["motion_window"] = [
+    {"label": "at 60 Hz: CPU only, before the fast paths", "rows": [0, 1, 2], "commit": "2ff7b96 .. b081b03"},
+    {"label": "at 143 Hz, before bands (e045256) and after (0ba3b25), interleaved: frame rate, interval and render time", "rows": [3, 4], "commit": "0ba3b25"},
 ]
 SETUP_KEYS = {"ledger": "rows", "dashboard": "window"}
 demos = {}
