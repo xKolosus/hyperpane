@@ -225,8 +225,10 @@ quoted in the commits. Rows taken 02:10–02:37, while other sessions compiled, 
   per draw, a bounded cache), an image's bitmap kept in `Image::backend` per device next to
   the CPU's pixmap, and each layer's Direct2D target made once (again after
   `ResizeBuffers`). Resources are keyed by the device context and dropped with the device.
-  Measured by `--gpu-selftest` (window-thread Direct2D milliseconds for the two layers): see
-  the `gpu_layers_ms_median` rows in `out/gpu-selftest.json` (before: 5.26 ms).
+  Measured by `--gpu-selftest` (window-thread Direct2D milliseconds for the same two
+  panels, `out/gpu-selftest.json`, load 4–34 %): 5.26 → 4.91 ms; the window's render with
+  layers 5.54 → 5.29 ms. The per-primitive `FillRectangle`/`DrawLine` calls remain (review
+  R5 tiers 2–3, not done).
 - **Round caps everywhere** (review §4): `Canvas::stroke_path` and `Canvas::line` now use
   round caps on the CPU (they were butt), as Direct2D, gradient strokes and now the PDF
   backend do, so a node's picture does not change when it moves to a GPU layer. Pictures
@@ -248,10 +250,20 @@ quoted in the commits. Rows taken 02:10–02:37, while other sessions compiled, 
   other backends), so two panels using key 1 keep separate pictures, and a removed node's
   pictures go with it (`skia::forget_cache_scope`). No app change: keys stay app-chosen
   `u64`s. Test: `cached_pictures_are_per_node_and_go_with_the_node`.
-- **The motion lab on the CPU alone** after items 1 and 2 (`--gpu-selftest`, before any
-  device): render 9.6 ms a frame, 52 fps, against 17–18 ms and 29 fps before; the policy
-  no longer promotes its panels here (1.5 ms each), so the self-test asks for the GPU with
-  `Render::Gpu` on two panels to keep checking the GPU path.
+- **The motion lab on the CPU alone** on the finished branch (`--gpu-selftest` at 06:47,
+  load 15–34 %, before the device arrives): render 8.2 ms a frame at 58.7 fps, against
+  17.2 ms and 29.9 fps before (`out/gpu-selftest.json`); with the two layers 5.3 ms and
+  57.9 fps. The policy no longer promotes the lab's panels here (1.4–1.5 ms each), so the
+  self-test asks for the GPU with `Render::Gpu` on two panels to keep checking the GPU path
+  (all six checks pass). Headless `--bench` at the same time: the lab's frame 9.0 ms at
+  1366x768, 12.5 ms at 1080p, 51 ms at 4K (200 %).
+- **Order form** (`scripts/bench.ps1 -Runs 7` at 06:47, load 4 %): first frame 90.7 ms
+  (92.3 before), idle private 7.31 MB (7.25), full repaints 2.33 / 3.05 / 10.3 ms at
+  1366x768 / 1080p / 4K (2.92 / 3.88 / 12.4), the 392x210 chart 0.23 ms (0.30), the 4K
+  chart 5.6 ms (13.7). The keystroke figures (render 0.68 ms, key to present 2.0 ms) read
+  bimodal on this machine in the morning: an interleaved A/B of the item-2 snapshot against
+  the finished build gave 0.20 and 0.68 ms for the same snapshot binary, so they are not
+  the code's; the 00:30 baseline measured 0.17 and 0.62 ms.
 
 ## Renderer: CPU fast paths for solid rectangles and thin lines
 
