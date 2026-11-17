@@ -23,7 +23,7 @@ use std::time::Instant;
 use windows::core::Interface;
 use windows::Win32::Foundation::HWND as WHWND;
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F};
-use windows::Win32::Graphics::Direct2D::{ID2D1Image, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1};
+use windows::Win32::Graphics::Direct2D::{ID2D1Bitmap1, ID2D1Image, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1};
 use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice, IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIFactory2, IDXGISurface, IDXGISwapChain1, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT};
@@ -59,6 +59,9 @@ struct Layer {
     swap: IDXGISwapChain1,
     size: (u32, u32),
     at: (i32, i32),
+    /// The Direct2D target on the swap chain's back buffer (flip model: buffer 0 is always
+    /// the one to draw), made once and again after `ResizeBuffers`.
+    target: Option<ID2D1Bitmap1>,
 }
 
 pub struct GpuLayers {
@@ -75,6 +78,8 @@ impl GpuLayers {
     }
 
     fn drop_layers(&mut self) {
+        // The brushes and styles belonged to the device that is going.
+        crate::gpu::d2d::clear_resources();
         if let Some(c) = &self.comp {
             for l in self.layers.values() {
                 unsafe {
@@ -155,10 +160,12 @@ impl GpuLayers {
                         let _ = visual.SetContent(&swap);
                         let _ = c.root.AddVisual(&visual, true, None);
                     }
-                    self.layers.insert(id, Layer { visual, swap, size: (w, h), at: (x0, y0) });
+                    self.layers.insert(id, Layer { visual, swap, size: (w, h), at: (x0, y0), target: None });
                 }
                 let l = self.layers.get_mut(&id).unwrap();
                 if l.size != (w, h) {
+                    // The target must not hold the old buffer while they are resized.
+                    l.target = None;
                     if unsafe { l.swap.ResizeBuffers(2, w, h, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SWAP_CHAIN_FLAG(0)) }.is_err() {
                         continue;
                     }
@@ -173,7 +180,7 @@ impl GpuLayers {
                     let _ = l.visual.SetClip2(&clip);
                 }
                 if fresh || pending.contains(&id) {
-                    if draw(dev, ui, id, &l.swap, scale, x0, y0).is_ok() {
+                    if draw(dev, ui, id, l, scale, x0, y0).is_ok() {
                         unsafe {
                             let _ = l.swap.Present(0, DXGI_PRESENT(0));
                         }
@@ -205,14 +212,17 @@ impl GpuLayers {
     }
 }
 
-/// Draws one node into its swap chain's back buffer.
-fn draw(dev: &crate::gpu::d3d11::GpuDevice, ui: &Ui, id: Id, swap: &IDXGISwapChain1, scale: f32, x0: i32, y0: i32) -> windows::core::Result<()> {
-    let surface: IDXGISurface = unsafe { swap.GetBuffer(0) }?;
-    let props = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, colorContext: std::mem::ManuallyDrop::new(None) };
-    let target = unsafe { dev.d2d_context.CreateBitmapFromDxgiSurface(&surface, Some(&props)) }?;
+/// Draws one node into its layer's back buffer.
+fn draw(dev: &crate::gpu::d3d11::GpuDevice, ui: &Ui, id: Id, layer: &mut Layer, scale: f32, x0: i32, y0: i32) -> windows::core::Result<()> {
+    if layer.target.is_none() {
+        let surface: IDXGISurface = unsafe { layer.swap.GetBuffer(0) }?;
+        let props = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, colorContext: std::mem::ManuallyDrop::new(None) };
+        layer.target = Some(unsafe { dev.d2d_context.CreateBitmapFromDxgiSurface(&surface, Some(&props)) }?);
+    }
+    let target = layer.target.as_ref().unwrap();
     let dc = &dev.d2d_context;
     unsafe {
-        dc.SetTarget(&target);
+        dc.SetTarget(target);
         dc.BeginDraw();
         dc.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
     }

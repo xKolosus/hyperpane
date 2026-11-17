@@ -315,6 +315,16 @@ pub fn layer_cache_size() -> (usize, usize) {
     })
 }
 
+/// What backends keep per [`Image`] in `Image::backend`: the CPU's premultiplied pixmap
+/// (and whether its channels are swapped), and the GPU canvas's bitmap for its device
+/// (boxed: this module knows no GPU types). Both are built on first draw.
+#[derive(Default)]
+pub(crate) struct ImageBackend {
+    pub cpu: Option<(bool, sk::Pixmap)>,
+    #[cfg_attr(not(all(windows, feature = "gpu")), allow(dead_code))]
+    pub gpu: Option<Box<dyn std::any::Any>>,
+}
+
 fn sk_transform(t: &Transform) -> sk::Transform {
     sk::Transform::from_row(t.sx, t.ky, t.kx, t.sy, t.tx, t.ty)
 }
@@ -909,8 +919,9 @@ impl Canvas for SkiaCanvas<'_> {
         if dev.inset(-1.0, -1.0, -1.0, -1.0).intersect(&self.clip_rect_f()).is_none() {
             return;
         }
-        let mut cache = image.backend.borrow_mut();
-        let fresh = cache.as_ref().and_then(|b| b.downcast_ref::<(bool, sk::Pixmap)>()).is_some_and(|(s, _)| *s == self.swap);
+        let mut slot = image.backend.borrow_mut();
+        let Some(cache) = slot.get_or_insert_with(|| Box::new(ImageBackend::default())).downcast_mut::<ImageBackend>() else { return };
+        let fresh = cache.cpu.as_ref().is_some_and(|(s, _)| *s == self.swap);
         if !fresh {
             let Some(mut pm) = sk::Pixmap::new(image.width, image.height) else { return };
             for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(image.rgba.chunks_exact(4)) {
@@ -918,9 +929,9 @@ impl Canvas for SkiaCanvas<'_> {
                 let (r, g, b) = ((s[0] as u32 * a / 255) as u8, (s[1] as u32 * a / 255) as u8, (s[2] as u32 * a / 255) as u8);
                 d.copy_from_slice(&if self.swap { [b, g, r, s[3]] } else { [r, g, b, s[3]] });
             }
-            *cache = Some(Box::new((self.swap, pm)));
+            cache.cpu = Some((self.swap, pm));
         }
-        let pm = &cache.as_ref().unwrap().downcast_ref::<(bool, sk::Pixmap)>().unwrap().1;
+        let pm = &cache.cpu.as_ref().unwrap().1;
         // tiny-skia applies the fill transform (the ctm) to the shader too, so the pattern
         // only maps image pixels into `dest`.
         let t = Transform::translate(dest.x, dest.y).then(&Transform::scale(dest.w / image.width as f32, dest.h / image.height as f32));
