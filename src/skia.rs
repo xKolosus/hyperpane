@@ -339,13 +339,28 @@ fn rasterize(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> GlyphBitmap {
     GlyphBitmap { left, top, w, h, cov, lcd: true }
 }
 
+thread_local! {
+    /// Nanoseconds this thread has spent making glyph bitmaps (cache misses: hinting and
+    /// filling an outline), so a frame's rasterising cost can leave them out: they happen
+    /// once per glyph, not once per frame, and a cold first frame would otherwise teach the
+    /// thread policy that its pixels are three times dearer than they are.
+    static GLYPH_MAKE_NS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Nanoseconds this thread has spent making glyph bitmaps so far (see `GLYPH_MAKE_NS`).
+pub(crate) fn glyph_make_ns() -> u64 {
+    GLYPH_MAKE_NS.with(|c| c.get())
+}
+
 fn glyph(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> Arc<GlyphBitmap> {
     let key = (font, id, (px * 64.0).round() as u32, sub | (lcd as u8) << 7, rendering_bits(&text_rendering()));
     if let Some(g) = GLYPHS.read().unwrap().as_ref().and_then(|g| g.get(&key)) {
         return g.clone();
     }
     // Rasterised outside the lock (two threads may both make it; the first in stays).
+    let t = Instant::now();
     let bm = Arc::new(rasterize(font, id, px, sub, lcd));
+    GLYPH_MAKE_NS.with(|c| c.set(c.get() + t.elapsed().as_nanos() as u64));
     GLYPHS.write().unwrap().get_or_insert_with(HashMap::new).entry(key).or_insert(bm).clone()
 }
 
@@ -1317,6 +1332,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     }
     let threads = threads_for(ui, work, max_threads);
     let t_recorded = Instant::now();
+    let glyphs_before = glyph_make_ns();
     if threads == 1 {
         // The caller alone: each recording replayed straight into the target (or into the
         // scratch for a rectangle smaller than it, as a direct repaint is), and timed, so
@@ -1349,7 +1365,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
         for (id, ms) in node_ms {
             ui.add_paint_ms(id as usize, ms);
         }
-        learn_cost(ui, work, raster_ns);
+        learn_cost(ui, work, raster_ns - (glyph_make_ns() - glyphs_before) as f64);
         crate::pool::run_on(1, 1, |_| {});
         if trace {
             let n_ops = recordings.iter().map(|(r, _)| r.ops.len()).sum::<usize>();
@@ -1426,6 +1442,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     crate::pool::on_idle(trim_raster_thread);
     crate::pool::run_on(threads, n_paths + jobs.len(), move |i| {
         let t0 = Instant::now();
+        let glyphs0 = glyph_make_ns();
         let mut waited = 0.0f32;
         let (jobs, paths) = (&jobs_, &paths_);
         if i < n_paths {
@@ -1468,7 +1485,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
                 tms.lock().unwrap().extend(node_ms);
             }
         }
-        rns.fetch_add(t0.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+        rns.fetch_add((t0.elapsed().as_nanos() as u64).saturating_sub(glyph_make_ns() - glyphs0), std::sync::atomic::Ordering::Relaxed);
         if trace {
             let ms = |t: Instant| (t - t_recorded).as_secs_f64() * 1000.0;
             let name = std::thread::current().name().map(|n| n.trim_start_matches("hyperpane-raster-").to_string()).unwrap_or_else(|| "?".into());
