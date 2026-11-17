@@ -46,9 +46,25 @@ Measured this week: the cheapest fixes are not GPU ones.
 Steps 1 and 2 are the app's and Hyperpane's; 2b, 2c and 3 are automatic. The policy below
 only promotes a node that is still expensive **after** caching and the cores, so the GPU is
 reserved for what truly needs it: large areas that really change every frame (a map panning,
-a 4K animated chart, video, a diagram zooming). A node's measured CPU cost is its recording
-time plus its rasterising time summed over the cores (what the CPU pays, not the wall time),
-so the threshold means the same on one core and on six.
+a 4K animated chart, video, a diagram zooming). A node's measured cost is its recording time
+(on the window's thread) plus its rasterising time summed over the cores and divided by the
+cores: its share of the frame's wall time, which is what the budget is about and what a layer
+would save. (Summing over the cores without dividing promoted the curves panel at 144 Hz,
+2.0 ms of CPU for 0.4 ms of frame, and the layer cost more than it saved: see below.)
+
+**What the measurements say about the rule (2026-11-17, dev PC, display at 144 Hz, budget
+6.9 ms):** drawing the whole motion lab on the CPU in bands takes 3.6 ms of the window's
+thread a frame and runs at 137 frames a second; with the flow field, interference and
+curves panels as Direct2D layers the thread spends 2.1 ms on the CPU frame plus 3.4 ms
+issuing and presenting the layers, and runs at 96 a second (`out/gpu-selftest.json`:
+`render_ms_median_cpu_only`, `render_ms_median_with_gpu_layers`, `gpu_layers_ms_median`,
+`fps_*`). Per-primitive Direct2D issue (one call per line, path, glyph run) costs the window
+thread more than six cores of tiny-skia cost it, even with rectangles batched. So on this
+machine the GPU layer only pays where the CPU bands cannot keep up at all (4K at 200 %:
+20 ms a frame), or where a node needs the GPU to exist (video, 3D), and the policy's
+threshold (a quarter of the budget, in wall time) is right only because it is high. The
+tier that would change this is an instanced D3D11 path (one draw for all segments, one for
+all quads, a glyph atlas), which is the whole-window GPU prototype: not built.
 
 Why bands are exact (and why the first attempt was not): a band makes the same drawing
 calls into a smaller target, which is what a partial repaint already is, and rectangles,

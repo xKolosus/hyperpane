@@ -1116,7 +1116,7 @@ const APRON: i32 = 2;
 /// same drawing calls into a smaller target (what a partial repaint already is), and a path
 /// crossing a band boundary is rasterised whole, once, and copied into the bands, because
 /// tiny-skia's anti-aliasing shifts where a cut path's edge lands. Each paint node's
-/// rasterising time (summed over bands and cores) is added to its CPU cost for the layer
+/// rasterising time, summed over bands and cores and divided by the cores (its share of the wall time), is added to its cost for the layer
 /// policy.
 #[allow(clippy::too_many_arguments)]
 pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i32, i32, i32)], scale: f32, swap_rb: bool, scratch: &mut Vec<u8>) {
@@ -1223,8 +1223,11 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
             tms.lock().unwrap().extend(node_ms);
         }
     });
+    // A node's rasterising time ran on `threads` cores at once, so its share of the frame's
+    // wall time (what the budget is about, and what a GPU layer would save) is the sum over
+    // the cores divided by the cores; its recording time, on this thread, counts whole.
     for (id, ms) in times.lock().unwrap().drain(..) {
-        ui.add_paint_ms(id as usize, ms);
+        ui.add_paint_ms(id as usize, ms / threads as f32);
     }
     if trace {
         let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;

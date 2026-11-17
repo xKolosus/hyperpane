@@ -56,9 +56,19 @@ Since the banded renderer (2026-11-17), damage of 160,000 device pixels or more 
 once and rasterised in bands on every core, with the pixels of a direct repaint
 (`docs/gpu-layers.md`, step 2b): on the six-core dev PC the motion lab's frame went
 9.0 → 6.7 ms at 1366x768, 12.3 → 8.1 ms at 1080p and 52.9 → 31.3 ms at 4K 200 %, the car
-2.2 → 0.7 ms. The figures in the table above are one-core figures; the F555L has two cores,
-so expect up to 1.7× there, not 3×. The policy judges a node by its CPU time summed over the
-cores, so a node that keeps six cores busy for 2 ms still counts as 12 ms of CPU.
+2.2 → 0.7 ms. At 144 Hz (budget 6.9 ms) the lab's 1080p frame is 6.4 ms headless and the
+window runs at 112 frames a second with a 2.0 ms median render (71.8 and 7.9 ms before).
+The figures in the table above are one-core figures; the F555L has two cores, so expect up
+to 1.7× there, not 3×. The policy judges a node by its share of the frame's wall time (its
+recording, plus its rasterising summed over the cores and divided by them).
+
+**Where the GPU stands after this:** with per-primitive Direct2D issue, a GPU layer costs
+the window's thread more than the banded CPU path does. Measured at 144 Hz: the whole lab
+on the CPU, 3.6 ms a frame and 137 frames a second; three panels as Direct2D layers,
+2.1 + 3.4 ms and 96 a second (`docs/gpu-layers.md`, "What the measurements say"). The rule
+stays per layer and measured, but on a six-core machine the CPU wins every case the lab
+has except 4K at 200 %; the GPU is for what cannot be drawn without it, until the renderer
+has an instanced path that issues a frame in a few calls.
 
 ## How GPU layers plug in (planned)
 
