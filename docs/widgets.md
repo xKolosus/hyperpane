@@ -207,6 +207,27 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   exe +0.6 MB (skrifa, already used by the PDF feature).
 - Not yet: sub-pixel text on a transparent layer (none exists yet; it will use grayscale).
 
+## Renderer: CPU fast paths for solid rectangles and thin lines
+
+- `SkiaCanvas::fill_rect` with an axis-aligned transform writes the pixels itself: whole
+  rows of an opaque colour are plain stores, fractional edges get the same 8.8 fixed-point
+  coverage tiny-skia's own rectangle fill gives them (unit-tested against it), so pictures
+  did not change. No `Paint`, no pipeline per call.
+- Straight strokes up to 2 device pixels wide (`Canvas::line`, and `stroke_path` on a path
+  made only of `Move`/`Line` pairs: a flow field, a grid, tick marks) are drawn by an
+  analytic line rasteriser straight into the pixels: 256 coverage levels instead of
+  tiny-skia's 4 sub-scanlines, no stroker, no edge list. Each segment is blended on its own,
+  so where two segments of one path cross, the ink adds up (tiny-skia merged them).
+- Measured (`hyperpane-motion --bench`, dev PC, per panel at 1366x768, medians of 60):
+  flow field 5.10 → 1.54–1.66 ms, interference 5.79 → 1.42–1.64 ms; the whole lab's frame
+  11.2–11.3 ms at 1366x768 (was 19.3–19.8 on a quiet PC). The 1080p and 4K frame times
+  were taken while Docker and a JVM were busy and swung by 2× between runs: the per-panel
+  costs are the numbers to quote.
+- Pictures re-approved: `motion.png` (the flow field's segments: analytic coverage and
+  per-segment blending) and `easing_out_back_peak.png` (two tracks whose 2 px line lands
+  on fractional rows). Everything else, the partial-repaint checks and the Direct2D
+  comparison are unchanged.
+
 ## GPU layers live in the window, phase 4 (feature `gpu`, on by default)
 
 - On by default since the GPU DLLs are loaded on first use (`gpu/dll.rs`): with them in the

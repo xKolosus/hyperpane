@@ -469,7 +469,242 @@ impl<'a> SkiaCanvas<'a> {
     }
 }
 
+/// Strokes this wide or narrower (device pixels) are drawn by [`SkiaCanvas::thin_line`].
+const THIN_LINE_MAX: f32 = 2.0;
+
+/// A colour as premultiplied bytes in the target's channel order, each 0..255.
+fn premul(c: Color, swap: bool) -> [u32; 4] {
+    let a = c.a as u32;
+    let m = |v: u8| (v as u32 * a + 127) / 255;
+    if swap {
+        [m(c.b), m(c.g), m(c.r), a]
+    } else {
+        [m(c.r), m(c.g), m(c.b), a]
+    }
+}
+
+/// Source-over of a premultiplied colour at coverage `cov` (0..=256) into one pixel.
+#[inline]
+fn blend(px: &mut [u8], s: &[u32; 4], cov: u32) {
+    if cov == 0 {
+        return;
+    }
+    if cov >= 256 && s[3] == 255 {
+        px.copy_from_slice(&[s[0] as u8, s[1] as u8, s[2] as u8, 255]);
+        return;
+    }
+    let sa = (s[3] * cov) >> 8;
+    let ia = 255 - sa;
+    for i in 0..4 {
+        px[i] = (((s[i] * cov) >> 8) + (px[i] as u32 * ia + 127) / 255).min(255) as u8;
+    }
+}
+
+/// tiny-skia's 8.8 fixed point for anti-aliased rectangle edges (`fdot8::from_fdot16`), so
+/// the fast path puts the same coverage on a fractional edge as its rasteriser.
+fn fdot8(v: f32) -> i32 {
+    let f16 = (v * 65536.0).clamp(i32::MIN as f32, i32::MAX as f32) as i32;
+    (f16 + 0x80) >> 8
+}
+
 impl SkiaCanvas<'_> {
+    /// Fills a device rectangle (already inside the clip) with a solid colour, straight into
+    /// the pixels: whole rows of opaque colour are plain stores, fractional edges get the
+    /// coverage tiny-skia's own `fill_rect` would give them. No per-call pipeline.
+    fn fill_dev_rect(&mut self, d: Rect, color: Color) {
+        let (l, t, r, b) = (fdot8(d.x), fdot8(d.y), fdot8(d.right()), fdot8(d.bottom()));
+        if l >= r || t >= b {
+            return;
+        }
+        let s = premul(color, self.swap);
+        let (cx0, cy0, cx1, cy1) = self.clip;
+        let stride = self.pix.width() as usize * 4;
+        let data = self.pix.data_mut();
+        // Columns: the left and right edge pixels and their coverage (0..=256), the inner run.
+        let (left, right) = (l >> 8, r >> 8);
+        let one_col = left == (r - 1) >> 8;
+        let cols: Vec<(i32, u32)> = if one_col {
+            vec![(left, (r - l) as u32)]
+        } else {
+            let mut v = Vec::with_capacity(2);
+            if l & 0xFF != 0 {
+                v.push((left, (256 - (l & 0xFF)) as u32));
+            }
+            if r & 0xFF != 0 {
+                v.push((right, (r & 0xFF) as u32));
+            }
+            v
+        };
+        let inner_x0 = if one_col || l & 0xFF == 0 { left } else { left + 1 };
+        let inner_x1 = if one_col { left } else { right };
+        let (ix0, ix1) = (inner_x0.max(cx0), inner_x1.min(cx1));
+        let row = |y: i32, va: u32, data: &mut [u8]| {
+            if y < cy0 || y >= cy1 {
+                return;
+            }
+            let line = &mut data[y as usize * stride..][..stride];
+            if ix1 > ix0 {
+                let span = &mut line[ix0 as usize * 4..ix1 as usize * 4];
+                if va >= 256 && s[3] == 255 {
+                    let px = [s[0] as u8, s[1] as u8, s[2] as u8, 255];
+                    span.as_chunks_mut::<4>().0.fill(px);
+                } else {
+                    for px in span.chunks_exact_mut(4) {
+                        blend(px, &s, va);
+                    }
+                }
+            }
+            for &(x, h) in &cols {
+                if x >= cx0 && x < cx1 {
+                    blend(&mut line[x as usize * 4..][..4], &s, (va * h) >> 8);
+                }
+            }
+        };
+        let top = t >> 8;
+        if top == (b - 1) >> 8 {
+            row(top, (b - t - 1) as u32, data);
+            return;
+        }
+        let mut y = top;
+        if t & 0xFF != 0 {
+            row(y, (256 - (t & 0xFF)) as u32, data);
+            y += 1;
+        }
+        let bottom = b >> 8;
+        while y < bottom {
+            row(y, 256, data);
+            y += 1;
+        }
+        if b & 0xFF != 0 {
+            row(bottom, (b & 0xFF) as u32, data);
+        }
+    }
+
+    /// A straight stroke up to [`THIN_LINE_MAX`] device pixels wide, from device point `p0`
+    /// to `p1`, with analytic coverage (the pixel as a unit slab across the line: exact for
+    /// axis-aligned lines, within a few percent on diagonals), written straight into the
+    /// pixels inside the clip. `round`: round caps, else butt caps. Returns false when the
+    /// slow path must draw it (too wide, or a dot).
+    fn thin_line(&mut self, p0: (f32, f32), p1: (f32, f32), w: f32, color: Color, round: bool) -> bool {
+        let (dx, dy) = (p1.0 - p0.0, p1.1 - p0.1);
+        let len = (dx * dx + dy * dy).sqrt();
+        if !(w > 0.0 && w <= THIN_LINE_MAX) || len < 0.01 || !len.is_finite() {
+            return false;
+        }
+        if color.a == 0 {
+            return true;
+        }
+        let h = w / 2.0;
+        let reach = h + 0.5;
+        let (ux, uy) = (dx / len, dy / len);
+        let (cx0, cy0, cx1, cy1) = self.clip;
+        let bx0 = ((p0.0.min(p1.0) - reach).floor() as i32).max(cx0);
+        let bx1 = ((p0.0.max(p1.0) + reach).ceil() as i32).min(cx1);
+        let by0 = ((p0.1.min(p1.1) - reach).floor() as i32).max(cy0);
+        let by1 = ((p0.1.max(p1.1) + reach).ceil() as i32).min(cy1);
+        if bx0 >= bx1 || by0 >= by1 {
+            return true;
+        }
+        let s = premul(color, self.swap);
+        let stride = self.pix.width() as usize * 4;
+        let data = self.pix.data_mut();
+        // Coverage of the pixel centred at (px, py): a unit slab across the line, times the
+        // slab along it for butt caps; the distance to the nearer end for round caps.
+        let coverage = |px: f32, py: f32| -> u32 {
+            let (rx, ry) = (px - p0.0, py - p0.1);
+            let along = rx * ux + ry * uy;
+            let mut d = (rx * uy - ry * ux).abs();
+            let mut c = 1.0f32;
+            if round {
+                if along < 0.0 {
+                    d = (rx * rx + ry * ry).sqrt();
+                } else if along > len {
+                    let (ex, ey) = (px - p1.0, py - p1.1);
+                    d = (ex * ex + ey * ey).sqrt();
+                }
+            } else {
+                c = (along + 0.5).min(len - along + 0.5).clamp(0.0, 1.0);
+            }
+            let slab = ((d + 0.5).min(h) - (d - 0.5).max(-h)).clamp(0.0, 1.0);
+            (slab * c * 256.0 + 0.5) as u32
+        };
+        if dx.abs() >= dy.abs() {
+            // Column by column: the rows the line can touch at this x.
+            let e = reach * len / dx.abs();
+            let (xa, xb) = (p0.0.min(p1.0), p0.0.max(p1.0));
+            for x in bx0..bx1 {
+                let xc = (x as f32 + 0.5).clamp(xa, xb);
+                let yc = p0.1 + (xc - p0.0) * dy / dx;
+                let y0 = ((yc - e).floor() as i32).max(by0);
+                let y1 = ((yc + e).ceil() as i32).min(by1);
+                for y in y0..y1 {
+                    let cov = coverage(x as f32 + 0.5, y as f32 + 0.5);
+                    blend(&mut data[y as usize * stride + x as usize * 4..][..4], &s, cov);
+                }
+            }
+        } else {
+            let e = reach * len / dy.abs();
+            let (ya, yb) = (p0.1.min(p1.1), p0.1.max(p1.1));
+            for y in by0..by1 {
+                let yc = (y as f32 + 0.5).clamp(ya, yb);
+                let xc = p0.0 + (yc - p0.1) * dx / dy;
+                let x0 = ((xc - e).floor() as i32).max(bx0);
+                let x1 = ((xc + e).ceil() as i32).min(bx1);
+                let line = &mut data[y as usize * stride..][..stride];
+                for x in x0..x1 {
+                    let cov = coverage(x as f32 + 0.5, y as f32 + 0.5);
+                    blend(&mut line[x as usize * 4..][..4], &s, cov);
+                }
+            }
+        }
+        true
+    }
+
+    /// The device width of a stroke, when the transform keeps every direction the same
+    /// width (axis-aligned, uniform scale); `None` otherwise.
+    fn uniform_width(&self, width: f32) -> Option<f32> {
+        let t = self.ctm;
+        (t.is_axis_aligned() && (t.sx.abs() - t.sy.abs()).abs() < 1e-4).then(|| width * t.sx.abs())
+    }
+
+    /// Strokes a path made only of separate segments (`Move`, `Line` pairs: a flow field, a
+    /// grid, tick marks) through [`SkiaCanvas::thin_line`]. False when it is not such a
+    /// path, or too wide: the caller strokes it with tiny-skia.
+    fn thin_segments(&mut self, path: &Path, color: Color, width: f32, round: bool) -> bool {
+        let Some(w) = self.uniform_width(width) else { return false };
+        if w > THIN_LINE_MAX || path.els.len() % 2 != 0 {
+            return false;
+        }
+        let ok = path.els.chunks_exact(2).all(|p| matches!(p, [PathEl::Move(..), PathEl::Line(..)]));
+        if !ok {
+            return false;
+        }
+        for p in path.els.chunks_exact(2) {
+            if let [PathEl::Move(x0, y0), PathEl::Line(x1, y1)] = *p {
+                let (a, b) = (self.ctm.apply(x0, y0), self.ctm.apply(x1, y1));
+                if !self.thin_line(a, b, w, color, round) {
+                    // A dot (zero length): tiny-skia draws it (round caps) or nothing.
+                    let mut one = Path::new();
+                    one.move_to(x0, y0).line_to(x1, y1);
+                    self.stroke_slow(&one, color, width, round);
+                }
+            }
+        }
+        true
+    }
+
+    fn stroke_slow(&mut self, path: &Path, color: Color, width: f32, round: bool) {
+        let w = width * self.ctm.sx.abs().max(self.ctm.sy.abs());
+        let dev = self.ctm.map_rect(&path.bounds()).inset(-w, -w, -w, -w);
+        let Some(masked) = self.prepare(&dev) else { return };
+        let Some(p) = sk_path(path) else { return };
+        let paint = self.paint(color);
+        let line_cap = if round { sk::LineCap::Round } else { sk::LineCap::Butt };
+        let stroke = sk::Stroke { width, line_cap, ..sk::Stroke::default() };
+        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
+        self.pix.stroke_path(&p, &paint, &stroke, sk_transform(&self.ctm), mask);
+    }
+
     /// Source-over copy of a premultiplied pixmap (same channel order) at device (ox, oy),
     /// inside the clip.
     fn blit_pixmap(&mut self, src: &sk::Pixmap, ox: i32, oy: i32) {
@@ -574,9 +809,21 @@ impl Canvas for SkiaCanvas<'_> {
             return self.fill_path(&Path::rect(r), color);
         }
         let Some(d) = self.ctm.map_rect(&r).intersect(&self.clip_rect_f()) else { return };
-        let Some(sr) = sk::Rect::from_xywh(d.x, d.y, d.w, d.h) else { return };
-        let paint = self.paint(color);
-        self.pix.fill_rect(sr, &paint, sk::Transform::identity(), None);
+        if color.a == 0 {
+            return;
+        }
+        self.fill_dev_rect(d, color);
+    }
+
+    fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, color: Color, width: f32) {
+        if let Some(w) = self.uniform_width(width) {
+            if self.thin_line(self.ctm.apply(x0, y0), self.ctm.apply(x1, y1), w, color, false) {
+                return;
+            }
+        }
+        let mut p = Path::new();
+        p.move_to(x0, y0).line_to(x1, y1);
+        self.stroke_path(&p, color, width);
     }
 
     fn fill_path(&mut self, path: &Path, color: Color) {
@@ -589,14 +836,10 @@ impl Canvas for SkiaCanvas<'_> {
     }
 
     fn stroke_path(&mut self, path: &Path, color: Color, width: f32) {
-        let w = width * self.ctm.sx.abs().max(self.ctm.sy.abs());
-        let dev = self.ctm.map_rect(&path.bounds()).inset(-w, -w, -w, -w);
-        let Some(masked) = self.prepare(&dev) else { return };
-        let Some(p) = sk_path(path) else { return };
-        let paint = self.paint(color);
-        let stroke = sk::Stroke { width, ..sk::Stroke::default() };
-        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
-        self.pix.stroke_path(&p, &paint, &stroke, sk_transform(&self.ctm), mask);
+        if self.thin_segments(path, color, width, false) {
+            return;
+        }
+        self.stroke_slow(path, color, width, false);
     }
 
     fn fill_path_with(&mut self, path: &Path, fill: &Fill) {
@@ -764,4 +1007,92 @@ fn repaint_damage_inner(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize,
 /// edges), clamped to the target.
 pub fn device_rect(r: &Rect, scale: f32, w: i32, h: i32) -> (i32, i32, i32, i32) {
     (((r.x * scale).floor() as i32 - 1).max(0), ((r.y * scale).floor() as i32 - 1).max(0), ((r.right() * scale).ceil() as i32 + 1).min(w), ((r.bottom() * scale).ceil() as i32 + 1).min(h))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn canvas_pixmap(w: u32, h: u32) -> sk::Pixmap {
+        let mut pm = sk::Pixmap::new(w, h).unwrap();
+        pm.fill(sk::Color::from_rgba8(20, 30, 40, 255));
+        pm
+    }
+
+    fn max_diff(a: &sk::Pixmap, b: &sk::Pixmap) -> (u8, usize) {
+        let mut worst = 0u8;
+        let mut over2 = 0;
+        for (x, y) in a.data().iter().zip(b.data()) {
+            let d = x.abs_diff(*y);
+            worst = worst.max(d);
+            if d > 2 {
+                over2 += 1;
+            }
+        }
+        (worst, over2)
+    }
+
+    #[test]
+    fn solid_rects_match_tiny_skia_on_fractional_edges_and_alpha() {
+        for (r, c) in [(Rect::new(3.3, 2.7, 10.4, 7.9), Color::hex(0x35D0F5)), (Rect::new(5.0, 5.0, 12.0, 9.0), Color::hex(0xFF7A90)), (Rect::new(2.5, 2.5, 0.5, 20.0), Color::WHITE), (Rect::new(1.2, 1.2, 30.0, 0.6), Color::hex(0x101010).alpha(90)), (Rect::new(-4.0, -3.0, 9.0, 8.5), Color::hex(0x3DDC84).alpha(170))] {
+            let mut fast = canvas_pixmap(40, 30);
+            {
+                let mut c2 = SkiaCanvas::new(fast.as_mut(), Transform::IDENTITY, true);
+                c2.fill_rect(r, c);
+            }
+            let mut slow = canvas_pixmap(40, 30);
+            {
+                let mut paint = sk::Paint::default();
+                paint.set_color_rgba8(c.b, c.g, c.r, c.a);
+                paint.anti_alias = true;
+                let d = r.intersect(&Rect::new(0.0, 0.0, 40.0, 30.0)).unwrap();
+                slow.fill_rect(sk::Rect::from_xywh(d.x, d.y, d.w, d.h).unwrap(), &paint, sk::Transform::identity(), None);
+            }
+            let (worst, over2) = max_diff(&fast, &slow);
+            assert!(worst <= 3 && over2 == 0, "{r:?} {c:?}: worst {worst}, {over2} channels over 2");
+        }
+    }
+
+    #[test]
+    fn a_thin_axis_aligned_line_with_butt_caps_is_its_rectangle() {
+        let mut line = canvas_pixmap(40, 30);
+        {
+            let mut c = SkiaCanvas::new(line.as_mut(), Transform::IDENTITY, false);
+            c.line(4.3, 10.6, 30.1, 10.6, Color::hex(0xF5D547).alpha(200), 1.4);
+            c.line(20.5, 3.2, 20.5, 25.9, Color::hex(0x7AA2FF), 2.0);
+        }
+        let mut rect = canvas_pixmap(40, 30);
+        {
+            let mut c = SkiaCanvas::new(rect.as_mut(), Transform::IDENTITY, false);
+            c.fill_rect(Rect::new(4.3, 10.6 - 0.7, 30.1 - 4.3, 1.4), Color::hex(0xF5D547).alpha(200));
+            c.fill_rect(Rect::new(19.5, 3.2, 2.0, 25.9 - 3.2), Color::hex(0x7AA2FF));
+        }
+        let (worst, over2) = max_diff(&line, &rect);
+        assert!(worst <= 3 && over2 == 0, "worst {worst}, {over2} over 2");
+    }
+
+    #[test]
+    fn thin_diagonal_segments_cover_what_tiny_skia_strokes() {
+        // The same segments stroked by tiny-skia and by the fast path: the same ink overall
+        // (within 5 %), and no pixel far from the line touched.
+        let mut p = Path::new();
+        p.move_to(3.0, 4.0).line_to(30.0, 20.0).move_to(35.0, 2.0).line_to(10.0, 27.0).move_to(5.0, 25.0).line_to(5.0, 10.0);
+        let c = Color::hex(0xFFFFFF).alpha(170);
+        let mut fast = sk::Pixmap::new(40, 30).unwrap();
+        {
+            let mut cv = SkiaCanvas::new(fast.as_mut(), Transform::IDENTITY, false);
+            cv.stroke_path(&p, c, 1.4);
+        }
+        let mut slow = sk::Pixmap::new(40, 30).unwrap();
+        {
+            let mut cv = SkiaCanvas::new(slow.as_mut(), Transform::IDENTITY, false);
+            cv.stroke_slow(&p, c, 1.4, false);
+        }
+        let ink = |pm: &sk::Pixmap| pm.data().chunks_exact(4).map(|p| p[3] as u64).sum::<u64>() as f64;
+        let (a, b) = (ink(&fast), ink(&slow));
+        assert!((a - b).abs() / b < 0.05, "ink fast {a} vs tiny-skia {b}");
+        for (i, (f, s)) in fast.data().chunks_exact(4).zip(slow.data().chunks_exact(4)).enumerate() {
+            assert!(!(s[3] == 0 && f[3] > 40), "pixel {i}: fast path drew {} where tiny-skia drew nothing", f[3]);
+        }
+    }
 }
