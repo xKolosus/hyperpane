@@ -6,6 +6,8 @@
 //!   `GdiFlush`-ed, plus the start-up marks of `platform::run`;
 //! - **memory** after 1.5 s idle: private bytes and working set; and private bytes at
 //!   checkpoints (`mem_*_private_mb`: started, fonts parsed, tree built, first frame shown);
+//!   and again 1.5 s after the last key (`idle_caret_private_mb`: the quantity field
+//!   focused, its caret blinking, which is how a form usually sits);
 //! - **key to present**: `--keys` keys (default 60) typed into the quantity field, '7' and
 //!   Backspace in turn, each posted to our own window (`PostMessageW`, never the OS input
 //!   queue) and timed until the damaged rectangles of the resulting frame are presented;
@@ -107,6 +109,7 @@ use std::time::Instant;
 
 const T_IDLE: usize = 100;
 const T_KEY: usize = 101;
+const T_TYPED: usize = 102;
 
 fn memory_mb() -> (f64, f64) {
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
@@ -447,8 +450,10 @@ impl App for Bench {
                     return; // the last key is not on screen yet
                 }
                 if self.keys_sent >= self.keys_wanted {
+                    // Still again, but as a form usually sits: a field focused, its caret
+                    // blinking (a small repaint twice a second).
                     ctx.kill_timer(T_KEY);
-                    self.finish(ui, ctx);
+                    ctx.set_timer(T_TYPED, 1500);
                     return;
                 }
                 self.sent = Some(Instant::now());
@@ -458,6 +463,11 @@ impl App for Bench {
                     ctx.post_key(Key::Backspace);
                 }
                 self.keys_sent += 1;
+            }
+            T_TYPED => {
+                ctx.kill_timer(T_TYPED);
+                self.json.num("idle_caret_private_mb", memory_mb().0);
+                self.finish(ui, ctx);
             }
             _ => {}
         }

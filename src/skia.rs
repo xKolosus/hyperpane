@@ -1417,6 +1417,7 @@ fn compact_heap() {
 /// frame grows the buffers again.
 pub fn trim_caller_thread() {
     *HINTING.write().unwrap() = None;
+    DAMAGE_SCRATCH.with(|s| *s.borrow_mut() = Vec::new());
     trim_raster_thread();
 }
 
@@ -1688,10 +1689,13 @@ pub fn repaint_damage(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize, u
     r
 }
 
+thread_local! {
+    /// [`repaint_damage`]'s partial-repaint scratch (the window keeps its own), freed by
+    /// [`trim_caller_thread`].
+    static DAMAGE_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
 fn repaint_damage_inner(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize, u64) {
-    thread_local! {
-        static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-    }
     let t0 = Instant::now();
     ui.layout();
     let damage = crate::damage::merge(ui.take_damage(), crate::damage::MAX_RECTS);
@@ -1699,7 +1703,7 @@ fn repaint_damage_inner(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize,
     let rects: Vec<(i32, i32, i32, i32)> = damage.iter().map(|r| device_rect(r, scale, w as i32, h as i32)).collect();
     let px = rects.iter().map(|dev| ((dev.2 - dev.0).max(0) * (dev.3 - dev.1).max(0)) as u64).sum();
     let t1 = Instant::now();
-    SCRATCH.with(|s| render_rects(ui, pm.data_mut(), w, h, &rects, scale, false, &mut s.borrow_mut()));
+    DAMAGE_SCRATCH.with(|s| render_rects(ui, pm.data_mut(), w, h, &rects, scale, false, &mut s.borrow_mut()));
     if std::env::var_os("HYPERPANE_TRACE").is_some() {
         let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
         eprintln!("repaint_damage: layout+merge {:.2} ms, render {:.2} ms, {} rects", ms(t0, t1), ms(t1, Instant::now()), rects.len());

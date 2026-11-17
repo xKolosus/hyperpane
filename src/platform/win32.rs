@@ -199,6 +199,10 @@ struct Win {
     w: i32,
     h: i32,
     scratch: Vec<u8>,
+    /// When the last frame was drawn, and whether the `TRIM` timer is running: it is set
+    /// once and looks at this when it fires, so a frame costs it no system call.
+    drawn_at: Instant,
+    trim_armed: bool,
     input_at: Option<Instant>,
     render_ms: f64,
     rects: usize,
@@ -228,9 +232,15 @@ struct Win {
 }
 
 const BLINK: usize = 1;
-/// Set after each frame: the app has sat still for `pool::IDLE_TRIM`, so the window thread
+/// Running while frames come: when it finds the last one `pool::IDLE_TRIM` old the app has
+/// sat still, so the window thread
 /// frees its scratch and band buffers and compacts the heap, as idle workers do.
 const TRIM: usize = 2;
+/// A frame repainting fewer device pixels than this neither starts nor puts off the idle
+/// trimming: a blinking caret or a hover highlight grows no buffer worth freeing (64 KB of
+/// scratch at most), and counted as activity it kept an app with a text field focused from
+/// ever being found still.
+const TRIM_MIN_PX: u64 = 16_384;
 
 thread_local! {
     /// Animating: the loop runs a frame per display refresh instead of waiting for messages.
@@ -383,12 +393,20 @@ impl Win {
     fn render(&mut self, rects: &[RECT]) {
         let dev: Vec<(i32, i32, i32, i32)> = rects.iter().map(|r| (r.left, r.top, r.right, r.bottom)).collect();
         self.rects += dev.len();
-        self.pixels += dev.iter().map(|r| ((r.2 - r.0).max(0) as u64) * ((r.3 - r.1).max(0) as u64)).sum::<u64>();
+        let px = dev.iter().map(|r| ((r.2 - r.0).max(0) as u64) * ((r.3 - r.1).max(0) as u64)).sum::<u64>();
+        self.pixels += px;
         // The DIB is not part of `self`'s borrows: it belongs to GDI.
         let dib = unsafe { std::slice::from_raw_parts_mut(self.bits, (self.w * self.h * 4) as usize) };
         crate::skia::render_rects(&self.ui, dib, self.w as u32, self.h as u32, &dev, self.scale, true, &mut self.scratch);
-        // Buffers stay warm while frames keep coming (each frame moves the timer on).
-        unsafe { SetTimer(self.hwnd, TRIM, crate::pool::IDLE_TRIM.as_millis() as u32, None) };
+        // Buffers stay warm while frames keep coming: the timer, once running, measures the
+        // stillness from here.
+        if px >= TRIM_MIN_PX {
+            self.drawn_at = Instant::now();
+            if !self.trim_armed {
+                self.trim_armed = true;
+                unsafe { SetTimer(self.hwnd, TRIM, crate::pool::IDLE_TRIM.as_millis() as u32, None) };
+            }
+        }
     }
 
     /// The app has been still for a while: the partial-repaint scratch (sized to the last
@@ -396,7 +414,15 @@ impl Win {
     /// buffer and the node list's spare room go back to the system; the next frame grows
     /// the buffers again.
     fn trim(&mut self) {
+        // A frame since the timer was set: wait out what is left of the second.
+        let still = self.drawn_at.elapsed();
+        if still < crate::pool::IDLE_TRIM {
+            let left = (crate::pool::IDLE_TRIM - still).as_millis() as u32;
+            unsafe { SetTimer(self.hwnd, TRIM, left.max(10), None) };
+            return;
+        }
         unsafe { KillTimer(self.hwnd, TRIM) };
+        self.trim_armed = false;
         self.scratch = Vec::new();
         self.ui.shrink();
         crate::skia::trim_caller_thread();
@@ -1258,6 +1284,8 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
             w: 0,
             h: 0,
             scratch: Vec::new(),
+            drawn_at: Instant::now(),
+            trim_armed: false,
             input_at: None,
             render_ms: 0.0,
             rects: 0,
