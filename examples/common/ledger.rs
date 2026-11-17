@@ -160,7 +160,7 @@ pub fn build(n: u32, pal: &Palette) -> (Ui, Ids, Rc<RefCell<Data>>) {
     let cols = columns();
     let row_style = Style::new().w(Len::Fill(1.0)).h(Len::Px(30.0)).pad(28.0, 0.0, 28.0, 0.0).gap(16.0).cross(Align::Center);
     let root = ui.root;
-    table::header(&mut ui, root, &cols, row_style, f.sans_med, 12.0, p.muted);
+    let header = table::header(&mut ui, root, &cols, row_style, f.sans_med, 12.0, p.muted);
     ui.column(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Px(1.0)).fill(p.line));
 
     // The rows: five cells built once per pooled row, filled by `bind`.
@@ -197,6 +197,9 @@ pub fn build(n: u32, pal: &Palette) -> (Ui, Ids, Rc<RefCell<Data>>) {
         ui.set_text(cells[4], &money(inv.cents));
     });
     let list = ui.virtual_list(ui.root, data.borrow().order.len(), ROW_H, make, bind, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+    // Screen readers get a table: the header row's texts name the columns of each row's cells.
+    let titles = ui.nodes[header].children.clone();
+    ui.set_columns(list, &titles);
     ui.set_name(list, "Invoices");
     ui.set_name(sort, "Sort");
 

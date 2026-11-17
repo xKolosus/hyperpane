@@ -412,6 +412,7 @@ impl Win {
         }
         self.ui.set_high_contrast(s.high_contrast.is_some());
         self.ui.set_selection_ink(s.high_contrast.map(|c| c.highlight_text));
+        self.ui.set_caret_width(s.caret_width as f32 / self.scale);
         self.system = s.clone();
         let ctx = self.ctx();
         self.app.system_changed(&mut self.ui, &s, &ctx);
@@ -686,6 +687,10 @@ pub fn system_settings() -> SystemSettings {
         if SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &mut anim as *mut i32 as *mut _, 0) != 0 {
             s.animations = anim != 0;
         }
+        let mut caret: u32 = 1;
+        if SystemParametersInfoW(SPI_GETCARETWIDTH, 0, &mut caret as *mut u32 as *mut _, 0) != 0 {
+            s.caret_width = caret.clamp(1, 20);
+        }
         // "Make text bigger" (Settings, Accessibility, Text size): a percentage in the
         // registry, 100 to 225; UWP's TextScaleFactor reads the same value.
         use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
@@ -695,6 +700,14 @@ pub fn system_settings() -> SystemSettings {
         let mut len = 4u32;
         if RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), &mut v as *mut u32 as *mut _, &mut len) == 0 {
             s.text_scale = (v as f32 / 100.0).clamp(1.0, 2.25);
+        }
+        // "Choose your app mode": 0 is dark. Missing (before Windows 10 1809) is light.
+        // A change sends WM_SETTINGCHANGE ("ImmersiveColorSet"), which re-reads all this.
+        let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+        let name = wide("AppsUseLightTheme");
+        let (mut v, mut len) = (1u32, 4u32);
+        if RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), &mut v as *mut u32 as *mut _, &mut len) == 0 {
+            s.dark_apps = v == 0;
         }
     }
     s
@@ -821,6 +834,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_DPICHANGED => {
             st.scale = (wp >> 16 & 0xFFFF) as f32 / 96.0;
+            st.ui.set_caret_width(st.system.caret_width as f32 / st.scale);
             clear_glyph_cache();
             st.w = 0; // force a new buffer and a full repaint
             let r = &*(lp as *const RECT);

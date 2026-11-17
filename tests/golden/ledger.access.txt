@@ -8,27 +8,112 @@ Window "Ledger"
   TextInput "Filter by client or number" value="" placeholder="Filter by client or number" caret=run0:0 @28,102 340x34
     TextRun value="" @38,110 0x17
   ComboBox "Sort" value="Newest first" collapsed @1158,102 180x34
-  Label value="Number" @28,155 110x14
-  Label value="Date" @154,155 100x14
-  Label value="Client" @270,155 816x14
-  Label value="Status" @1102,155 90x14
-  Label value="Amount" @1208,155 130x14
-  ListBox "Invoices" current="F-0999998, 2026-10-03, L" FOCUSED @0,179 1366x545
-    ListBoxOption "F-1000000, 2026-10-03, Woodgrove Bank, Draft, 39,297.71" 1/1000000 @0,179 1366x36
-    ListBoxOption "F-0999999, 2026-10-03, Humongous Insurance, Overdue, 34,933.12" 2/1000000 @0,215 1366x36
-    ListBoxOption "F-0999998, 2026-10-03, Lucerne Painting, Overdue, 15,306.16" selected 3/1000000 @0,251 1366x36
-    ListBoxOption "F-0999997, 2026-10-03, Northwind Renovations, Paid, 17,486.29" 4/1000000 @0,287 1366x36
-    ListBoxOption "F-0999996, 2026-10-03, Southridge Video, Paid, 44,320.09" 5/1000000 @0,323 1366x36
-    ListBoxOption "F-0999995, 2026-10-03, Humongous Insurance, Paid, 18,365.10" 6/1000000 @0,359 1366x36
-    ListBoxOption "F-0999994, 2026-10-03, Humongous Insurance, Paid, 34,108.70" 7/1000000 @0,395 1366x36
-    ListBoxOption "F-0999993, 2026-10-03, Fourth Coffee Fitouts, Draft, 32,550.32" 8/1000000 @0,431 1366x36
-    ListBoxOption "F-0999992, 2026-10-03, Margie's Travel Lofts, Paid, 46,413.56" 9/1000000 @0,467 1366x36
-    ListBoxOption "F-0999991, 2026-10-03, Tailspin Tiling, Paid, 47,575.55" 10/1000000 @0,503 1366x36
-    ListBoxOption "F-0999990, 2026-10-03, Adatum Interiors, Draft, 15,962.25" 11/1000000 @0,539 1366x36
-    ListBoxOption "F-0999989, 2026-10-03, Tailspin Tiling, Overdue, 41,257.51" 12/1000000 @0,575 1366x36
-    ListBoxOption "F-0999988, 2026-10-03, Wide World Importers, Overdue, 25,472.50" 13/1000000 @0,611 1366x36
-    ListBoxOption "F-0999987, 2026-10-03, Nod Publishers, Paid, 15,027.16" 14/1000000 @0,647 1366x36
-    ListBoxOption "F-0999986, 2026-10-03, Datum Glazing, Draft, 22,490.51" 15/1000000 @0,683 1366x36
-    ListBoxOption "F-0999985, 2026-10-03, Northwind Renovations, Draft, 28,407.08" 16/1000000 @0,719 1366x36
-    ListBoxOption "F-0999984, 2026-10-03, Blue Yonder Plumbing, Overdue, 46,973.18" 17/1000000 @0,755 1366x36
+  ColumnHeader "Number" col=0 @28,155 110x14
+  ColumnHeader "Date" col=1 @154,155 100x14
+  ColumnHeader "Client" col=2 @270,155 816x14
+  ColumnHeader "Status" col=3 @1102,155 90x14
+  ColumnHeader "Amount" col=4 @1208,155 130x14
+  Grid "Invoices" rows=1000000 cols=5 current="Number: F-0999998, Date:" FOCUSED @0,179 1366x545
+    Row "Number: F-1000000, Date: 2026-10-03, Client: Woodgrove Bank, Status: Draft, Amount: 39,297.71" 1/1000000 @0,179 1366x36
+      GridCell "F-1000000" col=0 @28,189 110x16
+      GridCell "2026-10-03" col=1 @154,189 100x16
+      GridCell "Woodgrove Bank" col=2 @270,189 816x16
+      GridCell "Draft" col=3 @1102,187 90x18
+      GridCell "39,297.71" col=4 @1208,189 130x16
+    Row "Number: F-0999999, Date: 2026-10-03, Client: Humongous Insurance, Status: Overdue, Amount: 34,933.12" 2/1000000 @0,215 1366x36
+      GridCell "F-0999999" col=0 @28,225 110x16
+      GridCell "2026-10-03" col=1 @154,225 100x16
+      GridCell "Humongous Insurance" col=2 @270,225 816x16
+      GridCell "Overdue" col=3 @1102,223 90x18
+      GridCell "34,933.12" col=4 @1208,225 130x16
+    Row "Number: F-0999998, Date: 2026-10-03, Client: Lucerne Painting, Status: Overdue, Amount: 15,306.16" selected 3/1000000 @0,251 1366x36
+      GridCell "F-0999998" col=0 @28,261 110x16
+      GridCell "2026-10-03" col=1 @154,261 100x16
+      GridCell "Lucerne Painting" col=2 @270,261 816x16
+      GridCell "Overdue" col=3 @1102,259 90x18
+      GridCell "15,306.16" col=4 @1208,261 130x16
+    Row "Number: F-0999997, Date: 2026-10-03, Client: Northwind Renovations, Status: Paid, Amount: 17,486.29" 4/1000000 @0,287 1366x36
+      GridCell "F-0999997" col=0 @28,297 110x16
+      GridCell "2026-10-03" col=1 @154,297 100x16
+      GridCell "Northwind Renovations" col=2 @270,297 816x16
+      GridCell "Paid" col=3 @1102,295 90x18
+      GridCell "17,486.29" col=4 @1208,297 130x16
+    Row "Number: F-0999996, Date: 2026-10-03, Client: Southridge Video, Status: Paid, Amount: 44,320.09" 5/1000000 @0,323 1366x36
+      GridCell "F-0999996" col=0 @28,333 110x16
+      GridCell "2026-10-03" col=1 @154,333 100x16
+      GridCell "Southridge Video" col=2 @270,333 816x16
+      GridCell "Paid" col=3 @1102,331 90x18
+      GridCell "44,320.09" col=4 @1208,333 130x16
+    Row "Number: F-0999995, Date: 2026-10-03, Client: Humongous Insurance, Status: Paid, Amount: 18,365.10" 6/1000000 @0,359 1366x36
+      GridCell "F-0999995" col=0 @28,369 110x16
+      GridCell "2026-10-03" col=1 @154,369 100x16
+      GridCell "Humongous Insurance" col=2 @270,369 816x16
+      GridCell "Paid" col=3 @1102,367 90x18
+      GridCell "18,365.10" col=4 @1208,369 130x16
+    Row "Number: F-0999994, Date: 2026-10-03, Client: Humongous Insurance, Status: Paid, Amount: 34,108.70" 7/1000000 @0,395 1366x36
+      GridCell "F-0999994" col=0 @28,405 110x16
+      GridCell "2026-10-03" col=1 @154,405 100x16
+      GridCell "Humongous Insurance" col=2 @270,405 816x16
+      GridCell "Paid" col=3 @1102,403 90x18
+      GridCell "34,108.70" col=4 @1208,405 130x16
+    Row "Number: F-0999993, Date: 2026-10-03, Client: Fourth Coffee Fitouts, Status: Draft, Amount: 32,550.32" 8/1000000 @0,431 1366x36
+      GridCell "F-0999993" col=0 @28,441 110x16
+      GridCell "2026-10-03" col=1 @154,441 100x16
+      GridCell "Fourth Coffee Fitouts" col=2 @270,441 816x16
+      GridCell "Draft" col=3 @1102,439 90x18
+      GridCell "32,550.32" col=4 @1208,441 130x16
+    Row "Number: F-0999992, Date: 2026-10-03, Client: Margie's Travel Lofts, Status: Paid, Amount: 46,413.56" 9/1000000 @0,467 1366x36
+      GridCell "F-0999992" col=0 @28,477 110x16
+      GridCell "2026-10-03" col=1 @154,477 100x16
+      GridCell "Margie's Travel Lofts" col=2 @270,477 816x16
+      GridCell "Paid" col=3 @1102,475 90x18
+      GridCell "46,413.56" col=4 @1208,477 130x16
+    Row "Number: F-0999991, Date: 2026-10-03, Client: Tailspin Tiling, Status: Paid, Amount: 47,575.55" 10/1000000 @0,503 1366x36
+      GridCell "F-0999991" col=0 @28,513 110x16
+      GridCell "2026-10-03" col=1 @154,513 100x16
+      GridCell "Tailspin Tiling" col=2 @270,513 816x16
+      GridCell "Paid" col=3 @1102,511 90x18
+      GridCell "47,575.55" col=4 @1208,513 130x16
+    Row "Number: F-0999990, Date: 2026-10-03, Client: Adatum Interiors, Status: Draft, Amount: 15,962.25" 11/1000000 @0,539 1366x36
+      GridCell "F-0999990" col=0 @28,549 110x16
+      GridCell "2026-10-03" col=1 @154,549 100x16
+      GridCell "Adatum Interiors" col=2 @270,549 816x16
+      GridCell "Draft" col=3 @1102,547 90x18
+      GridCell "15,962.25" col=4 @1208,549 130x16
+    Row "Number: F-0999989, Date: 2026-10-03, Client: Tailspin Tiling, Status: Overdue, Amount: 41,257.51" 12/1000000 @0,575 1366x36
+      GridCell "F-0999989" col=0 @28,585 110x16
+      GridCell "2026-10-03" col=1 @154,585 100x16
+      GridCell "Tailspin Tiling" col=2 @270,585 816x16
+      GridCell "Overdue" col=3 @1102,583 90x18
+      GridCell "41,257.51" col=4 @1208,585 130x16
+    Row "Number: F-0999988, Date: 2026-10-03, Client: Wide World Importers, Status: Overdue, Amount: 25,472.50" 13/1000000 @0,611 1366x36
+      GridCell "F-0999988" col=0 @28,621 110x16
+      GridCell "2026-10-03" col=1 @154,621 100x16
+      GridCell "Wide World Importers" col=2 @270,621 816x16
+      GridCell "Overdue" col=3 @1102,619 90x18
+      GridCell "25,472.50" col=4 @1208,621 130x16
+    Row "Number: F-0999987, Date: 2026-10-03, Client: Nod Publishers, Status: Paid, Amount: 15,027.16" 14/1000000 @0,647 1366x36
+      GridCell "F-0999987" col=0 @28,657 110x16
+      GridCell "2026-10-03" col=1 @154,657 100x16
+      GridCell "Nod Publishers" col=2 @270,657 816x16
+      GridCell "Paid" col=3 @1102,655 90x18
+      GridCell "15,027.16" col=4 @1208,657 130x16
+    Row "Number: F-0999986, Date: 2026-10-03, Client: Datum Glazing, Status: Draft, Amount: 22,490.51" 15/1000000 @0,683 1366x36
+      GridCell "F-0999986" col=0 @28,693 110x16
+      GridCell "2026-10-03" col=1 @154,693 100x16
+      GridCell "Datum Glazing" col=2 @270,693 816x16
+      GridCell "Draft" col=3 @1102,691 90x18
+      GridCell "22,490.51" col=4 @1208,693 130x16
+    Row "Number: F-0999985, Date: 2026-10-03, Client: Northwind Renovations, Status: Draft, Amount: 28,407.08" 16/1000000 @0,719 1366x36
+      GridCell "F-0999985" col=0 @28,729 110x16
+      GridCell "2026-10-03" col=1 @154,729 100x16
+      GridCell "Northwind Renovations" col=2 @270,729 816x16
+      GridCell "Draft" col=3 @1102,727 90x18
+      GridCell "28,407.08" col=4 @1208,729 130x16
+    Row "Number: F-0999984, Date: 2026-10-03, Client: Blue Yonder Plumbing, Status: Overdue, Amount: 46,973.18" 17/1000000 @0,755 1366x36
+      GridCell "F-0999984" col=0 @28,765 110x16
+      GridCell "2026-10-03" col=1 @154,765 100x16
+      GridCell "Blue Yonder Plumbing" col=2 @270,765 816x16
+      GridCell "Overdue" col=3 @1102,763 90x18
+      GridCell "46,973.18" col=4 @1208,765 130x16
   Label value="F-0999998  ·  Lucerne Painting  ·  Overdue  ·  15,306.16" @28,738 1310x16

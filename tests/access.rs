@@ -415,3 +415,43 @@ fn the_contrast_theme_maps_the_system_colours() {
     assert!(t.is_dark());
     assert!(!hyperpane::Theme::system_contrast(&hyperpane::SystemColors::high_contrast_white(), screen::fonts().sans).is_dark());
 }
+
+#[test]
+fn a_virtual_list_with_column_headers_is_a_table_and_the_app_language_reaches_the_tree() {
+    let (ui, ids, _) = ledger::build(4_000, &screen::LIGHT);
+    let mut ui = laid_out(ui, 1366.0, 768.0);
+    ui.set_language(Some("es-ES"));
+    ui.set_node_language(ids.search, Some("en-GB"));
+    let d = dump(&ui, "Ledger");
+    assert!(d.starts_with("Window \"Ledger\" lang=es-ES"), "{}", d.lines().next().unwrap());
+    assert!(d.contains("lang=en-GB"), "the field keeps its own language");
+    assert!(d.contains("Grid") && d.contains("rows=4000 cols=5"), "the list is a table of 4,000 rows and 5 columns");
+    assert_eq!(d.lines().filter(|l| l.trim_start().starts_with("ColumnHeader")).count(), 5);
+    let row = d.lines().find(|l| l.trim_start().starts_with("Row ")).expect("a row");
+    assert!(row.contains(": ") && row.contains(" 1/4000"), "a row says each cell with its column's name: {row}");
+    // A screen reader clicking a cell picks its row.
+    let (r, _) = ui.virtual_rows(ids.list).into_iter().find(|&(_, i)| i == Some(2)).unwrap();
+    let cell = ui.nodes[r].children[0];
+    assert_eq!(apply(&mut ui, &req(Action::Click, cell, None)), vec![UiEvent::Changed(ids.list)]);
+    assert_eq!(ui.virtual_selected(ids.list), Some(2));
+    ui.set_columns(ids.list, &[]);
+    assert!(dump(&ui, "Ledger").contains("ListBox"), "no headers: a plain list again");
+}
+
+#[test]
+fn the_text_cursor_is_as_thick_as_the_system_asks() {
+    use hyperpane::skia::render_offscreen;
+    let caret_columns = |w: f32| {
+        let mut ui = Ui::new(screen::theme());
+        let f = ui.field(ui.root, Field::new("", screen::fonts().sans, 14.0, hyperpane::canvas::Color::hex(0x000000)), Style::new().w(Len::Px(200.0)).h(Len::Px(30.0)).pad(10.0, 0.0, 10.0, 0.0));
+        ui.set_caret_width(w);
+        let mut ui = laid_out(ui, 240.0, 40.0);
+        ui.focus(Some(f), true);
+        let (_, pm) = render_offscreen(&mut ui, 240, 40, 1.0);
+        // Dark columns on the field's middle line, inside its focus ring.
+        let dark: Vec<(u32, u8)> = (4..196).filter_map(|x| pm.pixel(x, 15).map(|p| (x, p.red()))).filter(|p| p.1 < 128).collect();
+        dark.len()
+    };
+    assert_eq!(caret_columns(1.0), 1);
+    assert_eq!(caret_columns(3.0), 3);
+}

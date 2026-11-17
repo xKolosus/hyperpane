@@ -77,11 +77,18 @@ pub struct SystemSettings {
     /// Animations wanted (Windows: "Show animations in Windows"); when false, show end
     /// states instead of tweening.
     pub animations: bool,
+    /// The text cursor's width in device pixels, 1 to 20 (Windows: Accessibility, Text
+    /// cursor, thickness). The window draws fields' carets with it.
+    pub caret_width: u32,
+    /// The user picked dark mode for apps (Windows: Personalisation, Colours, "Choose your
+    /// app mode"). The window leaves the palette to the app: pick a dark or light theme
+    /// from it, in [`App::system_changed`] for changes while running.
+    pub dark_apps: bool,
 }
 
 impl Default for SystemSettings {
     fn default() -> SystemSettings {
-        SystemSettings { high_contrast: None, text_scale: 1.0, animations: true }
+        SystemSettings { high_contrast: None, text_scale: 1.0, animations: true, caret_width: 1, dark_apps: false }
     }
 }
 

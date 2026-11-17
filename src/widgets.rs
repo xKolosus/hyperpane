@@ -795,6 +795,13 @@ pub struct Ui {
     pub(crate) live: std::collections::HashMap<Id, Live>,
     /// An input and the list it drives ([`Ui::set_controls`]).
     pub(crate) controls: std::collections::HashMap<Id, Id>,
+    /// The app's language ([`Ui::set_language`]) and per-node ones ([`Ui::set_node_language`]).
+    pub(crate) language: Option<String>,
+    pub(crate) languages: std::collections::HashMap<Id, String>,
+    /// A virtual list shown as a table, and its column headers ([`Ui::set_columns`]).
+    pub(crate) columns: std::collections::HashMap<Id, Vec<Id>>,
+    /// The text cursor's width in logical pixels ([`Ui::set_caret_width`]).
+    pub(crate) caret_width: f32,
     /// An input and the node announced as its current item ([`Ui::set_active_descendant`]).
     pub(crate) active: std::collections::HashMap<Id, Id>,
     /// What screen readers call the title-bar buttons ([`Ui::set_caption_names`]).
@@ -882,7 +889,7 @@ impl CaptionNames {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default() }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0 }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -1021,6 +1028,48 @@ impl Ui {
     /// has the keyboard, screen readers announce the list's selected row as the current item.
     pub fn set_controls(&mut self, input: Id, list: Id) {
         self.controls.insert(input, list);
+    }
+
+    /// The language the app's text is in, as a BCP 47 tag ("es-ES", "en-GB"): screen readers
+    /// pick their voice and pronunciation from it. `None` leaves it to the reader (the
+    /// system's language).
+    pub fn set_language(&mut self, lang: Option<&str>) {
+        self.language = lang.map(str::to_string);
+    }
+
+    /// A node (and what is under it) in another language than the app's: a quote, a
+    /// language picker's "Deutsch". `None` goes back to the app's.
+    pub fn set_node_language(&mut self, id: Id, lang: Option<&str>) {
+        match lang {
+            Some(l) => self.languages.insert(id, l.to_string()),
+            None => self.languages.remove(&id),
+        };
+    }
+
+    /// Shows a virtual list to screen readers as a table: `headers` are the nodes naming
+    /// its columns, left to right (the texts or sort buttons of a header row above it).
+    /// They become column headers; each row's children become its cells, in order, and
+    /// readers announce "row 12 of 4,000" and each cell with its column's name. An empty
+    /// `headers` makes it a plain list again.
+    pub fn set_columns(&mut self, list: Id, headers: &[Id]) {
+        if headers.is_empty() {
+            self.columns.remove(&list);
+        } else {
+            self.columns.insert(list, headers.to_vec());
+        }
+    }
+
+    /// The text cursor's width in logical pixels (at least 1). The window sets the
+    /// system's ("Text cursor thickness" in Windows' accessibility settings).
+    pub fn set_caret_width(&mut self, w: f32) {
+        let w = w.max(1.0);
+        if self.caret_width != w {
+            self.caret_width = w;
+            if let Some(f) = self.focused {
+                let r = self.nodes[f].rect;
+                self.damage_rect(r);
+            }
+        }
     }
 
     /// The node screen readers announce as `input`'s current item while it has the keyboard
@@ -1169,6 +1218,7 @@ impl Ui {
     pub fn keep_system_from(&mut self, old: &Ui) {
         self.high_contrast = old.high_contrast;
         self.selection_ink = old.selection_ink;
+        self.caret_width = old.caret_width;
         if old.captions_set && !self.captions_set {
             self.captions = old.captions.clone();
             self.captions_set = true;
@@ -2385,7 +2435,9 @@ impl Ui {
         if focused && self.caret_on {
             let (_, cb) = e.display();
             let (i, x) = f.caret_at(content.w, cb);
-            c.fill_rect(Rect::new((content.x + x).round() - 0.5, top_of(i), 1.0, lh), f.color);
+            // Whole pixels: a 1-pixel caret at x - 0.5 was two half-grey columns.
+            let cw = self.caret_width;
+            c.fill_rect(Rect::new((content.x + x - cw / 2.0).round(), top_of(i), cw, lh), f.color);
         }
         c.restore();
     }
@@ -2424,7 +2476,9 @@ impl Ui {
         if focused && self.caret_on {
             let (_, cb) = e.display();
             let x = x0 + f.x_of(cb);
-            c.fill_rect(Rect::new(x.round() - 0.5, top, 1.0, lh), f.color);
+            // Whole pixels: a 1-pixel caret at x - 0.5 was two half-grey columns.
+            let cw = self.caret_width;
+            c.fill_rect(Rect::new((x - cw / 2.0).round(), top, cw, lh), f.color);
         }
         c.restore();
     }

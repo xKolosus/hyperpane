@@ -15,6 +15,7 @@
 //! | swatch | RadioButton | name, else its colour | toggled when picked, Click |
 //! | list | ScrollView | | its children |
 //! | virtual list | ListBox; rows ListBoxOption | rows: their texts | selected, position in set |
+//! | virtual list with [`Ui::set_columns`] | Grid; rows Row; their children GridCell | rows: "header: cell" pairs | row and column count and index; the headers ColumnHeader |
 //! | paint | Image, only when named | name | |
 //! | row, column | flattened into the parent, unless clickable or named (then Button or Group) | | |
 //! | open overlay | Dialog (modal), ListBox (a choice's popup) or Group | its first text | |
@@ -24,6 +25,9 @@
 //! [`Ui::set_name`] where there is none or the guess is wrong; lists get no guessed name.
 //!
 //! A password field never puts its text in the tree, only one dot per character.
+//!
+//! The window carries the app's language ([`Ui::set_language`]); a node in another one
+//! carries its own ([`Ui::set_node_language`]).
 
 use crate::canvas::Rect;
 use crate::widgets::{Icon, Id, Key, Kind, Live, Mods, Ui, UiEvent};
@@ -53,6 +57,9 @@ pub fn tree_update(ui: &Ui, scale: f32, title: &str) -> TreeUpdate {
     }
     let mut win = Node::new(Role::Window);
     win.set_label(title);
+    if let Some(l) = &ui.language {
+        win.set_language(l.clone());
+    }
     win.set_children(kids);
     // Nothing focused, but the app follows a current item (an editor's line): the window
     // announces it (`ui.set_active_descendant(ui.root, Some(line))`).
@@ -136,6 +143,9 @@ impl Builder<'_> {
         if let Some(&list) = self.ui.controls.get(&id) {
             node.set_controls(vec![node_id(list)]);
         }
+        if let Some(l) = self.ui.languages.get(&id) {
+            node.set_language(l.clone());
+        }
         self.nodes.push((node_id(id), node));
         self.emitted.push(id);
         vec![node_id(id)]
@@ -183,6 +193,16 @@ impl Builder<'_> {
             return Vec::new();
         }
         let named = ui.name(id).map(str::to_string);
+        // A table's column header, whatever it is drawn with (a text, a sort button).
+        if let Some(col) = ui.columns.values().find_map(|hs| hs.iter().position(|&h| h == id)) {
+            let mut node = Node::new(Role::ColumnHeader);
+            node.set_label(named.unwrap_or_else(|| header_name(ui, id)));
+            node.set_column_index(col);
+            if n.style.click || matches!(n.kind, Kind::Button(_)) {
+                node.add_action(Action::Click);
+            }
+            return self.push(id, node);
+        }
         match &n.kind {
             Kind::Column | Kind::Row => {
                 // A live row, or one an input or the window names as its current item, is
@@ -216,6 +236,50 @@ impl Builder<'_> {
                 }
                 node.set_clips_children();
                 node.set_children(self.children(id));
+                self.push(id, node)
+            }
+            Kind::List { virt: Some(v), .. } if ui.columns.contains_key(&id) => {
+                let headers = &ui.columns[&id];
+                let names: Vec<String> = headers.iter().map(|&h| ui.name(h).map(str::to_string).unwrap_or_else(|| header_name(ui, h))).collect();
+                let mut node = Node::new(Role::Grid);
+                if let Some(name) = named {
+                    node.set_label(name);
+                }
+                node.set_row_count(v.count);
+                node.set_column_count(headers.len());
+                let mut rows: Vec<(Id, usize)> = v.slots.iter().filter_map(|&(r, i)| Some((r, i?))).filter(|&(r, _)| ui.nodes[r].visible).collect();
+                rows.sort_by_key(|&(_, i)| i);
+                let mut kids = Vec::new();
+                for (r, i) in rows {
+                    let mut row = Node::new(Role::Row);
+                    let mut cells = Vec::new();
+                    let mut said = Vec::new();
+                    let shown: Vec<Id> = ui.nodes[r].children.iter().copied().filter(|&k| ui.nodes[k].visible).collect();
+                    for (c, k) in shown.into_iter().enumerate() {
+                        let text = ui.name(k).map(str::to_string).unwrap_or_else(|| texts(ui, k).join(", "));
+                        let mut cell = Node::new(Role::GridCell);
+                        cell.set_label(text.clone());
+                        cell.set_row_index(i);
+                        cell.set_column_index(c);
+                        cells.extend(self.push(k, cell));
+                        if !text.is_empty() {
+                            said.push(match names.get(c) {
+                                Some(h) if !h.is_empty() => format!("{h}: {text}"),
+                                _ => text,
+                            });
+                        }
+                    }
+                    row.set_label(ui.name(r).map(str::to_string).unwrap_or_else(|| said.join(", ")));
+                    row.set_children(cells);
+                    row.set_selected(v.selected == Some(i));
+                    row.set_row_index(i);
+                    row.set_position_in_set(i + 1);
+                    row.set_size_of_set(v.count);
+                    row.add_action(Action::Click);
+                    row.add_action(Action::ScrollIntoView);
+                    kids.extend(self.push(r, row));
+                }
+                node.set_children(kids);
                 self.push(id, node)
             }
             Kind::List { virt: Some(v), .. } => {
@@ -474,6 +538,14 @@ fn texts(ui: &Ui, id: Id) -> Vec<String> {
     out
 }
 
+/// A column header's name: its texts, or its button's label.
+fn header_name(ui: &Ui, id: Id) -> String {
+    match &ui.nodes[id].kind {
+        Kind::Button(b) => b.label.run.text.clone(),
+        _ => texts(ui, id).join(" "),
+    }
+}
+
 fn first_text(ui: &Ui, id: Id) -> Option<String> {
     texts(ui, id).into_iter().next()
 }
@@ -618,6 +690,12 @@ pub fn apply(ui: &mut Ui, req: &ActionRequest) -> Vec<UiEvent> {
 /// A pooled row of a virtual list: (the list, the item it shows).
 fn virtual_row(ui: &Ui, id: Id) -> Option<(Id, usize)> {
     let list = ui.nodes[id].parent?;
+    if let (Some(p), true) = (ui.nodes[list].parent, !matches!(ui.nodes[list].kind, Kind::List { .. })) {
+        // A table's cell: its row's.
+        if ui.columns.contains_key(&p) {
+            return virtual_row(ui, list);
+        }
+    }
     match &ui.nodes[list].kind {
         Kind::List { virt: Some(v), .. } => v.slots.iter().find(|s| s.0 == id).and_then(|s| s.1).map(|i| (list, i)),
         _ => None,
@@ -662,6 +740,15 @@ pub fn dump(ui: &Ui, title: &str) -> String {
         }
         if let (Some(p), Some(s)) = (n.position_in_set(), n.size_of_set()) {
             let _ = write!(out, " {p}/{s}");
+        }
+        if let (Some(r), Some(c)) = (n.row_count(), n.column_count()) {
+            let _ = write!(out, " rows={r} cols={c}");
+        }
+        if let Some(c) = n.column_index() {
+            let _ = write!(out, " col={c}");
+        }
+        if let Some(l) = n.language() {
+            let _ = write!(out, " lang={l}");
         }
         if let Some(sel) = n.text_selection() {
             let at = |p: accesskit::TextPosition| format!("{:?}:{}", p.node, p.character_index).replace(&format!("{:?}", text_run_id(ui_id(id).unwrap_or(0), 0)), "run0");

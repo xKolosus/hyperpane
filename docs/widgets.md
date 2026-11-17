@@ -312,6 +312,25 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   bar's drag area follows its laid-out height (the buttons' bottom), and
   `Ctx::set_title_bar_height(h)`, `Ctx::set_size(w, h)` (logical) change it and the
   window.
+- Second round from InvoiceApp (2026-11-17):
+  - **Language:** `Ui::set_language(Some("es-ES"))` (BCP 47) puts the app's language on the
+    window; `Ui::set_node_language(id, Some("en-GB"))` marks a node in another one. UI
+    Automation's Culture property carries it, so readers pick the right voice.
+  - **Tables:** `Ui::set_columns(list, &header_ids)` shows a virtual list as a table: the
+    list becomes `Grid` with row and column counts, rows `Row` (index, position in set,
+    selected) named "Number: F-1, Date: …", each row's children `GridCell` (row and column
+    index), and the header nodes `ColumnHeader` (clickable when they are buttons or
+    clickable rows: a sort header). Clicking or focusing a cell acts on its row. An empty
+    slice makes it a plain list again. The ledger sample uses it. AccessKit's Windows
+    adapter has no Grid/Table pattern yet, so on Windows the row names carry the headers.
+  - **Text cursor thickness:** `SystemSettings::caret_width` (device pixels, from
+    `SPI_GETCARETWIDTH`); the window sets `Ui::set_caret_width(px / scale)` on start, on
+    a change and on a DPI change, and fields draw the caret that wide. Carets now start
+    on a whole pixel: a 1 px caret was drawn at x − 0.5, two half-grey columns.
+  - **App mode:** `SystemSettings::dark_apps` (registry `AppsUseLightTheme` = 0); a change
+    sends `WM_SETTINGCHANGE` ("ImmersiveColorSet"), so `App::system_changed` gets it. The
+    palette stays the app's choice.
+  - System font preference: not done (Windows has no single setting for it; apps pick).
 
 ## Cached pictures: `Canvas::draw_cached`
 
