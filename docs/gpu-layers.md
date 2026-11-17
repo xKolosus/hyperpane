@@ -1,6 +1,6 @@
 # GPU layers: design
 
-Status: **agreed; phases 1 to 4 built, on by default** (2026-11-16). The `gpu` feature is in the default features: the GPU DLLs (d3d11, dxgi, d2d1, dwrite, dcomp) are loaded the first time a view needs a device (`gpu/dll.rs`), so a screen that never needs one pays nothing (order form first frame 92.0 ms without the feature, 91.4 ms with it, interleaved; importing the DLLs normally had made it 204 ms). Phase 4: GPU layers live in the window (`platform/win32_gpu.rs`, feature `gpu`): in the motion lab the policy promotes the flow field and interference panels to Direct2D layers placed by DirectComposition, exactly on their panels; 29 → 56–58 fps on the dev PC (`out/gpu-selftest.json`). Also checked in the real window by `--gpu-selftest`: a dialog over the flow field freezes it to the CPU (the uncovered panel stays on the GPU) and gives it back when it closes; a (simulated) device loss drops every layer at once, the device reports none, and both panels return to the GPU on the new device after the 2 s retry. Not yet: a real driver reset (the loss is simulated through `Ctx::gpu_simulate_loss`), the F555L. Phase 3: Phase 3: `gpu::d2d::D2dCanvas` and `gpu::d2d::render_offscreen`; on WARP it matches the CPU's pictures (order form 1.32 % of pixels differ by more than 48, all at letter edges; car 0.13 %; monitor 0.47 %), `tests/gpu.rs`. Phase 2: `gpu::Devices` and the D3D11 + Direct2D backend (feature `gpu`). Phase 1: `layers` (the policy, tested on traces), per-node timing in `Ui`, `Ui::set_render`, `Ui::layer_report`, and the verdicts in `--bench` output. It replaces the sketch in
+Status: **agreed; phases 1 to 4 built, on by default** (2026-11-16). The `gpu` feature is in the default features: the GPU DLLs (d3d11, dxgi, d2d1, dwrite, dcomp) are loaded the first time a view needs a device (`gpu/dll.rs`), so a screen that never needs one pays nothing (order form first frame 92.0 ms without the feature, 91.4 ms with it, interleaved; importing the DLLs normally had made it 204 ms). Phase 4: GPU layers live in the window (`platform/win32_gpu.rs`, feature `gpu`): in the motion lab the policy promotes the flow field and interference panels to Direct2D layers placed by DirectComposition, exactly on their panels; 29 → 56–58 fps on the dev PC (`out/gpu-selftest.json`). Also checked in the real window by `--gpu-selftest`: a dialog over the flow field freezes it to the CPU (the uncovered panel stays on the GPU) and gives it back when it closes; a (simulated) device loss drops every layer at once, the device reports none, and both panels return to the GPU on the new device 2.15 s after the loss (the 2 s retry plus 141 ms of creation; each step of the self-test waits for its condition and records the frames and milliseconds it took, 5 of 5 runs clean on 2026-11-17). Not yet: a real driver reset (the loss is simulated through `Ctx::gpu_simulate_loss`), the F555L. Phase 3: Phase 3: `gpu::d2d::D2dCanvas` and `gpu::d2d::render_offscreen`; on WARP it matches the CPU's pictures (order form 1.32 % of pixels differ by more than 48, all at letter edges; car 0.13 %; monitor 0.47 %), `tests/gpu.rs`. Phase 2: `gpu::Devices` and the D3D11 + Direct2D backend (feature `gpu`). Phase 1: `layers` (the policy, tested on traces), per-node timing in `Ui`, `Ui::set_render`, `Ui::layer_report`, and the verdicts in `--bench` output. It replaces the sketch in
 [`wiki/cpu-and-gpu.md`](wiki/cpu-and-gpu.md) and the GPU sections of [`roadmap.md`](roadmap.md)
 where they differ. Numbers are from the dev PC (i5-8600K, GTX-class NVIDIA); the ASUS F555L
 (Intel HD 5500) is still to be measured, and the thresholds below are written so that
@@ -39,8 +39,8 @@ Measured this week: the cheapest fixes are not GPU ones.
 |---|---|---|
 | 1. Damage only what changed | repaint changed rectangles, merged | trading terminal: 69 % → 28 % of the window, 4.5 → 2.2 ms a frame |
 | 2. Cache what does not change | `Canvas::draw_cached`: draw once into a bitmap, copy it | car dashboard: 7.0 → 1.8 ms at 1366x768, 15.8 → 5.3 ms at 1080p |
-| 2b. Draw on every core | large damage (160,000 px or more) is recorded once as a display list and rasterised in bands on a lazily started pool, with the pixels of a direct repaint (`skia::render_rects`, `record.rs`, `pool.rs`); small damage is drawn directly as before | motion lab, same machine, interleaved: 9.0 → 6.7 ms at 1366x768, 12.3 → 8.1 ms at 1080p, 52.9 → 31.3 ms at 4K 200 % (6 cores, 30 % other load); car 2.2 → 0.7 ms, trading 2.1 → 1.6 ms at 1366x768 |
-| 2c. Fast paths for what is drawn most | solid rectangles, and straight strokes up to 8 device pixels (segments, grids, needles), are blended straight into the pixels with analytic coverage, not through tiny-skia's pipeline and stroker | interference panel 5.6 → 1.4 ms; flow field 5.1 → 1.5 ms at 1366x768 and 17.2 → (see `out/motion.jsonl`, `3840x2160_200pct_panel_flow_ms`) at 4K |
+| 2b. Draw on every core | large damage (160,000 px or more) is recorded once as a display list and rasterised in bands on a lazily started pool, with the pixels of a direct repaint (`skia::render_rects`, `record.rs`, `pool.rs`); small damage is drawn directly as before. Round 3: a rounded rectangle cut through its straight sides is drawn band by band (a cut there is exact), the band edges move off its corners, whole paths start in order of cost, and a band waiting for one is parked, not spinning | motion lab, same machine, interleaved: 9.0 → 6.7 ms at 1366x768, 12.3 → 8.1 ms at 1080p, 52.9 → 31.3 ms at 4K 200 % (6 cores, 30 % other load); car 2.2 → 0.7 ms, trading 2.1 → 1.6 ms at 1366x768. Round 3 (quiet, interleaved with main): 4K 200 % 20.0 → 8.6 ms, 1080p 6.6 → 4.1, 1366x768 5.2 → 3.7 |
+| 2c. Fast paths for what is drawn most | solid rectangles, and straight strokes up to 8 device pixels (segments, grids, needles), are blended straight into the pixels with analytic coverage, not through tiny-skia's pipeline and stroker; polylines (chart lines, traces, curves, arcs: moves and lines, up to 24 device pixels wide, solid or gradient) get tiny-skia's joins and caps on their own outline and a scanline filler whose coverage is exact along x and 16 steps along y (`stroke.rs`), so they are exact under any cut and bands replay them | interference panel 5.6 → 1.4 ms; flow field 5.1 → 1.5 ms at 1366x768 and 17.2 → (see `out/motion.jsonl`, `3840x2160_200pct_panel_flow_ms`) at 4K; the curves panel's 1,200-point gradient stroke at 4K 4.5 → 5.10 ms on one core, 5.3 → 1.46 ms as the window draws it |
 | 3. A GPU layer | the node draws through a GPU canvas into its own surface | for what is still over budget after 1, 2 and the cores |
 
 Steps 1 and 2 are the app's and Hyperpane's; 2b, 2c and 3 are automatic. The policy below
@@ -60,11 +60,14 @@ issuing and presenting the layers, and runs at 96 a second (`out/gpu-selftest.js
 `render_ms_median_cpu_only`, `render_ms_median_with_gpu_layers`, `gpu_layers_ms_median`,
 `fps_*`). Per-primitive Direct2D issue (one call per line, path, glyph run) costs the window
 thread more than six cores of tiny-skia cost it, even with rectangles batched. So on this
-machine the GPU layer only pays where the CPU bands cannot keep up at all (4K at 200 %:
-20 ms a frame), or where a node needs the GPU to exist (video, 3D), and the policy's
-threshold (a quarter of the budget, in wall time) is right only because it is high. The
-tier that would change this is an instanced D3D11 path (one draw for all segments, one for
-all quads, a glyph atlas), which is the whole-window GPU prototype: not built.
+machine the GPU layer only pays where the CPU bands cannot keep up at all, or where a node
+needs the GPU to exist (video, 3D), and the policy's threshold (a quarter of the budget, in
+wall time) is right only because it is high. After round 3 even 4K at 200 % fits a 60 Hz
+budget on the CPU here (8.6 ms a frame, from 20.0), and the self-test's two app-placed
+layers run at 140.1 frames a second against 141.4 on the CPU alone (the thread:
+1.8 + 2.6 ms against 3.1). The tier that would change this is an instanced
+D3D11 path (one draw for all segments, one for all quads, a glyph atlas), which is the
+whole-window GPU prototype: not built.
 
 Why bands are exact (and why the first attempt was not): a band makes the same drawing
 calls into a smaller target, which is what a partial repaint already is, and rectangles,
@@ -74,7 +77,16 @@ path anti-aliasing does not: its 4x4 supersampler quantises an edge's x to a qua
 pixel away and flips a sample now and then (1/16 of the colour per edge, up to 3/16 on a
 2-px stroke). A path command that crosses a band boundary is therefore rasterised whole,
 once, in its own job, into exactly the scratch region direct drawing uses for it, and the
-bands copy it. The partial-repaint tests (order form, dashboard, ledger, monitor, car,
+bands copy it. Two exceptions, both exact (round 3): a rounded rectangle whose cut rows all
+fall on its straight sides (`record::exact_cut`; only a cut *sloped* edge shifts), so the
+band edges are moved off large cards' corners (`band_cuts`) and the cards are drawn
+clipped, band by band, instead of being rasterised whole (1248x1012 device pixels each at
+4K, copied into 36 bands: that was 28 ms of thread time a frame); and polylines, whose
+own filler gives a pixel the same coverage in any target (`stroke.rs`). What is left whole
+starts in order of estimated cost, and the bands over the dearest paths come last, so a
+band rarely waits for one; when it must, it is parked (`OnceLock::get_or_init`), not
+spinning. `HYPERPANE_TRACE=jobs` prints every job of a frame with its thread, start, end
+and time waited. The partial-repaint tests (order form, dashboard, ledger, monitor, car,
 trading, motion) hold at zero leftover pixels, and a banded render of the monitor equals a
 direct one bit for bit.
 

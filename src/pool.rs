@@ -5,7 +5,13 @@
 //! variable between frames; the calling thread works too, so no core idles while it waits.
 //! Jobs are indices `0..n` claimed from an atomic counter: a slow tile does not hold up the
 //! others (work stealing in its simplest form).
+//!
+//! A job that panics does not hang the frame: the panic is caught on the thread that ran it,
+//! the other jobs still run, and the panic is raised again on the calling thread once every
+//! job is done (under `panic = "abort"`, a release binary's setting, the process aborts at
+//! the panic itself, as any panic would).
 
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
@@ -22,6 +28,7 @@ pub fn threads() -> usize {
 }
 
 type Job = Arc<dyn Fn(usize) + Send + Sync>;
+type Panic = Box<dyn std::any::Any + Send>;
 
 struct Posted {
     /// The job's number, so a worker waking late never re-runs an old one.
@@ -35,6 +42,8 @@ struct Shared {
     done: AtomicUsize,
     finished: Mutex<bool>,
     finished_cv: Condvar,
+    /// The first panic a job raised, for the caller.
+    panicked: Mutex<Option<Panic>>,
 }
 
 struct Pool {
@@ -59,9 +68,9 @@ fn worker(pool: Arc<Pool>) {
     let mut seen = 0u64;
     loop {
         let job = {
-            let mut g = pool.posted.lock().unwrap();
+            let mut g = pool.posted.lock().unwrap_or_else(|e| e.into_inner());
             while g.generation == seen {
-                g = pool.cv.wait(g).unwrap();
+                g = pool.cv.wait(g).unwrap_or_else(|e| e.into_inner());
             }
             seen = g.generation;
             g.job.clone()
@@ -73,16 +82,22 @@ fn worker(pool: Arc<Pool>) {
 }
 
 /// Claims and runs indices until none are left; the one that finishes the last job wakes
-/// the caller.
+/// the caller. A job's panic is kept for the caller; the index still counts as done, so
+/// nobody waits forever.
 fn run_jobs(f: &Job, shared: &Shared) {
     loop {
         let i = shared.next.fetch_add(1, Ordering::AcqRel);
         if i >= shared.n {
             return;
         }
-        f(i);
+        if let Err(p) = catch_unwind(AssertUnwindSafe(|| f(i))) {
+            let mut slot = shared.panicked.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.is_none() {
+                *slot = Some(p);
+            }
+        }
         if shared.done.fetch_add(1, Ordering::AcqRel) + 1 == shared.n {
-            *shared.finished.lock().unwrap() = true;
+            *shared.finished.lock().unwrap_or_else(|e| e.into_inner()) = true;
             shared.finished_cv.notify_all();
         }
     }
@@ -90,7 +105,8 @@ fn run_jobs(f: &Job, shared: &Shared) {
 
 /// Runs `f(0..n)` on the pool and the calling thread, returning when every call is done.
 /// `f` must not borrow anything that outlives the call: it is boxed and shared, so give it
-/// `Arc`s or copies. With one thread (or one job) it just runs them in order.
+/// `Arc`s or copies. With one thread (or one job) it just runs them in order. If a call
+/// panics, the others still run and the panic is raised again here afterwards.
 pub fn run(n: usize, f: impl Fn(usize) + Send + Sync + 'static) {
     if n == 0 {
         return;
@@ -102,23 +118,30 @@ pub fn run(n: usize, f: impl Fn(usize) + Send + Sync + 'static) {
         return;
     }
     let f: Job = Arc::new(f);
-    let shared = Arc::new(Shared { n, next: AtomicUsize::new(0), done: AtomicUsize::new(0), finished: Mutex::new(false), finished_cv: Condvar::new() });
+    let shared = Arc::new(Shared { n, next: AtomicUsize::new(0), done: AtomicUsize::new(0), finished: Mutex::new(false), finished_cv: Condvar::new(), panicked: Mutex::new(None) });
     let pool = pool();
     {
-        let mut g = pool.posted.lock().unwrap();
+        let mut g = pool.posted.lock().unwrap_or_else(|e| e.into_inner());
         g.generation += 1;
         g.job = Some((f.clone(), shared.clone()));
         pool.cv.notify_all();
     }
     run_jobs(&f, &shared);
-    let mut done = shared.finished.lock().unwrap();
+    let mut done = shared.finished.lock().unwrap_or_else(|e| e.into_inner());
     while !*done {
-        done = shared.finished_cv.wait(done).unwrap();
+        done = shared.finished_cv.wait(done).unwrap_or_else(|e| e.into_inner());
     }
+    drop(done);
     // Nothing holds the job past this frame.
-    let mut g = pool.posted.lock().unwrap();
-    if g.job.as_ref().is_some_and(|(_, s)| Arc::ptr_eq(s, &shared)) {
-        g.job = None;
+    {
+        let mut g = pool.posted.lock().unwrap_or_else(|e| e.into_inner());
+        if g.job.as_ref().is_some_and(|(_, s)| Arc::ptr_eq(s, &shared)) {
+            g.job = None;
+        }
+    }
+    let panicked = shared.panicked.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(p) = panicked {
+        resume_unwind(p);
     }
 }
 
@@ -145,5 +168,38 @@ mod tests {
             assert!(hits.iter().all(|h| h.load(Ordering::Relaxed) == 1));
             assert!(sum.load(Ordering::Relaxed) > 0);
         }
+    }
+
+    #[test]
+    fn a_panicking_job_finishes_the_frame_and_is_raised_on_the_caller() {
+        if threads() == 1 {
+            return;
+        }
+        // A quiet hook: the panic is expected, its message is not wanted in the test output.
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        for round in 0..5 {
+            let hits = Arc::new((0..64).map(|_| AtomicUsize::new(0)).collect::<Vec<_>>());
+            let h = hits.clone();
+            let r = catch_unwind(AssertUnwindSafe(|| {
+                run(64, move |i| {
+                    h[i].fetch_add(1, Ordering::Relaxed);
+                    if i == 7 + round {
+                        panic!("job {i} failed");
+                    }
+                });
+            }));
+            let msg = r.expect_err("the job's panic reaches the caller");
+            assert_eq!(msg.downcast_ref::<String>().map(String::as_str), Some(format!("job {} failed", 7 + round).as_str()));
+            assert!(hits.iter().all(|h| h.load(Ordering::Relaxed) == 1), "every other job still ran");
+        }
+        // The pool is still whole: the next frame runs on every thread as before.
+        let hits = Arc::new((0..32).map(|_| AtomicUsize::new(0)).collect::<Vec<_>>());
+        let h = hits.clone();
+        run(32, move |i| {
+            h[i].fetch_add(1, Ordering::Relaxed);
+        });
+        assert!(hits.iter().all(|h| h.load(Ordering::Relaxed) == 1));
+        std::panic::set_hook(hook);
     }
 }
