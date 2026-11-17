@@ -291,11 +291,45 @@ pub(crate) fn rasterise(op: &Op, swap: bool) -> Option<Raster> {
     Some((Arc::new(pm), rx, ry))
 }
 
+/// A command's whole raster, for one that crosses a band boundary: made by whichever thread
+/// first asks for it (a job of its own, started before the bands, or the first band that
+/// reaches it), waited for by the others.
+pub(crate) struct Slot {
+    /// Whether this command needs a whole raster at all.
+    pub crossing: bool,
+    claimed: std::sync::atomic::AtomicBool,
+    done: std::sync::OnceLock<Option<Raster>>,
+}
+
+impl Slot {
+    pub fn new(crossing: bool) -> Slot {
+        Slot { crossing, claimed: std::sync::atomic::AtomicBool::new(false), done: std::sync::OnceLock::new() }
+    }
+
+    /// The raster: made here if nobody has claimed it yet, else waited for (the other thread
+    /// is in the middle of it, which for a big path is the frame's longest job anyway).
+    pub fn get_or_make(&self, op: &Op, swap: bool) -> &Option<Raster> {
+        if let Some(r) = self.done.get() {
+            return r;
+        }
+        if !self.claimed.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            let _ = self.done.set(rasterise(op, swap));
+            return self.done.get().unwrap();
+        }
+        loop {
+            if let Some(r) = self.done.get() {
+                return r;
+            }
+            std::thread::yield_now();
+        }
+    }
+}
+
 /// Replays `rec` into `c`, whose pixels are `tile` (device coordinates of the recording's
 /// target; `c`'s pixel (0, 0) is the tile's corner), skipping commands that cannot touch it.
-/// `rasters[i]`, when set, stands in for command `i` ([`rasterise`]). Each paint node's
-/// milliseconds are appended to `times`.
-pub(crate) fn replay(rec: &Recording, rasters: &[std::sync::OnceLock<Option<Raster>>], c: &mut SkiaCanvas, tile: Rect, times: &mut Vec<(u64, f32)>) {
+/// A crossing command (`slots[i].crossing`) is copied from its whole raster ([`Slot`]).
+/// Each paint node's milliseconds are appended to `times`.
+pub(crate) fn replay(rec: &Recording, slots: &[Slot], swap: bool, c: &mut SkiaCanvas, tile: Rect, times: &mut Vec<(u64, f32)>) {
     let mut node: Option<(u64, Instant)> = None;
     let (ox, oy) = (tile.x as i32, tile.y as i32);
     for (i, op) in rec.ops.iter().enumerate() {
@@ -317,11 +351,12 @@ pub(crate) fn replay(rec: &Recording, rasters: &[std::sync::OnceLock<Option<Rast
                 c.cache_scope(*s);
             }
             Cmd::Picture(pm, x0, y0) => c.blit_pixmap(pm, *x0 - ox, *y0 - oy),
-            cmd => match rasters.get(i).and_then(|r| r.get()) {
-                Some(Some((pm, x0, y0))) => c.blit_pixmap(pm, *x0 - ox, *y0 - oy),
-                Some(None) => {}
-                None => draw_cmd(c, cmd),
-            },
+            _ if slots[i].crossing => {
+                if let Some((pm, x0, y0)) = slots[i].get_or_make(op, swap) {
+                    c.blit_pixmap(pm, *x0 - ox, *y0 - oy);
+                }
+            }
+            cmd => draw_cmd(c, cmd),
         }
     }
     if let Some((id, t)) = node.take() {

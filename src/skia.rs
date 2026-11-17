@@ -1120,8 +1120,7 @@ const APRON: i32 = 2;
 /// policy.
 #[allow(clippy::too_many_arguments)]
 pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i32, i32, i32)], scale: f32, swap_rb: bool, scratch: &mut Vec<u8>) {
-    use crate::record::{rasterise, replay, Raster, Recorder};
-    use std::sync::OnceLock;
+    use crate::record::{replay, Recorder, Slot};
     let area: u64 = rects.iter().map(|r| ((r.2 - r.0).max(0) as u64) * ((r.3 - r.1).max(0) as u64)).sum();
     let threads = crate::pool::threads();
     if threads == 1 || area < PARALLEL_MIN_PX {
@@ -1130,12 +1129,15 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
         }
         return;
     }
+    // `HYPERPANE_TRACE=1`: one line per frame on stderr with where the time went.
+    let trace = std::env::var_os("HYPERPANE_TRACE").is_some();
+    let t_start = Instant::now();
     // Record each rectangle (the app's paint closures run here, once, as before), split it
     // into bands, and find the path commands that cross a band boundary.
     let mut recordings = Vec::with_capacity(rects.len());
-    let mut rasters: Vec<Vec<OnceLock<Option<Raster>>>> = Vec::with_capacity(rects.len());
+    let mut rasters: Vec<Vec<Slot>> = Vec::with_capacity(rects.len());
     let mut band_jobs: Vec<(usize, (i32, i32, i32, i32))> = Vec::new();
-    let mut path_jobs: Vec<(usize, usize)> = Vec::new();
+    let mut path_jobs: Vec<(usize, usize, f32)> = Vec::new();
     for &(l, t, r, b) in rects {
         let (rw, rh) = ((r - l).max(0) as u32, (b - t).max(0) as u32);
         if rw == 0 || rh == 0 {
@@ -1153,41 +1155,45 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
         let band_of = |y: f32| ((y - t as f32) * n as f32 / rh as f32).floor().clamp(0.0, n as f32 - 1.0) as usize;
         let mut slots = Vec::with_capacity(rec.ops.len());
         for (i, op) in rec.ops.iter().enumerate() {
-            slots.push(OnceLock::new());
-            if op.path && band_of(op.bounds.y) != band_of(op.bounds.bottom()) {
-                path_jobs.push((k, i));
+            let crossing = op.path && band_of(op.bounds.y) != band_of(op.bounds.bottom());
+            slots.push(Slot::new(crossing));
+            if crossing {
+                path_jobs.push((k, i, op.bounds.area()));
             }
         }
         rasters.push(slots);
         recordings.push(rec);
         band_jobs.extend(bands.into_iter().map(|band| (k, band)));
     }
+    let t_recorded = Instant::now();
+    // One run: the crossing paths first, the biggest first (a big path is the frame's longest
+    // job, so it starts at once), then the bands; a band that reaches a path still being
+    // rasterised waits for it, one not started yet it makes itself.
+    path_jobs.sort_by(|a, b| b.2.total_cmp(&a.2));
+    let n_paths = path_jobs.len();
+    let (n_ops, n_bands) = (recordings.iter().map(|r| r.ops.len()).sum::<usize>(), band_jobs.len());
     let recordings = Arc::new(recordings);
     let rasters = Arc::new(rasters);
     let times: Arc<std::sync::Mutex<Vec<(u64, f32)>>> = Arc::default();
-    // Phase 1: the crossing paths, whole, one job each (a big path is a job of its own).
-    if !path_jobs.is_empty() {
-        let (recs, ras, tms, jobs) = (recordings.clone(), rasters.clone(), times.clone(), Arc::new(path_jobs));
-        crate::pool::run(jobs.len(), move |j| {
-            let (k, i) = jobs[j];
+    let out = Arc::new(Target(target.as_mut_ptr(), target.len()));
+    let (recs, ras, tms, jobs, paths) = (recordings.clone(), rasters.clone(), times.clone(), Arc::new(band_jobs), Arc::new(path_jobs));
+    crate::pool::run(n_paths + jobs.len(), move |i| {
+        thread_local! {
+            static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+        }
+        if i < n_paths {
+            let (k, i, _) = paths[i];
             let rec = &recs[k];
             set_text_rendering_local(rec.text);
             let t0 = Instant::now();
             let op = &rec.ops[i];
-            let _ = ras[k][i].set(rasterise(op, swap_rb));
+            ras[k][i].get_or_make(op, swap_rb);
             if op.node != 0 {
                 tms.lock().unwrap().push((op.node, t0.elapsed().as_secs_f32() * 1000.0));
             }
-        });
-    }
-    // Phase 2: the bands.
-    let out = Arc::new(Target(target.as_mut_ptr(), target.len()));
-    let (recs, ras, tms, jobs) = (recordings.clone(), rasters.clone(), times.clone(), Arc::new(band_jobs));
-    crate::pool::run(jobs.len(), move |i| {
-        thread_local! {
-            static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+            return;
         }
-        let (k, (l, t, r, b)) = jobs[i];
+        let (k, (l, t, r, b)) = jobs[i - n_paths];
         let rec = &recs[k];
         set_text_rendering_local(rec.text);
         let (at, ab) = ((t - APRON).max(0), (b + APRON).min(h as i32));
@@ -1202,7 +1208,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
                 let pm = sk::PixmapMut::from_bytes(&mut s, aw, ah).expect("band");
                 let base = Transform::translate(-l as f32, -at as f32).then(&Transform::scale(scale, scale));
                 let mut c = SkiaCanvas::new(pm, base, swap_rb);
-                replay(rec, &ras[k], &mut c, Rect::new(l as f32, at as f32, aw as f32, ah as f32), &mut node_ms);
+                replay(rec, &ras[k], swap_rb, &mut c, Rect::new(l as f32, at as f32, aw as f32, ah as f32), &mut node_ms);
             }
             let (stride, row) = (w as usize * 4, tw as usize * 4);
             let oy = (t - at) as usize;
@@ -1219,6 +1225,10 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     });
     for (id, ms) in times.lock().unwrap().drain(..) {
         ui.add_paint_ms(id as usize, ms);
+    }
+    if trace {
+        let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
+        eprintln!("render_rects: {area} px, {n_ops} ops, {n_paths} whole paths, {n_bands} bands on {threads} threads: record {:.2} ms, raster {:.2} ms", ms(t_start, t_recorded), ms(t_recorded, Instant::now()));
     }
 }
 
