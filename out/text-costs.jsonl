@@ -1,0 +1,7 @@
+{"bench":"hyperpane-text-costs 1","commit":"b081b03","latin_first_ms":1.48,"fallback_first_ms":5.08,"fallback_warm_median_ms":0.60,"fallback_private_mb":1.10,"scripts":7}
+{"bench":"hyperpane-text-costs 1","commit":"b081b03","latin_first_ms":1.15,"fallback_first_ms":4.74,"fallback_warm_median_ms":0.60,"fallback_private_mb":1.10,"scripts":7}
+{"bench":"hyperpane-text-costs 1","commit":"b081b03","latin_first_ms":1.19,"fallback_first_ms":4.83,"fallback_warm_median_ms":0.61,"fallback_private_mb":1.10,"scripts":7}
+{"bench":"hyperpane-text-costs 1","commit":"b081b03","latin_first_ms":1.16,"fallback_first_ms":4.75,"fallback_warm_median_ms":0.60,"fallback_private_mb":1.11,"scripts":7}
+{"bench":"hyperpane-text-costs 1","commit":"b081b03","latin_first_ms":1.21,"fallback_first_ms":4.97,"fallback_warm_median_ms":0.64,"fallback_private_mb":1.10,"scripts":7}
+{"bench":"hyperpane-text-costs 1","commit":"b081b03","latin_first_ms":1.18,"fallback_first_ms":4.76,"fallback_warm_median_ms":0.60,"fallback_private_mb":1.10,"scripts":7}
+{"bench":"hyperpane-text-costs 1","commit":"b081b03","latin_first_ms":1.20,"fallback_first_ms":4.74,"fallback_warm_median_ms":0.59,"fallback_private_mb":1.11,"scripts":7}

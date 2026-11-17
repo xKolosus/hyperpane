@@ -191,7 +191,7 @@ def latest_commit_medians(name, keys):
 
 tc = latest_commit_medians("text-costs.jsonl", ["latin_first_ms", "fallback_first_ms", "fallback_warm_median_ms", "fallback_private_mb"])
 if tc:
-    summary["font_fallback"] = with_source(tc, "out/text-costs.jsonl", "hyperpane-text-costs: seven scripts drawn offscreen in a fresh process; first use maps Windows' fonts and rasterises; medians of the runs")
+    summary["font_fallback"] = with_source(tc, "out/text-costs.jsonl", "hyperpane-text-costs: seven scripts drawn offscreen in a fresh process; first use maps Windows' fonts and rasterises; medians of the runs. The font files were in Windows' file cache (runs back to back): the first use after a reboot reads them from disk and costs more (62 ms was seen once, docs/roadmap.md)")
 pdf = latest_commit_medians("pdf.jsonl", ["pdf_ms", "pdf_bytes", "png_2x_ms"])
 if pdf:
     summary["pdf"] = with_source(pdf, "out/pdf.jsonl", "chart-pdf (feature pdf): one page with a chart, a photo and text as vector PDF through krilla, and the same page as a 2x picture; medians of the runs")
