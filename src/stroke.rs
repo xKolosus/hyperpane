@@ -294,6 +294,11 @@ thread_local! {
     static ROW: std::cell::RefCell<(Vec<f32>, Vec<(f32, f32, usize)>, Vec<usize>, Vec<bool>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new(), Vec::new())) };
 }
 
+/// Frees this thread's row buffers ([`crate::pool::on_idle`]).
+pub(crate) fn trim_thread() {
+    ROW.with(|r| *r.borrow_mut() = Default::default());
+}
+
 /// Sub-scanlines a pixel row (coverage steps along y); along x the coverage is exact.
 pub const SUB: usize = 16;
 

@@ -10,10 +10,37 @@
 //! the other jobs still run, and the panic is raised again on the calling thread once every
 //! job is done (under `panic = "abort"`, a release binary's setting, the process aborts at
 //! the panic itself, as any panic would).
+//!
+//! A worker idle for [`IDLE_TRIM`] after a job runs the functions given to [`on_idle`] on
+//! its own thread, so per-thread buffers (a band's pixels, a stroke's rows) go back to the
+//! system while the app sits still and stay warm while it animates.
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Duration;
+
+/// How long a worker waits without a job before it frees its per-thread buffers.
+pub const IDLE_TRIM: Duration = Duration::from_millis(1000);
+
+static TRIMS: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
+
+/// Runs `f` on each worker thread once it has been idle for [`IDLE_TRIM`] after a job: it
+/// should free that thread's buffers (thread-locals). Registering the same `f` twice runs
+/// it once.
+pub fn on_idle(f: fn()) {
+    let mut t = TRIMS.lock().unwrap_or_else(|e| e.into_inner());
+    if !t.iter().any(|&g| g as usize == f as usize) {
+        t.push(f);
+    }
+}
+
+fn trim_this_thread() {
+    let fs = TRIMS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for f in fs {
+        f();
+    }
+}
 
 /// Threads the pool uses in all, the caller included: the machine's cores, at most eight
 /// (more tiles than that cost more in replays than they gain).
@@ -66,17 +93,31 @@ fn pool() -> &'static Arc<Pool> {
 
 fn worker(pool: Arc<Pool>) {
     let mut seen = 0u64;
+    // Buffers may be held since the last job: trim them after IDLE_TRIM without one.
+    let mut warm = false;
     loop {
         let job = {
             let mut g = pool.posted.lock().unwrap_or_else(|e| e.into_inner());
             while g.generation == seen {
-                g = pool.cv.wait(g).unwrap_or_else(|e| e.into_inner());
+                if warm {
+                    let (g2, t) = pool.cv.wait_timeout(g, IDLE_TRIM).unwrap_or_else(|e| e.into_inner());
+                    g = g2;
+                    if t.timed_out() && g.generation == seen {
+                        drop(g);
+                        trim_this_thread();
+                        warm = false;
+                        g = pool.posted.lock().unwrap_or_else(|e| e.into_inner());
+                    }
+                } else {
+                    g = pool.cv.wait(g).unwrap_or_else(|e| e.into_inner());
+                }
             }
             seen = g.generation;
             g.job.clone()
         };
         if let Some((f, shared)) = job {
             run_jobs(&f, &shared);
+            warm = true;
         }
     }
 }
@@ -148,6 +189,32 @@ pub fn run(n: usize, f: impl Fn(usize) + Send + Sync + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    static TRIMMED: AtomicUsize = AtomicUsize::new(0);
+    fn count_trim() {
+        TRIMMED.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn idle_workers_free_their_buffers_and_busy_ones_keep_them() {
+        if threads() < 2 {
+            return;
+        }
+        on_idle(count_trim);
+        on_idle(count_trim); // registered once
+        run(64, |_| std::thread::sleep(Duration::from_millis(2)));
+        // Frames closer together than IDLE_TRIM: nothing is freed between them.
+        let before = TRIMMED.load(Ordering::Relaxed);
+        for _ in 0..3 {
+            std::thread::sleep(IDLE_TRIM / 4);
+            run(64, |_| std::thread::sleep(Duration::from_millis(1)));
+        }
+        let busy = TRIMMED.load(Ordering::Relaxed) - before;
+        std::thread::sleep(IDLE_TRIM + Duration::from_millis(600));
+        let idle = TRIMMED.load(Ordering::Relaxed) - before - busy;
+        assert_eq!(busy, 0, "no trim while frames keep coming");
+        assert!(idle >= 1 && idle <= threads() - 1, "each worker that ran trims once: {idle}");
+    }
     use std::sync::atomic::AtomicU64;
 
     #[test]

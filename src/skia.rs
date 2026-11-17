@@ -1151,6 +1151,28 @@ fn band_cuts(rect: (i32, i32, i32, i32), n: usize, ops: &[crate::record::Op]) ->
 /// touches the target's edge differently.
 const APRON: i32 = 2;
 
+thread_local! {
+    /// A band's pixels on the thread drawing it (an apron's rows above and below included).
+    static BAND_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Frees what a rasterising worker keeps between frames (the pool calls it once the
+/// worker has been idle a while): its band buffer, the stroke rows and hinting state.
+/// The shared glyph cache stays.
+fn trim_raster_thread() {
+    BAND_SCRATCH.with(|s| *s.borrow_mut() = Vec::new());
+    OUTLINES.with(|o| o.borrow_mut().clear());
+    HINTERS.with(|h| h.borrow_mut().clear());
+    crate::stroke::trim_thread();
+    // Freed blocks stay committed in the process heap until it is compacted; idle, the
+    // cost (well under a millisecond) is nobody's frame.
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapCompact};
+        HeapCompact(GetProcessHeap(), 0);
+    }
+}
+
 /// Paints several device rectangles of a `w`×`h` target, each as [`render_rect`] would, but
 /// large damage is recorded once per rectangle ([`crate::record`]) and rasterised in bands on
 /// every core ([`crate::pool`]). The pixels are those of a direct repaint: a band makes the
@@ -1244,10 +1266,8 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     let out = Arc::new(Target(target.as_mut_ptr(), target.len()));
     let (jobs, paths) = (Arc::new(band_jobs), Arc::new(path_jobs));
     let (recs, ras, tms, jobs_, paths_, jtr) = (recordings.clone(), rasters.clone(), times.clone(), jobs.clone(), paths.clone(), jobs_trace.clone());
+    crate::pool::on_idle(trim_raster_thread);
     crate::pool::run(n_paths + jobs.len(), move |i| {
-        thread_local! {
-            static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-        }
         let t0 = Instant::now();
         let mut waited = 0.0f32;
         let (jobs, paths) = (&jobs_, &paths_);
@@ -1268,7 +1288,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
             let (aw, ah) = ((r - l) as u32, (ab - at) as u32);
             let (tw, th) = ((r - l) as u32, (b - t) as u32);
             let mut node_ms = Vec::new();
-            SCRATCH.with(|s| {
+            BAND_SCRATCH.with(|s| {
                 let mut s = s.borrow_mut();
                 s.clear();
                 s.resize((aw * ah * 4) as usize, 0);
