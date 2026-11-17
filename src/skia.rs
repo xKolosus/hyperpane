@@ -341,8 +341,11 @@ pub struct SkiaCanvas<'a> {
     ctm: Transform,
     clip: Clip,
     stack: Vec<(Transform, Clip)>,
-    mask: Option<(Clip, sk::Mask)>,
     swap: bool,
+    /// Pixels for a primitive that crosses the clip: the part of its bounds inside the clip
+    /// is drawn here (transparent, its own size) and copied in. Grows to the largest such
+    /// region; never the whole target.
+    scratch: Vec<u8>,
     /// Sub-pixel text is allowed (an opaque target); off inside cached pictures.
     lcd_ok: bool,
 }
@@ -352,7 +355,7 @@ impl<'a> SkiaCanvas<'a> {
     /// region being repainted).
     pub fn new(pix: sk::PixmapMut<'a>, base: Transform, swap_rb: bool) -> SkiaCanvas<'a> {
         let clip = (0, 0, pix.width() as i32, pix.height() as i32);
-        SkiaCanvas { pix, ctm: base, clip, stack: Vec::new(), mask: None, swap: swap_rb, lcd_ok: true }
+        SkiaCanvas { pix, ctm: base, clip, stack: Vec::new(), swap: swap_rb, scratch: Vec::new(), lcd_ok: true }
     }
 
     pub fn clear(&mut self, c: Color) {
@@ -395,21 +398,29 @@ impl<'a> SkiaCanvas<'a> {
         Rect::new(c.0 as f32, c.1 as f32, (c.2 - c.0) as f32, (c.3 - c.1) as f32)
     }
 
-    /// Whether drawing `dev` (device bounds) needs a clip mask, and builds it if so.
-    /// `None`: nothing to draw at all.
-    fn prepare(&mut self, dev: &Rect) -> Option<bool> {
+    /// Draws a primitive with device bounds `dev` through `draw(target, transform)`: on the
+    /// target itself when it lies inside the clip (or the clip is the whole target), else
+    /// into a transparent scratch the size of the clipped bounds, copied in afterwards.
+    /// tiny-skia masks must be the target's size (a megabyte at 1366x768, eight at 4K, and
+    /// rebuilt on every clip change); the scratch costs only the clipped area.
+    fn draw_in_clip(&mut self, dev: &Rect, draw: impl FnOnce(&mut sk::PixmapMut, sk::Transform)) {
         let clip = self.clip_rect_f();
-        clip.intersect(&dev.inset(-1.0, -1.0, -1.0, -1.0))?;
+        let Some(region) = clip.intersect(&dev.inset(-1.0, -1.0, -1.0, -1.0)) else { return };
         if self.is_full() || (dev.x >= clip.x && dev.y >= clip.y && dev.right() <= clip.right() && dev.bottom() <= clip.bottom()) {
-            return Some(false);
+            return draw(&mut self.pix, sk_transform(&self.ctm));
         }
-        if self.mask.as_ref().map(|m| m.0) != Some(self.clip) {
-            let mut m = sk::Mask::new(self.pix.width(), self.pix.height())?;
-            let r = sk::Rect::from_xywh(clip.x, clip.y, clip.w, clip.h)?;
-            m.fill_path(&sk::PathBuilder::from_rect(r), sk::FillRule::Winding, false, sk::Transform::identity());
-            self.mask = Some((self.clip, m));
+        let (rx, ry) = (region.x.floor() as i32, region.y.floor() as i32);
+        let (rw, rh) = ((region.right().ceil() as i32 - rx).max(1) as u32, (region.bottom().ceil() as i32 - ry).max(1) as u32);
+        let mut scratch = std::mem::take(&mut self.scratch);
+        let n = (rw * rh * 4) as usize;
+        scratch.clear();
+        scratch.resize(n, 0);
+        if let Some(mut pm) = sk::PixmapMut::from_bytes(&mut scratch, rw, rh) {
+            let t = Transform { tx: self.ctm.tx - rx as f32, ty: self.ctm.ty - ry as f32, ..self.ctm };
+            draw(&mut pm, sk_transform(&t));
+            self.blit_premul(&scratch, rw as i32, rh as i32, rx, ry);
         }
-        Some(true)
+        self.scratch = scratch;
     }
 
     fn blit(&mut self, bm: &GlyphBitmap, ox: i32, oy: i32, c: Color) {
@@ -696,26 +707,27 @@ impl SkiaCanvas<'_> {
     fn stroke_slow(&mut self, path: &Path, color: Color, width: f32, round: bool) {
         let w = width * self.ctm.sx.abs().max(self.ctm.sy.abs());
         let dev = self.ctm.map_rect(&path.bounds()).inset(-w, -w, -w, -w);
-        let Some(masked) = self.prepare(&dev) else { return };
         let Some(p) = sk_path(path) else { return };
         let paint = self.paint(color);
         let line_cap = if round { sk::LineCap::Round } else { sk::LineCap::Butt };
         let stroke = sk::Stroke { width, line_cap, ..sk::Stroke::default() };
-        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
-        self.pix.stroke_path(&p, &paint, &stroke, sk_transform(&self.ctm), mask);
+        self.draw_in_clip(&dev, |pm, t| pm.stroke_path(&p, &paint, &stroke, t, None));
     }
 
     /// Source-over copy of a premultiplied pixmap (same channel order) at device (ox, oy),
     /// inside the clip.
     fn blit_pixmap(&mut self, src: &sk::Pixmap, ox: i32, oy: i32) {
+        self.blit_premul(src.data(), src.width() as i32, src.height() as i32, ox, oy);
+    }
+
+    /// The same over raw premultiplied `w`x`h` pixels.
+    fn blit_premul(&mut self, s: &[u8], w: i32, h: i32, ox: i32, oy: i32) {
         let (cx0, cy0, cx1, cy1) = self.clip;
-        let (w, h) = (src.width() as i32, src.height() as i32);
         let (x0, x1, y0, y1) = (ox.max(cx0), (ox + w).min(cx1), oy.max(cy0), (oy + h).min(cy1));
         if x0 >= x1 || y0 >= y1 {
             return;
         }
         let stride = self.pix.width() as usize * 4;
-        let s = src.data();
         let d = self.pix.data_mut();
         for y in y0..y1 {
             let srow = &s[((y - oy) * w) as usize * 4..][..w as usize * 4];
@@ -828,11 +840,9 @@ impl Canvas for SkiaCanvas<'_> {
 
     fn fill_path(&mut self, path: &Path, color: Color) {
         let dev = self.ctm.map_rect(&path.bounds());
-        let Some(masked) = self.prepare(&dev) else { return };
         let Some(p) = sk_path(path) else { return };
         let paint = self.paint(color);
-        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
-        self.pix.fill_path(&p, &paint, sk::FillRule::Winding, sk_transform(&self.ctm), mask);
+        self.draw_in_clip(&dev, |pm, t| pm.fill_path(&p, &paint, sk::FillRule::Winding, t, None));
     }
 
     fn stroke_path(&mut self, path: &Path, color: Color, width: f32) {
@@ -844,22 +854,18 @@ impl Canvas for SkiaCanvas<'_> {
 
     fn fill_path_with(&mut self, path: &Path, fill: &Fill) {
         let dev = self.ctm.map_rect(&path.bounds());
-        let Some(masked) = self.prepare(&dev) else { return };
         let Some(p) = sk_path(path) else { return };
         let Some(paint) = self.paint_fill(fill) else { return };
-        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
-        self.pix.fill_path(&p, &paint, sk::FillRule::Winding, sk_transform(&self.ctm), mask);
+        self.draw_in_clip(&dev, |pm, t| pm.fill_path(&p, &paint, sk::FillRule::Winding, t, None));
     }
 
     fn stroke_path_with(&mut self, path: &Path, fill: &Fill, width: f32) {
         let w = width * self.ctm.sx.abs().max(self.ctm.sy.abs());
         let dev = self.ctm.map_rect(&path.bounds()).inset(-w, -w, -w, -w);
-        let Some(masked) = self.prepare(&dev) else { return };
         let Some(p) = sk_path(path) else { return };
         let Some(paint) = self.paint_fill(fill) else { return };
         let stroke = sk::Stroke { width, line_cap: sk::LineCap::Round, ..sk::Stroke::default() };
-        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
-        self.pix.stroke_path(&p, &paint, &stroke, sk_transform(&self.ctm), mask);
+        self.draw_in_clip(&dev, |pm, t| pm.stroke_path(&p, &paint, &stroke, t, None));
     }
 
     fn draw_text(&mut self, run: &TextRun, x: f32, baseline: f32, color: Color) {
@@ -900,7 +906,9 @@ impl Canvas for SkiaCanvas<'_> {
             return;
         }
         let dev = self.ctm.map_rect(&dest);
-        let Some(masked) = self.prepare(&dev) else { return };
+        if dev.inset(-1.0, -1.0, -1.0, -1.0).intersect(&self.clip_rect_f()).is_none() {
+            return;
+        }
         let mut cache = image.backend.borrow_mut();
         let fresh = cache.as_ref().and_then(|b| b.downcast_ref::<(bool, sk::Pixmap)>()).is_some_and(|(s, _)| *s == self.swap);
         if !fresh {
@@ -922,8 +930,7 @@ impl Canvas for SkiaCanvas<'_> {
             ..sk::Paint::default()
         };
         let Some(r) = sk::Rect::from_xywh(dest.x, dest.y, dest.w, dest.h) else { return };
-        let mask = if masked { self.mask.as_ref().map(|m| &m.1) } else { None };
-        self.pix.fill_rect(r, &paint, sk_transform(&self.ctm), mask);
+        self.draw_in_clip(&dev, |pm, t| pm.fill_rect(r, &paint, t, None));
     }
 }
 
