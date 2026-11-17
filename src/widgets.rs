@@ -988,6 +988,14 @@ impl Ui {
             self.announced.remove(&n);
             self.render.remove(&n);
             self.tracks.remove(&n);
+            // Tables, languages and type-ahead belong to this node: a reused id starts clean.
+            self.columns.remove(&n);
+            self.columns.values_mut().for_each(|hs| hs.retain(|&h| h != n));
+            self.languages.remove(&n);
+            self.row_text.remove(&n);
+            if self.typed.as_ref().is_some_and(|t| t.0 == n) {
+                self.typed = None;
+            }
             self.free.push(n);
         }
         for p in popups {

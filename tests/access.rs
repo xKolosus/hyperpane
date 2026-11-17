@@ -439,6 +439,26 @@ fn a_virtual_list_with_column_headers_is_a_table_and_the_app_language_reaches_th
 }
 
 #[test]
+fn a_freed_table_leaves_no_headers_or_languages_on_the_nodes_that_reuse_its_ids() {
+    let (ui, ids, _) = ledger::build(4_000, &screen::LIGHT);
+    let mut ui = laid_out(ui, 1366.0, 768.0);
+    ui.set_node_language(ids.search, Some("en-GB"));
+    assert_eq!(dump(&ui, "Ledger").lines().filter(|l| l.trim_start().starts_with("ColumnHeader")).count(), 5);
+    // Another screen: the ledger's nodes are freed and new nodes take their ids.
+    let root = ui.root;
+    ui.clear(root);
+    let f = screen::fonts();
+    for k in 0..200 {
+        ui.text(root, hyperpane::widgets::Label::new(&format!("Line {k}"), f.sans, 14.0, screen::INK), Style::new());
+    }
+    let ui = laid_out(ui, 1366.0, 768.0);
+    let d = dump(&ui, "Other");
+    assert!(!d.contains("ColumnHeader") && !d.contains("Grid"), "no headers or table left behind:
+{d}");
+    assert!(!d.contains("lang=en-GB"), "no language left behind");
+}
+
+#[test]
 fn the_text_cursor_is_as_thick_as_the_system_asks() {
     use hyperpane::skia::render_offscreen;
     let caret_columns = |w: f32| {
