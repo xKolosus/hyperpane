@@ -1126,3 +1126,56 @@ fn an_overlay_can_be_removed_and_its_nodes_reused() {
     ui.layout();
     assert!(!ui.take_damage().is_empty(), "the window repaints where it was");
 }
+
+
+#[test]
+fn typing_finds_items_in_a_virtual_list_like_a_windows_list() {
+    use hyperpane::widgets::{Label, RowBind, RowMake, RowText};
+    use std::rc::Rc;
+    let names: Rc<Vec<&str>> = Rc::new(vec!["Adams", "Baker", "Bell", "Brown", "Carol", "Carter", "New York", "Newton"]);
+    let mut ui = Ui::new(screen::theme());
+    let f = screen::fonts();
+    let make: RowMake = Rc::new(move |ui: &mut Ui, row: Id| {
+        ui.text(row, Label::new("", f.sans, 14.0, screen::INK), Style::new());
+    });
+    let n = names.clone();
+    let bind: RowBind = Rc::new(move |ui: &mut Ui, row: Id, i: usize| {
+        let l = ui.nodes[row].children[0];
+        ui.set_text(l, n[i]);
+    });
+    let list = ui.virtual_list(ui.root, names.len(), 24.0, make, bind, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+    let n = names.clone();
+    let text: RowText = Rc::new(move |i| n[i].to_string());
+    ui.set_row_text(list, text);
+    ui.size = (300.0, 200.0);
+    ui.layout();
+    ui.focus(Some(list), true);
+    let wait = || std::thread::sleep(std::time::Duration::from_secs_f64(hyperpane::widgets::TYPE_AHEAD_S + 0.1));
+
+    // "b", "b", "b": Baker, Bell, Brown, as Windows' lists cycle on one letter.
+    assert_eq!(ui.insert_text("b"), vec![UiEvent::Changed(list)]);
+    assert_eq!(ui.virtual_selected(list), Some(1));
+    ui.insert_text("B");
+    assert_eq!(ui.virtual_selected(list), Some(2));
+    ui.insert_text("b");
+    assert_eq!(ui.virtual_selected(list), Some(3));
+    wait();
+    // "car" then "t": Carol, then Carter (the selected item stays while it matches).
+    for c in ["c", "a", "r"] {
+        ui.insert_text(c);
+    }
+    assert_eq!(ui.virtual_selected(list), Some(4));
+    ui.insert_text("t");
+    assert_eq!(ui.virtual_selected(list), Some(5));
+    wait();
+    // A space inside a search, and none to start one.
+    assert!(ui.insert_text(" ").is_empty());
+    for c in ["n", "e", "w", " "] {
+        ui.insert_text(c);
+    }
+    assert_eq!(ui.virtual_selected(list), Some(6), "\"new \" is New York, not Newton");
+    wait();
+    // Nothing matches: the selection stays.
+    assert!(ui.insert_text("z").is_empty());
+    assert_eq!(ui.virtual_selected(list), Some(6));
+}

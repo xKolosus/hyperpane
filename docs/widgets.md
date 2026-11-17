@@ -332,6 +332,17 @@ rebuilding them. All additions are additive; nothing existing changed its signat
     palette stays the app's choice.
   - System font preference: not done (Windows has no single setting for it; apps pick).
 
+## Type-ahead in virtual lists
+
+- `Ui::set_row_text(list, Rc::new(|i| text_of(i)))` (`widgets::RowText`): typing in a
+  focused virtual list selects the next item whose text starts with the letters typed within
+  `widgets::TYPE_AHEAD_S` (1 s) of each other, case-insensitive, as Windows' lists do: one
+  letter again and again cycles through the items starting with it; a longer prefix keeps
+  the selected item while it still matches ("car", then "t": Carol, then Carter); a space
+  counts only inside a search. Sends `UiEvent::Changed(list)` like the arrow keys.
+- `Ui::focused_takes_text()`: the window gives typed text to the focused list then, instead
+  of `App::text`. Lists without item texts behave as before. The mail sample uses it.
+
 ## Cached pictures: `Canvas::draw_cached`
 
 - `c.draw_cached(key, rect, &|c, r| draw_face(c, r))` inside a custom node: the screen

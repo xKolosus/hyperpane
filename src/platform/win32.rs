@@ -556,7 +556,7 @@ impl Win {
 
     /// Typed text goes to the focused field or choice; with none, the app gets it.
     fn typed(&mut self, s: &str) {
-        if self.ui.focused_input().is_none() {
+        if !self.ui.focused_takes_text() {
             let ctx = self.ctx();
             self.app.text(&mut self.ui, s, &ctx);
             return;

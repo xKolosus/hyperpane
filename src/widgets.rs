@@ -419,6 +419,11 @@ pub type RowMake = Rc<dyn Fn(&mut Ui, Id)>;
 /// Fills a pooled row with the data of item `index` (set its texts, fills, visibility).
 /// Called only when the row shows a different item, or after `refresh_virtual`.
 pub type RowBind = Rc<dyn Fn(&mut Ui, Id, usize)>;
+/// The text of item `index`, for typing to find it ([`Ui::set_row_text`]).
+pub type RowText = Rc<dyn Fn(usize) -> String>;
+
+/// Typed letters within this long of each other make one search ("car" finds "Carol").
+pub const TYPE_AHEAD_S: f64 = 1.0;
 
 /// What makes a list virtual: `count` items of `row_h` each, of which only the visible
 /// ones have nodes. The rows are a pool, rebound as the list scrolls, so memory and
@@ -802,6 +807,10 @@ pub struct Ui {
     pub(crate) columns: std::collections::HashMap<Id, Vec<Id>>,
     /// The text cursor's width in logical pixels ([`Ui::set_caret_width`]).
     pub(crate) caret_width: f32,
+    /// Virtual lists' item texts for type-ahead ([`Ui::set_row_text`]).
+    row_text: std::collections::HashMap<Id, RowText>,
+    /// The search being typed: (list, letters so far, when the last one came).
+    typed: Option<(Id, String, std::time::Instant)>,
     /// An input and the node announced as its current item ([`Ui::set_active_descendant`]).
     pub(crate) active: std::collections::HashMap<Id, Id>,
     /// What screen readers call the title-bar buttons ([`Ui::set_caption_names`]).
@@ -889,7 +898,7 @@ impl CaptionNames {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0 }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -1056,6 +1065,47 @@ impl Ui {
             self.columns.remove(&list);
         } else {
             self.columns.insert(list, headers.to_vec());
+        }
+    }
+
+    /// Lets typing find items in a virtual list, as in Windows' own lists: letters typed
+    /// within [`TYPE_AHEAD_S`] of each other select the next item whose text starts with
+    /// them (case-insensitive), from the selected one; the same letter again moves on to
+    /// the next item starting with it. `text(i)` is item `i`'s text (its first column).
+    pub fn set_row_text(&mut self, list: Id, text: RowText) {
+        self.row_text.insert(list, text);
+    }
+
+    /// Type-ahead in a virtual list: see [`Ui::set_row_text`].
+    fn type_ahead(&mut self, list: Id, s: &str) -> Vec<UiEvent> {
+        let now = std::time::Instant::now();
+        let mut typed = match self.typed.take() {
+            Some((l, t, at)) if l == list && now.duration_since(at).as_secs_f64() < TYPE_AHEAD_S => t,
+            _ => String::new(),
+        };
+        // A space only inside a search ("New York"), never to start one.
+        if typed.is_empty() && s.trim().is_empty() {
+            return Vec::new();
+        }
+        typed.push_str(&s.to_lowercase());
+        self.typed = Some((list, typed.clone(), now));
+        let (Some(v), Some(text)) = (self.virt(list), self.row_text.get(&list).cloned()) else { return Vec::new() };
+        let (count, sel) = (v.count, v.selected);
+        if count == 0 {
+            return Vec::new();
+        }
+        // One letter, or the same letter again and again: the next item starting with it.
+        // Longer: the selected item stays while it still matches.
+        let first = typed.chars().next().unwrap();
+        let repeat = typed.chars().all(|c| c == first);
+        let (prefix, start) = if repeat { (first.to_string(), sel.map_or(0, |s| s + 1)) } else { (typed, sel.unwrap_or(0)) };
+        let found = (0..count).map(|k| (start + k) % count).find(|&i| text(i).to_lowercase().starts_with(&prefix));
+        match found {
+            Some(i) if Some(i) != sel => {
+                self.select_row(list, Some(i));
+                vec![UiEvent::Changed(list)]
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -3122,6 +3172,9 @@ impl Ui {
     /// Typed characters (after dead keys) or an IME result.
     pub fn insert_text(&mut self, s: &str) -> Vec<UiEvent> {
         let Some(id) = self.focused else { return Vec::new() };
+        if self.virt(id).is_some() && self.row_text.contains_key(&id) {
+            return self.type_ahead(id, s);
+        }
         if let Kind::Choice(c) = &self.nodes[id].kind {
             // Typing the first character of an option picks it (closed or open).
             return match c.next_starting_with(s) {
@@ -3154,6 +3207,12 @@ impl Ui {
     /// The focused field or choice: what typed text goes to.
     pub fn focused_input(&self) -> Option<Id> {
         self.focused.filter(|&f| matches!(self.nodes[f].kind, Kind::Field(_) | Kind::Choice(_)))
+    }
+
+    /// The focused node takes typed text: a field, a drop-down, or a virtual list with
+    /// item texts for type-ahead ([`Ui::set_row_text`]). Otherwise the app gets it.
+    pub fn focused_takes_text(&self) -> bool {
+        self.focused_input().is_some() || self.focused.is_some_and(|f| self.virt(f).is_some() && self.row_text.contains_key(&f))
     }
 
     pub fn focused_field(&self) -> Option<Id> {

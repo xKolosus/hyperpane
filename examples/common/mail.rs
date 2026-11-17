@@ -110,6 +110,8 @@ pub fn build(p: &Palette) -> (Ui, Ids) {
     });
     let list = ui.virtual_list(msgs, MESSAGES.len(), 78.0, make, bind, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
     ui.set_name(list, "Messages");
+    // Typing a sender's name finds their message, as in a Windows list.
+    ui.set_row_text(list, Rc::new(|i| MESSAGES[i].from.to_string()));
     ui.column(body, Style::new().w(Len::Px(1.0)).h(Len::Fill(1.0)).fill(p.line));
 
     // Reading pane: the body wraps to the pane's width.
