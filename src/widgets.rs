@@ -824,6 +824,10 @@ pub struct Ui {
     pub(crate) render: std::collections::HashMap<Id, crate::layers::Render>,
     /// CPU milliseconds each paint node took in the frame being drawn.
     paint_ms: RefCell<std::collections::HashMap<Id, f32>>,
+    /// Nanoseconds of rasterising thread time per painted device pixel, learned from the
+    /// frames drawn so far (zero until one was); sizes the next frame's thread count
+    /// ([`crate::skia::render_rects`]).
+    pub(crate) raster_cost: std::cell::Cell<f32>,
     /// Each paint node's last frames and where it stands ([`crate::layers`]).
     tracks: std::collections::HashMap<Id, crate::layers::Track>,
     /// The frame budget and the GPU device, for the layer policy.
@@ -898,7 +902,7 @@ impl CaptionNames {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {

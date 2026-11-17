@@ -18,8 +18,39 @@
 //! (free text stored with the run: the device, say), `--shot PATH` (a PNG of the screen),
 //! `--still` (show the form and wait, measuring nothing: for `scripts/compare.ps1`, which
 //! times first paint from outside and reads memory, then closes the window).
-//! Every row records `load_pct` (other processes' CPU), `threads` and `refresh_hz`.
+//! Every row records `load_pct` (other processes' CPU), `threads` (the pool's size),
+//! `threads_peak` and `workers_spawned` (what the frames used and what that cost in
+//! threads), and `refresh_hz`. `mem_*_heap_mb` is the heap alone at each checkpoint (a
+//! counting allocator): what is left of `mem_*_private_mb` is stacks, DLL data and the DIB.
+//! `window_repaint_*`: the window's own full repaint (recorded, banded as the thread policy
+//! decides) at its size, against `repaint_1366x768` which draws directly on one thread.
 #![windows_subsystem = "windows"]
+
+/// Live heap bytes: every allocation counted, so a checkpoint says what the heap holds,
+/// apart from the heap's own slack and what is not heap at all.
+struct Counting;
+static HEAP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+        HEAP.fetch_add(l.size(), std::sync::atomic::Ordering::Relaxed);
+        std::alloc::System.alloc(l)
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
+        HEAP.fetch_sub(l.size(), std::sync::atomic::Ordering::Relaxed);
+        std::alloc::System.dealloc(p, l)
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, new: usize) -> *mut u8 {
+        HEAP.fetch_add(new, std::sync::atomic::Ordering::Relaxed);
+        HEAP.fetch_sub(l.size(), std::sync::atomic::Ordering::Relaxed);
+        std::alloc::System.realloc(p, l, new)
+    }
+}
+#[global_allocator]
+static ALLOC: Counting = Counting;
+
+fn heap_mb() -> f64 {
+    HEAP.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1048576.0
+}
 
 #[path = "common/screen.rs"]
 mod screen;
@@ -165,6 +196,8 @@ impl Bench {
         let j = &mut self.json;
         j.num("load_pct", self.load.other_pct());
         j.num("threads", hyperpane::pool::threads() as f64);
+        j.num("threads_peak", hyperpane::pool::peak_threads() as f64);
+        j.num("workers_spawned", hyperpane::pool::spawned() as f64);
         j.num("refresh_hz", platform::primary_refresh_hz() as f64);
         j.stats("key_to_present", &self.key_ms);
         j.stats("key_render", &self.render_ms);
@@ -175,6 +208,24 @@ impl Bench {
         for (w, h, scale, name, n) in [(1366u32, 768u32, 1.0f32, "repaint_1366x768", 21), (1920, 1080, 1.0, "repaint_1920x1080", 21), (3840, 2160, 2.0, "repaint_3840x2160_200pct", 9)] {
             let v: Vec<f64> = (0..n).map(|_| render_offscreen(ui, w, h, scale).0).collect();
             j.stats(name, &v[1..]);
+        }
+        // The window's own full repaint, as a resize or a theme change makes it: recorded
+        // once and rasterised on the threads the policy picks for its cost.
+        {
+            let s = ctx.scale;
+            let (w, h) = ((ui.size.0 * s).round() as u32, (ui.size.1 * s).round() as u32);
+            let mut pm = tiny_skia::Pixmap::new(w.max(1), h.max(1)).unwrap();
+            let v: Vec<f64> = (0..21)
+                .map(|_| {
+                    ui.damage_all();
+                    let t = Instant::now();
+                    hyperpane::skia::repaint_damage(ui, &mut pm, s);
+                    t.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            j.stats("window_repaint", &v[1..]);
+            j.num("window_repaint_px", (w * h) as f64);
+            j.num("window_repaint_threads", hyperpane::pool::last_threads() as f64);
         }
 
         let data = screen::chart_data();
@@ -241,6 +292,8 @@ impl App for Bench {
                 let (private, ws) = memory_mb();
                 self.json.num("idle_private_mb", private);
                 self.json.num("idle_working_set_mb", ws);
+                self.json.num("idle_heap_mb", heap_mb());
+                self.json.num("idle_workers_live", hyperpane::pool::live() as f64);
                 // Caret at the end of the quantity field.
                 ui.focus(Some(self.ids.qty), false);
                 ui.set_field_text(self.ids.qty, ui.field_text(self.ids.qty).to_string().as_str());
@@ -274,8 +327,13 @@ impl App for Bench {
             self.json.num("first_frame_ms", ms);
             self.json.num("first_render_ms", frame.render_ms);
             self.json.num("mem_first_frame_private_mb", memory_mb().0);
+            self.json.num("mem_first_frame_heap_mb", heap_mb());
+            self.json.num("first_frame_threads", hyperpane::pool::last_threads() as f64);
             for (name, t) in platform::startup_marks() {
                 self.json.num(&format!("run_{name}_ms"), t);
+            }
+            for (name, mb) in platform::startup_memory() {
+                self.json.num(&format!("mem_run_{name}_private_mb"), mb);
             }
             if !self.still {
                 ctx.set_timer(T_IDLE, 1500);
@@ -310,11 +368,11 @@ fn main() {
     let t = Instant::now();
     // Memory checkpoints, to see what each step costs: the process as started, the app's
     // fonts parsed, the widget tree built; the window and first frame, then idle, follow.
-    let mem_main = memory_mb().0;
+    let (mem_main, heap_main) = (memory_mb().0, heap_mb());
     screen::fonts();
-    let mem_fonts = memory_mb().0;
+    let (mem_fonts, heap_fonts) = (memory_mb().0, heap_mb());
     let (ui, ids, data) = screen::build(lines);
-    let mem_built = memory_mb().0;
+    let (mem_built, heap_built) = (memory_mb().0, heap_mb());
     let built_ms = t.elapsed().as_secs_f64() * 1000.0;
 
     let mut json = Json::default();
@@ -332,6 +390,10 @@ fn main() {
     json.num("mem_main_private_mb", mem_main);
     json.num("mem_fonts_private_mb", mem_fonts);
     json.num("mem_tree_private_mb", mem_built);
+    json.num("mem_main_heap_mb", heap_main);
+    json.num("mem_fonts_heap_mb", heap_fonts);
+    json.num("mem_tree_heap_mb", heap_built);
+    json.num("node_bytes", std::mem::size_of::<hyperpane::widgets::Node>() as f64);
 
     let bar = platform::TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
     let app = Bench { ids, data, json, keys_wanted: keys, keys_sent: 0, sent: None, key_ms: Vec::new(), render_ms: Vec::new(), pixels: Vec::new(), followed: 0, last_total: String::new(), first: true, out, shot, load, still: args.iter().any(|a| a == "--still") };

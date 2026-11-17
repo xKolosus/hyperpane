@@ -1196,9 +1196,10 @@ thread_local! {
     static BAND_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Frees what a rasterising worker keeps between frames (the pool calls it once the
-/// worker has been idle a while): its band buffer, the stroke rows and hinting state.
-/// The shared glyph cache stays.
+/// Frees what a rasterising thread keeps between frames: its band buffer, the stroke rows
+/// and hinting state, then compacts the process heap. The pool calls it on a worker idle for
+/// [`crate::pool::IDLE_TRIM`]; the window calls it on its own thread when the app has sat
+/// still as long ([`trim_caller_thread`]). The shared glyph cache stays.
 fn trim_raster_thread() {
     BAND_SCRATCH.with(|s| *s.borrow_mut() = Vec::new());
     OUTLINES.with(|o| o.borrow_mut().clear());
@@ -1213,20 +1214,81 @@ fn trim_raster_thread() {
     }
 }
 
+/// Frees the calling thread's rasterising buffers (what [`trim_raster_thread`] frees on a
+/// worker) and compacts the heap: for the window's thread once the app has been still for
+/// [`crate::pool::IDLE_TRIM`]. Costs well under a millisecond; the next frame grows the
+/// buffers again.
+pub fn trim_caller_thread() {
+    trim_raster_thread();
+}
+
+/// Rasterising thread time a frame is allowed per thread before another one is woken:
+/// a frame estimated at up to this many milliseconds of raster work is drawn on the
+/// calling thread alone, one up to twice it on two threads, and so on up to the pool's
+/// size. About a third of a 144 Hz refresh and an eighth of a 60 Hz one: a frame under it
+/// is quick already, and a thread costs memory while it lives (its stack, buffers and heap
+/// slack, 200-300 KB) and a wake-up each frame. `HYPERPANE_SLICE_MS` overrides it (a small
+/// value: every frame on every core, the pre-round-4 behaviour; a huge one: never a thread).
+pub const THREAD_SLICE_MS: f32 = 2.0;
+
+static SLICE_OVERRIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Sets the per-thread slice ([`THREAD_SLICE_MS`]) for this process, over the constant and
+/// `HYPERPANE_SLICE_MS`: a tiny value puts every large frame on every core, a huge one
+/// keeps every frame on the calling thread; `None` goes back to the default.
+pub fn set_thread_slice_ms(ms: Option<f32>) {
+    SLICE_OVERRIDE.store(ms.filter(|v| *v > 0.0).map_or(0, f32::to_bits), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn thread_slice_ms() -> f32 {
+    let over = SLICE_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed);
+    if over != 0 {
+        return f32::from_bits(over);
+    }
+    static S: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var("HYPERPANE_SLICE_MS").ok().and_then(|s| s.parse().ok()).filter(|v: &f32| *v > 0.0).unwrap_or(THREAD_SLICE_MS))
+}
+
+/// Threads for a frame whose recordings paint `work` device pixels, from the cost per
+/// pixel learned so far: none known, the caller alone (the frame measures it).
+fn threads_for(ui: &Ui, work: f64, max: usize) -> usize {
+    let cost = ui.raster_cost.get();
+    if cost <= 0.0 {
+        return 1;
+    }
+    let est_ms = work as f32 * cost / 1.0e6;
+    ((est_ms / thread_slice_ms()).ceil() as usize).clamp(1, max)
+}
+
+/// Folds a frame's rasterising thread time over `work` painted pixels into the learned
+/// cost: half the old estimate, half this frame's, so a change in what the app draws moves
+/// the thread count within a frame or two and one odd frame does not.
+fn learn_cost(ui: &Ui, work: f64, raster_ns: f64) {
+    if work <= 0.0 {
+        return;
+    }
+    let now = (raster_ns / work) as f32;
+    let old = ui.raster_cost.get();
+    ui.raster_cost.set(if old <= 0.0 { now } else { 0.5 * old + 0.5 * now });
+}
+
 /// Paints several device rectangles of a `w`×`h` target, each as [`render_rect`] would, but
 /// large damage is recorded once per rectangle ([`crate::record`]) and rasterised in bands on
-/// every core ([`crate::pool`]). The pixels are those of a direct repaint: a band makes the
-/// same drawing calls into a smaller target (what a partial repaint already is), and a path
-/// crossing a band boundary is rasterised whole, once, and copied into the bands, because
-/// tiny-skia's anti-aliasing shifts where a cut path's edge lands. Each paint node's
-/// rasterising time, summed over bands and cores and divided by the cores (its share of the wall time), is added to its cost for the layer
-/// policy.
+/// as many threads as its cost asks for ([`crate::pool`], [`THREAD_SLICE_MS`]): the painted
+/// pixels of the recording times the rasterising cost per pixel learned from the frames
+/// before (the first such frame, and any frame cheap enough, is replayed on the calling
+/// thread alone, which wakes nobody). The pixels are those of a direct repaint: a band makes
+/// the same drawing calls into a smaller target (what a partial repaint already is), and a
+/// path crossing a band boundary is rasterised whole, once, and copied into the bands,
+/// because tiny-skia's anti-aliasing shifts where a cut path's edge lands. Each paint node's
+/// rasterising time, summed over bands and threads and divided by the threads (its share of
+/// the wall time), is added to its cost for the layer policy.
 #[allow(clippy::too_many_arguments)]
 pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i32, i32, i32)], scale: f32, swap_rb: bool, scratch: &mut Vec<u8>) {
     use crate::record::{replay, Recorder, Slot};
     let area: u64 = rects.iter().map(|r| ((r.2 - r.0).max(0) as u64) * ((r.3 - r.1).max(0) as u64)).sum();
-    let threads = crate::pool::threads();
-    if threads == 1 || area < PARALLEL_MIN_PX {
+    let max_threads = crate::pool::threads();
+    if max_threads == 1 || area < PARALLEL_MIN_PX {
         for &r in rects {
             render_rect(ui, target, w, h, r, scale, swap_rb, scratch);
         }
@@ -1235,12 +1297,11 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     // `HYPERPANE_TRACE=1`: one line per frame on stderr with where the time went.
     let trace = std::env::var_os("HYPERPANE_TRACE").is_some();
     let t_start = Instant::now();
-    // Record each rectangle (the app's paint closures run here, once, as before), split it
-    // into bands, and find the path commands that cross a band boundary.
+    // Record each rectangle (the app's paint closures run here, once, as before) and count
+    // the pixels its commands paint: the frame's work, which with the cost per pixel learned
+    // so far says how many threads it is worth.
     let mut recordings = Vec::with_capacity(rects.len());
-    let mut rasters: Vec<Vec<Slot>> = Vec::with_capacity(rects.len());
-    let mut band_jobs: Vec<(usize, (i32, i32, i32, i32))> = Vec::new();
-    let mut path_jobs: Vec<(usize, usize, f32)> = Vec::new();
+    let mut work = 0.0f64;
     for &(l, t, r, b) in rects {
         let (rw, rh) = ((r - l).max(0) as u32, (b - t).max(0) as u32);
         if rw == 0 || rh == 0 {
@@ -1250,12 +1311,66 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
         let mut rec = Recorder::new(Transform::scale(scale, scale), (l, t, r, b), swap_rb);
         ui.paint(&mut rec, region);
         let rec = rec.finish();
+        let within = Rect::new(l as f32, t as f32, rw as f32, rh as f32);
+        work += rec.ops.iter().filter(|op| op.draws()).map(|op| op.bounds.intersect(&within).map_or(0.0, |r| r.area() as f64)).sum::<f64>();
+        recordings.push((rec, (l, t, r, b)));
+    }
+    let threads = threads_for(ui, work, max_threads);
+    let t_recorded = Instant::now();
+    if threads == 1 {
+        // The caller alone: each recording replayed straight into the target (or into the
+        // scratch for a rectangle smaller than it, as a direct repaint is), and timed, so
+        // the next frame knows what its pixels cost.
+        let mut node_ms = Vec::new();
+        let mut waited = 0.0f32;
+        for (rec, (l, t, r, b)) in &recordings {
+            let (rw, rh) = ((r - l) as u32, (b - t) as u32);
+            if rw == w && rh == h {
+                let pm = sk::PixmapMut::from_bytes(target, w, h).expect("target");
+                let mut c = SkiaCanvas::new(pm, Transform::scale(scale, scale), swap_rb);
+                replay(rec, &[], swap_rb, &mut c, Rect::new(0.0, 0.0, w as f32, h as f32), &mut node_ms, &mut waited);
+                continue;
+            }
+            scratch.clear();
+            scratch.resize((rw * rh * 4) as usize, 0);
+            {
+                let pm = sk::PixmapMut::from_bytes(scratch, rw, rh).expect("scratch");
+                let base = Transform::translate(-*l as f32, -*t as f32).then(&Transform::scale(scale, scale));
+                let mut c = SkiaCanvas::new(pm, base, swap_rb);
+                replay(rec, &[], swap_rb, &mut c, Rect::new(*l as f32, *t as f32, rw as f32, rh as f32), &mut node_ms, &mut waited);
+            }
+            let (stride, row) = (w as usize * 4, rw as usize * 4);
+            for y in 0..rh as usize {
+                let d = (*t as usize + y) * stride + *l as usize * 4;
+                target[d..d + row].copy_from_slice(&scratch[y * row..][..row]);
+            }
+        }
+        let raster_ns = t_recorded.elapsed().as_nanos() as f64;
+        for (id, ms) in node_ms {
+            ui.add_paint_ms(id as usize, ms);
+        }
+        learn_cost(ui, work, raster_ns);
+        crate::pool::run_on(1, 1, |_| {});
+        if trace {
+            let n_ops = recordings.iter().map(|(r, _)| r.ops.len()).sum::<usize>();
+            eprintln!("render_rects: {area} px, {n_ops} ops, {work:.0} px painted, 1 thread (cost {:.1} ns/px): record {:.2} ms, raster {:.2} ms", ui.raster_cost.get(), (t_recorded - t_start).as_secs_f64() * 1000.0, raster_ns / 1.0e6);
+        }
+        return;
+    }
+    // Split each rectangle into bands and find the path commands that cross a band boundary.
+    let mut rasters: Vec<Vec<Slot>> = Vec::with_capacity(recordings.len());
+    let mut band_jobs: Vec<(usize, (i32, i32, i32, i32))> = Vec::new();
+    let mut path_jobs: Vec<(usize, usize, f32)> = Vec::new();
+    let recordings: Vec<crate::record::Recording> = recordings
+        .into_iter()
+        .enumerate()
+        .map(|(k, (rec, (l, t, r, b)))| {
+        let rh = (b - t) as u32;
         // About six bands per thread, none under 48 rows: enough to balance a dear panel,
         // not so many that replaying the list per band costs more than it saves.
         let n = (rh as usize / 48).clamp(1, threads * 6);
         let cuts = band_cuts((l, t, r, b), n, &rec.ops);
         let bands: Vec<(i32, i32, i32, i32)> = cuts.windows(2).map(|c| (l, c[0], r, c[1])).collect();
-        let k = recordings.len();
         // The band holding device row y: the last cut at or above it.
         let band_of = |y: f32| cuts[1..n].partition_point(|&c| (c as f32) <= y);
         // A rounded rectangle crossing bands only through its straight sides is exact band
@@ -1277,10 +1392,10 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
             }
         }
         rasters.push(slots);
-        recordings.push(rec);
         band_jobs.extend(bands.into_iter().map(|band| (k, band)));
-    }
-    let t_recorded = Instant::now();
+        rec
+        })
+        .collect();
     // One run: the crossing paths first, the biggest first (a big path is the frame's longest
     // job, so it starts at once), then the bands; a band that reaches a path still being
     // rasterised waits for it, one not started yet it makes itself. Bands are ordered by the
@@ -1301,13 +1416,15 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     let recordings = Arc::new(recordings);
     let rasters = Arc::new(rasters);
     let times: Arc<std::sync::Mutex<Vec<(u64, f32)>>> = Arc::default();
+    // Thread time of every job, summed: the frame's rasterising cost on one thread.
+    let raster_ns = Arc::new(std::sync::atomic::AtomicU64::new(0));
     // With the trace: each job's (kind, index, start ms, end ms, thread, ms waited).
     let jobs_trace: Arc<std::sync::Mutex<Vec<(char, usize, f64, f64, String, f32)>>> = Arc::default();
     let out = Arc::new(Target(target.as_mut_ptr(), target.len()));
     let (jobs, paths) = (Arc::new(band_jobs), Arc::new(path_jobs));
-    let (recs, ras, tms, jobs_, paths_, jtr) = (recordings.clone(), rasters.clone(), times.clone(), jobs.clone(), paths.clone(), jobs_trace.clone());
+    let (recs, ras, tms, jobs_, paths_, jtr, rns) = (recordings.clone(), rasters.clone(), times.clone(), jobs.clone(), paths.clone(), jobs_trace.clone(), raster_ns.clone());
     crate::pool::on_idle(trim_raster_thread);
-    crate::pool::run(n_paths + jobs.len(), move |i| {
+    crate::pool::run_on(threads, n_paths + jobs.len(), move |i| {
         let t0 = Instant::now();
         let mut waited = 0.0f32;
         let (jobs, paths) = (&jobs_, &paths_);
@@ -1351,6 +1468,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
                 tms.lock().unwrap().extend(node_ms);
             }
         }
+        rns.fetch_add(t0.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         if trace {
             let ms = |t: Instant| (t - t_recorded).as_secs_f64() * 1000.0;
             let name = std::thread::current().name().map(|n| n.trim_start_matches("hyperpane-raster-").to_string()).unwrap_or_else(|| "?".into());
@@ -1363,9 +1481,12 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     for (id, ms) in times.lock().unwrap().drain(..) {
         ui.add_paint_ms(id as usize, ms / threads as f32);
     }
+    // The time waited for whole paths is thread time too, but not work: a wider frame
+    // would wait as much. Close enough for sizing; the trace shows the waiting apart.
+    learn_cost(ui, work, raster_ns.load(std::sync::atomic::Ordering::Relaxed) as f64);
     if trace {
         let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
-        eprintln!("render_rects: {area} px, {n_ops} ops, {n_paths} whole paths, {n_bands} bands on {threads} threads: record {:.2} ms, raster {:.2} ms", ms(t_start, t_recorded), ms(t_recorded, Instant::now()));
+        eprintln!("render_rects: {area} px, {n_ops} ops, {work:.0} px painted, {n_paths} whole paths, {n_bands} bands on {threads} of {max_threads} threads (cost {:.1} ns/px): record {:.2} ms, raster {:.2} ms", ui.raster_cost.get(), ms(t_start, t_recorded), ms(t_recorded, Instant::now()));
         // `HYPERPANE_TRACE=jobs`: every job, longest first, and what each thread did.
         if std::env::var("HYPERPANE_TRACE").is_ok_and(|v| v == "jobs") {
             let mut j = jobs_trace.lock().unwrap();

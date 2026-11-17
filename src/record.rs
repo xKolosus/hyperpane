@@ -53,6 +53,14 @@ pub(crate) struct Op {
     pub path: bool,
 }
 
+impl Op {
+    /// Whether the command puts pixels down (a state change, a clip or a scope does not),
+    /// so its bounds within the target count as rasterising work.
+    pub fn draws(&self) -> bool {
+        !matches!(self.cmd, Cmd::Save | Cmd::Restore | Cmd::Concat(_) | Cmd::Clip(_) | Cmd::Scope(_))
+    }
+}
+
 pub(crate) struct Recording {
     pub ops: Vec<Op>,
     /// The window thread's text settings, for the replaying threads.
@@ -360,7 +368,8 @@ impl Slot {
 
 /// Replays `rec` into `c`, whose pixels are `tile` (device coordinates of the recording's
 /// target; `c`'s pixel (0, 0) is the tile's corner), skipping commands that cannot touch it.
-/// A crossing command (`slots[i].crossing`) is copied from its whole raster ([`Slot`]).
+/// A crossing command (`slots[i].crossing`) is copied from its whole raster ([`Slot`]); with
+/// no slots (one band: nothing crosses) every command is drawn.
 /// Each paint node's milliseconds are appended to `times`; the time spent waiting for (or
 /// making) a whole raster another band had not finished is added to `waited_ms`.
 pub(crate) fn replay(rec: &Recording, slots: &[Slot], swap: bool, c: &mut SkiaCanvas, tile: Rect, times: &mut Vec<(u64, f32)>, waited_ms: &mut f32) {
@@ -385,7 +394,7 @@ pub(crate) fn replay(rec: &Recording, slots: &[Slot], swap: bool, c: &mut SkiaCa
                 c.cache_scope(*s);
             }
             Cmd::Picture(pm, x0, y0) => c.blit_pixmap(pm, *x0 - ox, *y0 - oy),
-            _ if slots[i].crossing => {
+            _ if slots.get(i).is_some_and(|s| s.crossing) => {
                 let waiting = if slots[i].is_done() { None } else { Some(Instant::now()) };
                 let r = slots[i].get_or_make(op, swap);
                 if let Some(t) = waiting {

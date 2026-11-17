@@ -10,7 +10,7 @@ use std::time::Instant;
 #[cfg(windows)]
 mod win32;
 #[cfg(windows)]
-pub use win32::{run, run_mode, startup_marks, system_settings, Ctx};
+pub use win32::{run, run_mode, startup_marks, startup_memory, system_settings, Ctx};
 
 /// The refresh rate, in Hz, of the primary display (the compositor's rate), for benchmark
 /// rows taken without a window: a frame budget is one refresh (`layers::frame_budget_ms`).

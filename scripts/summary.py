@@ -94,6 +94,25 @@ if bench:
     }
     _ = keys
 
+# Memory at checkpoints: hyperpane-bench rows written by the memory rounds (interleaved
+# runs; `threads` is the pool's size, `threads_peak` what the frames used, `*_heap_mb` the
+# heap alone, `mem_run_*_private_mb` private bytes at the start-up marks).
+MEMORY_STORIES = [
+    {"label": "fb72f22, six raster threads (the default): the window and first frame cost +7.6 MB, idle 8.6", "rows": [0, 2, 4, 6, 8], "commit": "fb72f22"},
+    {"label": "fb72f22, HYPERPANE_THREADS=1, alternated with the rows above: +5.0 MB, idle 7.3", "rows": [1, 3, 5, 7, 9], "commit": "fb72f22"},
+    {"label": "round 4, before: main (c6137a5), interleaved with the next rows", "rows": [10, 12, 14, 16, 18], "commit": "c6137a5"},
+    {"label": "round 4, after: threads sized to the frame's cost (the form's frames stay on the window thread: no worker started), the window thread's buffers freed when idle", "rows": [11, 13, 15, 17, 19], "commit": "round 4"},
+]
+MEMORY_KEYS = ["mem_main_private_mb", "mem_fonts_private_mb", "mem_tree_private_mb", "mem_first_frame_private_mb", "idle_private_mb", "mem_tree_heap_mb", "mem_first_frame_heap_mb", "idle_heap_mb", "mem_run_dib_private_mb", "threads", "threads_peak", "workers_spawned", "first_frame_ms", "first_render_ms", "repaint_1366x768_median_ms", "window_repaint_median_ms", "window_repaint_threads", "key_to_present_median_ms", "load_pct"]
+mem = rows("bench-memory.jsonl")
+if mem:
+    stories = []
+    for st in MEMORY_STORIES:
+        chosen = [mem[i] for i in st["rows"] if i < len(mem)]
+        if chosen:
+            stories.append(dict(st, n=len(chosen), medians={k: median_of(chosen, k) for k in MEMORY_KEYS if median_of(chosen, k) is not None}))
+    summary["memory"] = with_source({"rows": [dict(with_hz(r), row=i) for i, r in enumerate(mem)], "stories": stories}, "out/bench-memory.jsonl", "hyperpane-bench --out out/bench-memory.jsonl: private bytes at checkpoints (started, fonts, tree, first frame, idle), medians per story; compare within a story's pair only")
+
 # Each demo: every row (index = order written), its latest, and explicit before/after
 # stories chosen by row, each with a label and the commit that made the difference.
 STORIES = {

@@ -1,0 +1,66 @@
+# Runs two builds of a benchmark alternately (A, B, A, B, ...), so both see the same machine
+# in the same minute: the way before/after rows are taken (docs/measurements.md). Waits while
+# cargo or rustc run (another session's build would skew both), prints the CPU load before
+# each run, and kills a run that outlives -TimeoutSec. Both builds append to the same file,
+# so their rows interleave there too; `--label` is added unless -NoLabel (demos that take no
+# label ignore it anyway).
+#   powershell -ExecutionPolicy Bypass -File scripts\interleave.ps1 `
+#       -A target\before\hyperpane-bench.exe -B target\release\examples\hyperpane-bench.exe `
+#       -RunArgs "--out","out\bench-memory.jsonl" -Pairs 5 -LabelA "before" -LabelB "after"
+# Environment for one side only: -EnvA @{HYPERPANE_THREADS="1"} (-EnvB likewise).
+param(
+    [Parameter(Mandatory = $true)][string]$A,
+    [Parameter(Mandatory = $true)][string]$B,
+    [string[]]$RunArgs = @(),
+    [int]$Pairs = 5,
+    [int]$TimeoutSec = 120,
+    [string]$LabelA = "before",
+    [string]$LabelB = "after",
+    [switch]$NoLabel,
+    [hashtable]$EnvA = @{},
+    [hashtable]$EnvB = @{},
+    [int]$PauseMs = 500
+)
+$ErrorActionPreference = "Stop"
+
+function Wait-Quiet {
+    for ($i = 0; $i -lt 60; $i++) {
+        $busy = @(Get-Process cargo, rustc -ErrorAction SilentlyContinue)
+        if ($busy.Count -eq 0) { return }
+        Write-Host ("  waiting: {0} build process(es) running" -f $busy.Count)
+        Start-Sleep -Seconds 10
+    }
+    Write-Warning "builds still running after 10 minutes; measuring anyway (load_pct is in the rows)"
+}
+
+function Load-Pct {
+    (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
+}
+
+function Run-One([string]$exe, [string]$label, [hashtable]$extra) {
+    $list = @($RunArgs)
+    if (-not $NoLabel) { $list += @("--label", $label) }
+    $saved = @{}
+    foreach ($k in $extra.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $extra[$k]) }
+    try {
+        $load = Load-Pct
+        Write-Host ("  {0,-6} load {1,3}%  {2}" -f $label, $load, (Split-Path -Leaf $exe))
+        $p = Start-Process -FilePath $exe -ArgumentList $list -PassThru
+        if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+            $p.Kill()
+            Write-Warning "  $label run killed after $TimeoutSec s"
+        }
+    } finally {
+        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    }
+    Start-Sleep -Milliseconds $PauseMs
+}
+
+if (-not (Test-Path $A)) { throw "no such file: $A" }
+if (-not (Test-Path $B)) { throw "no such file: $B" }
+for ($i = 1; $i -le $Pairs; $i++) {
+    Write-Host "pair $i of $Pairs"
+    Wait-Quiet
+    Run-One $A $LabelA $EnvA
+    Run-One $B $LabelB $EnvB
+}

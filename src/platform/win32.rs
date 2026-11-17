@@ -228,6 +228,9 @@ struct Win {
 }
 
 const BLINK: usize = 1;
+/// Set after each frame: the app has sat still for `pool::IDLE_TRIM`, so the window thread
+/// frees its scratch and band buffers and compacts the heap, as idle workers do.
+const TRIM: usize = 2;
 
 thread_local! {
     /// Animating: the loop runs a frame per display refresh instead of waiting for messages.
@@ -236,12 +239,33 @@ thread_local! {
 
 thread_local! {
     static MARKS: std::cell::RefCell<Vec<(&'static str, f64)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static MEMORY_MARKS: std::cell::RefCell<Vec<(&'static str, f64)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Milliseconds from `run` to each start-up step (class, window, dwm, first_render,
 /// shown, presented), for start-up profiling.
 pub fn startup_marks() -> Vec<(&'static str, f64)> {
     MARKS.with(|m| m.borrow().clone())
+}
+
+/// The process's private bytes, in MB, at the same start-up steps as [`startup_marks`]
+/// plus `dib` (the window's back buffer just made): what each step costs in memory.
+pub fn startup_memory() -> Vec<(&'static str, f64)> {
+    MEMORY_MARKS.with(|m| m.borrow().clone())
+}
+
+/// Private bytes (the commit charge this process alone holds), in MB.
+fn private_mb() -> f64 {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut c: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+    c.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c as *mut _ as *mut PROCESS_MEMORY_COUNTERS, c.cb) };
+    c.PrivateUsage as f64 / 1048576.0
+}
+
+fn memory_mark(name: &'static str) {
+    MEMORY_MARKS.with(|m| m.borrow_mut().push((name, private_mb())));
 }
 const WM_MOUSELEAVE_: u32 = 0x02A3;
 
@@ -287,11 +311,15 @@ impl Win {
             let mut bits = std::ptr::null_mut();
             let dib = CreateDIBSection(self.mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
             SelectObject(self.mem_dc, dib);
-            if !self.dib.is_null() {
+            let first = self.dib.is_null();
+            if !first {
                 DeleteObject(self.dib);
             }
             self.dib = dib;
             self.bits = bits as *mut u8;
+            if first {
+                memory_mark("dib");
+            }
         }
         self.w = w;
         self.h = h;
@@ -359,6 +387,17 @@ impl Win {
         // The DIB is not part of `self`'s borrows: it belongs to GDI.
         let dib = unsafe { std::slice::from_raw_parts_mut(self.bits, (self.w * self.h * 4) as usize) };
         crate::skia::render_rects(&self.ui, dib, self.w as u32, self.h as u32, &dev, self.scale, true, &mut self.scratch);
+        // Buffers stay warm while frames keep coming (each frame moves the timer on).
+        unsafe { SetTimer(self.hwnd, TRIM, crate::pool::IDLE_TRIM.as_millis() as u32, None) };
+    }
+
+    /// The app has been still for a while: the partial-repaint scratch (sized to the last
+    /// partial damage, which after a scroll is most of the window) and this thread's band
+    /// buffer go back to the system; the next frame grows them again.
+    fn trim(&mut self) {
+        unsafe { KillTimer(self.hwnd, TRIM) };
+        self.scratch = Vec::new();
+        crate::skia::trim_caller_thread();
     }
 
     /// The IME is on only while a text field has the focus.
@@ -1030,6 +1069,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TIMER => {
             if wp == BLINK {
                 st.ui.blink();
+            } else if wp == TRIM {
+                st.trim();
+                return 0;
             } else {
                 let ctx = st.ctx();
                 st.app.timer(&mut st.ui, wp, &ctx);
@@ -1153,7 +1195,10 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
     // Windows' first font-smoothing query costs tens of milliseconds (90 ms seen on the dev
     // PC): ask on another thread while the window is created, and wait just before drawing.
     let text_settings = std::thread::spawn(screen_text_rendering);
-    let mark = |name: &'static str| MARKS.with(|m| m.borrow_mut().push((name, t0.elapsed().as_secs_f64() * 1000.0)));
+    let mark = |name: &'static str| {
+        MARKS.with(|m| m.borrow_mut().push((name, t0.elapsed().as_secs_f64() * 1000.0)));
+        memory_mark(name);
+    };
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let inst = GetModuleHandleW(std::ptr::null());
