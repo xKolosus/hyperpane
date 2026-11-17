@@ -609,8 +609,10 @@ impl<'a> SkiaCanvas<'a> {
     }
 }
 
-/// Strokes this wide or narrower (device pixels) are drawn by [`SkiaCanvas::thin_line`].
-const THIN_LINE_MAX: f32 = 2.0;
+/// Straight strokes this wide or narrower (device pixels) are drawn by
+/// [`SkiaCanvas::thin_line`] rather than tiny-skia's stroker. Up to 8: a 1.4-px flow line is
+/// 2.8 px at 200 %, a 3-px needle 6; wider strokes are few and rarely straight.
+const THIN_LINE_MAX: f32 = 8.0;
 
 /// Whether `stroke_path` draws this path under `ctm` with its own segment fast path
 /// (separate `Move`, `Line` pairs, uniform width up to [`THIN_LINE_MAX`]) rather than
@@ -672,18 +674,18 @@ impl SkiaCanvas<'_> {
         // Columns: the left and right edge pixels and their coverage (0..=256), the inner run.
         let (left, right) = (l >> 8, r >> 8);
         let one_col = left == (r - 1) >> 8;
-        let cols: Vec<(i32, u32)> = if one_col {
-            vec![(left, (r - l) as u32)]
+        // (A fixed pair, not a Vec: 5,000 rects a frame must not allocate.)
+        let mut cols = [(i32::MIN, 0u32); 2];
+        if one_col {
+            cols[0] = (left, (r - l) as u32);
         } else {
-            let mut v = Vec::with_capacity(2);
             if l & 0xFF != 0 {
-                v.push((left, (256 - (l & 0xFF)) as u32));
+                cols[0] = (left, (256 - (l & 0xFF)) as u32);
             }
             if r & 0xFF != 0 {
-                v.push((right, (r & 0xFF) as u32));
+                cols[1] = (right, (r & 0xFF) as u32);
             }
-            v
-        };
+        }
         let inner_x0 = if one_col || l & 0xFF == 0 { left } else { left + 1 };
         let inner_x1 = if one_col { left } else { right };
         let (ix0, ix1) = (inner_x0.max(cx0), inner_x1.min(cx1));
@@ -704,7 +706,7 @@ impl SkiaCanvas<'_> {
                 }
             }
             for &(x, h) in &cols {
-                if x >= cx0 && x < cx1 {
+                if h != 0 && x >= cx0 && x < cx1 {
                     blend(&mut line[x as usize * 4..][..4], &s, (va * h) >> 8);
                 }
             }

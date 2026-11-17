@@ -47,9 +47,18 @@ flowchart LR
 | The same dashboard, full 4K frame | 31 ms | ≈70 ms |
 
 Cost grows with the pixels covered and the anti-aliased edges drawn, not with the number of
-widgets. A 60 Hz frame has 16.7 ms. **Static or partly changing screens are always fine on the
-CPU. Large areas redrawn on every frame are not**, at 4K first, and on the F555L already at
-1080p.
+widgets. A 60 Hz frame has 16.7 ms, a 144 Hz frame 6.9 (the window reads its display's rate
+and follows it when it changes; every bench row records `refresh_hz`). **Static or partly
+changing screens are always fine on the CPU. Large areas redrawn on every frame are not**,
+at 4K first, and on the F555L already at 1080p.
+
+Since the banded renderer (2026-11-17), damage of 160,000 device pixels or more is recorded
+once and rasterised in bands on every core, with the pixels of a direct repaint
+(`docs/gpu-layers.md`, step 2b): on the six-core dev PC the motion lab's frame went
+9.0 → 6.7 ms at 1366x768, 12.3 → 8.1 ms at 1080p and 52.9 → 31.3 ms at 4K 200 %, the car
+2.2 → 0.7 ms. The figures in the table above are one-core figures; the F555L has two cores,
+so expect up to 1.7× there, not 3×. The policy judges a node by its CPU time summed over the
+cores, so a node that keeps six cores busy for 2 ms still counts as 12 ms of CPU.
 
 ## How GPU layers plug in (planned)
 

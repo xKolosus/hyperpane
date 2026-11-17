@@ -35,6 +35,13 @@ Every block carries `source` (the file) and often `note` (the conditions).
   wherever a low-end claim is made.
 - **Load matters:** other builds running on the PC slow everything (process start to `main`
   moves too). Compare runs taken together (the A/B files interleave or alternate); compare
-  the latest demo row with `first` only for large differences.
+  the latest demo row with `first` only for large differences. Since the banded renderer
+  every demo row carries `load_pct` (CPU time other processes used during the run, as a share
+  of all cores: under 5 is a quiet machine, 30 is another build), `threads` (raster threads
+  the library used) and `refresh_hz` (the primary display's rate: the frame budget is one
+  refresh). Rows before that were taken at 60 Hz. The car and trading rows 2 and 3 show
+  what load does to the tail: p95 12.8 → 40.8 ms (car) and 4.8 → 22.4 ms (trading) with the
+  medians improving; rerun quiet, interleaved with the first build, they are 3.1 and 3.7 ms
+  (`out/ab/car.jsonl`, `out/ab/trading.jsonl`). A p95 row without a load figure says nothing.
 - **`out/startup.csv`** writes numbers with a decimal comma (`"1,5"`): parse accordingly.
 - Medians are the headline; p95 and max are in the rows for the tail.

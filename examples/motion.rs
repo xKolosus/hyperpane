@@ -109,6 +109,8 @@ struct Motion {
     /// Frame intervals (ms) and whether GPU layers were showing.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     gpu_intervals: Vec<(f64, bool)>,
+    /// The machine's other load since the start, for the self-test's record.
+    load: screen::Load,
 }
 
 impl App for Motion {
@@ -181,7 +183,7 @@ impl App for Motion {
         if let Some(at) = self.gpu_test {
             if t >= at {
                 self.gpu_test = None;
-                gpu_selftest(ui, &self.gpu_frames, &self.gpu_intervals, &self.gpu_checks, ctx);
+                gpu_selftest(ui, &self.gpu_frames, &self.gpu_intervals, &self.gpu_checks, ctx, &self.load);
                 ctx.animate(false);
                 ctx.close();
             }
@@ -194,7 +196,7 @@ impl App for Motion {
                 let commit = env!("HYPERPANE_COMMIT");
                 append(
                     "out/motion-window.jsonl",
-                    &format!("{{\"bench\":\"hyperpane-motion window 1\",\"commit\":\"{commit}\",\"window\":\"{}x{}\",\"scale\":{},\"refresh_hz\":{:.1},\"seconds\":{until},\"fps\":{fps:.1},\"interval_median_ms\":{fm:.2},\"interval_p95_ms\":{fp:.2},\"interval_max_ms\":{fx:.2},\"render_median_ms\":{rm:.2},\"render_p95_ms\":{rp:.2},\"render_max_ms\":{rx:.2},\"frames\":{}}}", ui.size.0, ui.size.1, ctx.scale, ctx.refresh_hz(), self.dts.len()),
+                    &format!("{{\"bench\":\"hyperpane-motion window 1\",\"commit\":\"{commit}\",\"window\":\"{}x{}\",\"scale\":{},\"refresh_hz\":{:.1},\"seconds\":{until},\"fps\":{fps:.1},\"interval_median_ms\":{fm:.2},\"interval_p95_ms\":{fp:.2},\"interval_max_ms\":{fx:.2},\"render_median_ms\":{rm:.2},\"render_p95_ms\":{rp:.2},\"render_max_ms\":{rx:.2},\"frames\":{},{}}}", ui.size.0, ui.size.1, ctx.scale, ctx.refresh_hz(), self.dts.len(), self.load.load_fields()),
                 );
                 self.until = None;
                 ctx.animate(false);
@@ -221,7 +223,7 @@ impl App for Motion {
 /// `--gpu-selftest`: after a few seconds of animation, are the expensive panels on the GPU,
 /// is each layer exactly on its node, and what did the window's frame cost before and after?
 #[cfg(feature = "gpu")]
-fn gpu_selftest(ui: &Ui, frames: &[(f64, usize, f64)], intervals: &[(f64, bool)], checks: &[String], ctx: &Ctx) {
+fn gpu_selftest(ui: &Ui, frames: &[(f64, usize, f64)], intervals: &[(f64, bool)], checks: &[String], ctx: &Ctx, load: &screen::Load) {
     let g = ctx.gpu_stats();
     let s = ctx.scale;
     let mut placed = Vec::new();
@@ -244,8 +246,8 @@ fn gpu_selftest(ui: &Ui, frames: &[(f64, usize, f64)], intervals: &[(f64, bool)]
     let gpu_ms = med(frames.iter().filter(|f| f.1 > 0).skip(5).map(|f| f.2).collect());
     let fps = |on: bool| { let v: Vec<f64> = intervals.iter().filter(|i| i.1 == on).skip(5).map(|i| i.0).collect(); if v.is_empty() { 0.0 } else { 1000.0 * v.len() as f64 / v.iter().sum::<f64>() } };
     let commit = env!("HYPERPANE_COMMIT");
-    let json = format!("{{\"commit\":\"{commit}\",\"refresh_hz\":{:.1},\"frame_budget_ms\":{:.2},\"device\":{:?},\"adapter\":{:?},\"device_create_ms\":{:.1},\"layers\":[{}],\"policy\":[{}],\"presents\":{},\"frames\":{},\"render_ms_median_cpu_only\":{before:.2},\"render_ms_median_with_gpu_layers\":{after:.2},\"gpu_layers_ms_median\":{gpu_ms:.2},\"fps_cpu_only\":{:.1},\"fps_with_gpu_layers\":{:.1},\"all_checks_ok\":{},\"checks\":[{}]}}
-", ctx.refresh_hz(), ctx.frame_budget_ms(), g.device, g.adapter, g.create_ms, placed.join(","), report.join(","), g.presents, frames.len(), fps(false), fps(true), checks.len() == 6 && checks.iter().all(|c| c.contains("\"ok\":true")), checks.join(","));
+    let json = format!("{{\"commit\":\"{commit}\",{},\"refresh_hz\":{:.1},\"frame_budget_ms\":{:.2},\"device\":{:?},\"adapter\":{:?},\"device_create_ms\":{:.1},\"layers\":[{}],\"policy\":[{}],\"presents\":{},\"sprites\":{},\"sprite_batches\":{},\"frames\":{},\"render_ms_median_cpu_only\":{before:.2},\"render_ms_median_with_gpu_layers\":{after:.2},\"gpu_layers_ms_median\":{gpu_ms:.2},\"fps_cpu_only\":{:.1},\"fps_with_gpu_layers\":{:.1},\"all_checks_ok\":{},\"checks\":[{}]}}
+", load.fields(), ctx.refresh_hz(), ctx.frame_budget_ms(), g.device, g.adapter, g.create_ms, placed.join(","), report.join(","), g.presents, g.sprites, g.sprite_batches, frames.len(), fps(false), fps(true), checks.len() == 6 && checks.iter().all(|c| c.contains("\"ok\":true")), checks.join(","));
     let _ = std::fs::create_dir_all("out");
     let _ = std::fs::write("out/gpu-selftest.json", json);
 }
@@ -269,7 +271,7 @@ fn main() {
             ui.set_render(p, hyperpane::layers::Render::Gpu);
         }
     }
-    let app = Motion { ids, state, started: false, until, dts: Vec::new(), renders: Vec::new(), last_stats: 0.0, gpu_test, gpu_frames: Vec::new(), gpu_intervals: Vec::new(), gpu_checks: Vec::new(), gpu_step: 0, dialog: None, gpu_since: None };
+    let app = Motion { ids, state, started: false, until, dts: Vec::new(), renders: Vec::new(), last_stats: 0.0, gpu_test, gpu_frames: Vec::new(), gpu_intervals: Vec::new(), gpu_checks: Vec::new(), gpu_step: 0, dialog: None, gpu_since: None, load: screen::Load::start() };
     let code = hyperpane::platform::run_mode(Options { title: "Hyperpane motion lab".into(), width: 1366.0, height: 768.0, min_width: 900.0, min_height: 560.0, maximized: false }, mode, ui, bar, Box::new(app));
     std::process::exit(code);
 }

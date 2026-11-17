@@ -263,7 +263,7 @@ impl Win {
         let m = unsafe { MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST) };
         if force || m != self.monitor {
             self.monitor = m;
-            self.budget_ms = 1000.0 / display_refresh_hz(self.hwnd);
+            self.budget_ms = crate::layers::frame_budget_ms(display_refresh_hz(self.hwnd));
         }
     }
 
@@ -1202,7 +1202,7 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
             app,
             bar,
             scale,
-            budget_ms: 1000.0 / display_refresh_hz(hwnd),
+            budget_ms: crate::layers::frame_budget_ms(display_refresh_hz(hwnd)),
             monitor: MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
             min_size: (opts.min_width, opts.min_height),
             mem_dc: CreateCompatibleDC(std::ptr::null_mut()),

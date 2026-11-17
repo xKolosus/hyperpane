@@ -155,9 +155,15 @@ impl Load {
         busy.saturating_sub(own) as f64 / all as f64 * 100.0
     }
 
-    /// `"load_pct":x.x,"threads":n` for a bench row: the other load, and the raster threads
-    /// the library uses on this machine.
+    /// `"load_pct":x.x,"threads":n,"refresh_hz":r` for a bench row: the other load, the
+    /// raster threads the library uses on this machine, and the primary display's refresh
+    /// rate (the frame budget is one refresh: 6.9 ms at 144 Hz, 16.7 at 60).
     pub fn fields(&self) -> String {
+        format!("{},\"refresh_hz\":{:.0}", self.load_fields(), hyperpane::platform::primary_refresh_hz())
+    }
+
+    /// The same without the refresh rate (a window row records its own display's).
+    pub fn load_fields(&self) -> String {
         format!("\"load_pct\":{:.1},\"threads\":{}", self.other_pct(), hyperpane::pool::threads())
     }
 }

@@ -12,6 +12,20 @@ mod win32;
 #[cfg(windows)]
 pub use win32::{run, run_mode, startup_marks, system_settings, Ctx};
 
+/// The refresh rate, in Hz, of the primary display (the compositor's rate), for benchmark
+/// rows taken without a window: a frame budget is one refresh (`layers::frame_budget_ms`).
+/// A window asks for its own display's rate through `Ctx::frame_budget_ms`.
+pub fn primary_refresh_hz() -> f32 {
+    #[cfg(windows)]
+    {
+        win32::display_refresh_hz(std::ptr::null_mut())
+    }
+    #[cfg(not(windows))]
+    {
+        60.0
+    }
+}
+
 /// The title bar's widgets, which the window answers hit-tests and clicks for.
 pub struct TitleBar {
     /// Logical height.
