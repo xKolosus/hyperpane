@@ -73,6 +73,33 @@ PC's cores are faster than its): 4K 200 % 33.8 → 18.2 ms, 1080p 10.9 → 7.7,
 judges a node by its share of the frame's wall time (its recording, plus its rasterising
 summed over the cores and divided by them).
 
+Round 4 (2026-11-17, memory): a frame is drawn on as many threads as its cost asks for,
+not on every core. The recording's painted pixels times the rasterising time per pixel
+learned from the frames before (glyph making left out, since it happens once per glyph)
+give the frame's work, and each 2 ms of it is a thread (`skia::THREAD_SLICE_MS`): the
+first large frame and any frame under the slice stay on the window's thread, which starts
+no worker; workers are started when a frame first wants them, woken one by one, and exit
+after 11 s idle. The window's thread also frees its own buffers after 1 s still. Measured on
+the order form alternated with main (`out/bench-memory.jsonl`): private memory at the first
+frame 10.3 → 7.3 MB and idle 8.7 → 7.3 MB (the one-thread figure; no worker started), the
+first frame rendered cold on one thread 4.6 → 10.3 ms (glyph making once, on one core
+instead of six), the first frame on screen 95 → 94 ms from process start; the form's warm
+full repaint, as the window draws it, asks for two threads and takes 1.5 ms. The motion
+lab is on every core from its second frame: headless 1366x768 3.8 → 3.8 ms, 1080p 4.1 → 3.9,
+4K 200 % 8.6 → 8.7 (one pair; the other pairs the same within 0.2 ms), the window 143.3 →
+143.3 frames a second (render median 3.2 → 3.4 ms). A single panel's repaint at 1080p (2 ms
+of work) now stays on one thread: 0.6 → 1.4 ms for that panel alone, under the budget either
+way. What a worker costs while it lives: about 240 KB private (its stack's committed pages,
+thread-locals, heap slack), measured as 1.2 MB for five at fb72f22.
+
+What the rest of the memory is (the form at 1366x768, `mem_*` checkpoints): the process
+as started 1.2 MB; fonts +0.2; the tree +0.9 (183 nodes), of which the sample's decoded
+photo is 0.48 MB (462×260 RGBA, sized for a 2x display), decoding slack 0.3 and the nodes
+themselves about 0.1 (each 248 bytes, down from 336 with a label's fitted run boxed, plus
+its shaped glyphs at 20 bytes each: 714 bytes a node marginal, measured at 500 lines); the
+window's DIB +4.0 (one copy: tiny-skia draws into it and `BitBlt` presents it); the first
+frame +0.6 of glyph cache and hinting state; the heap at idle 1.4 MB of the 7.3.
+
 **Where the GPU stands after this:** with per-primitive Direct2D issue, a GPU layer costs
 the window's thread more than the banded CPU path does. Measured at 144 Hz: the whole lab
 on the CPU, 3.6 ms a frame and 137 frames a second; three panels as Direct2D layers,
