@@ -17,39 +17,80 @@
 //! Flags: `--lines N` (order lines, default 24), `--keys N`, `--out PATH`, `--label TEXT`
 //! (free text stored with the run: the device, say), `--shot PATH` (a PNG of the screen),
 //! `--still` (show the form and wait, measuring nothing: for `scripts/compare.ps1`, which
-//! times first paint from outside and reads memory, then closes the window).
+//! times first paint from outside and reads memory, then closes the window), `--heap`
+//! (count the heap: see below).
 //! Every row records `load_pct` (other processes' CPU), `threads` (the pool's size),
 //! `threads_peak` and `workers_spawned` (what the frames used and what that cost in
-//! threads), and `refresh_hz`. `mem_*_heap_mb` is the heap alone at each checkpoint (a
-//! counting allocator): what is left of `mem_*_private_mb` is stacks, DLL data and the DIB.
+//! threads), and `refresh_hz`. With `--heap`, `mem_*_heap_mb` is the heap alone at each
+//! checkpoint, counted from `main` on by the allocator below: what is left of
+//! `mem_*_private_mb` is stacks, DLL data, the DIB and the heap's slack; `idle_heaps_*`
+//! say how much of each (a walk of the heaps and the address space, `memory_map`). Counting is an
+//! atomic add on every allocation, shared by every thread, so it is off unless asked for
+//! and a `--heap` row's times are not for quoting (the row says `"heap_counted":1`).
 //! `window_repaint_*`: the window's own full repaint (recorded, banded as the thread policy
 //! decides) at its size, against `repaint_1366x768` which draws directly on one thread.
 #![windows_subsystem = "windows"]
 
-/// Live heap bytes: every allocation counted, so a checkpoint says what the heap holds,
-/// apart from the heap's own slack and what is not heap at all.
+/// Live heap bytes since `--heap` turned the count on (first thing in `main`): every
+/// allocation counted, so a checkpoint says what the heap holds, apart from the heap's own
+/// slack and what is not heap at all. Off (the default), an allocation pays one load of a
+/// flag nobody writes and a predicted branch, and every call goes to the system allocator
+/// under its own name (`alloc_zeroed` too).
 struct Counting;
-static HEAP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static COUNT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static HEAP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+/// The most the counted heap has held since the tree was built (the window and the first
+/// frame: their short-lived blocks), and the sizes of the blocks of 32 KB or more taken
+/// since then (`HYPERPANE_MEMMAP=1` prints them: the buffers a frame takes from the heap).
+static PEAK: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+static BIG: [std::sync::atomic::AtomicUsize; 512] = [const { std::sync::atomic::AtomicUsize::new(0) }; 512];
+static BIG_N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn counted(size: usize, grown: isize) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let now = HEAP.fetch_add(grown, Relaxed) + grown;
+    PEAK.fetch_max(now, Relaxed);
+    if size >= 32768 {
+        let i = BIG_N.fetch_add(1, Relaxed);
+        if i < BIG.len() {
+            BIG[i].store(size, Relaxed);
+        }
+    }
+}
 unsafe impl std::alloc::GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
-        HEAP.fetch_add(l.size(), std::sync::atomic::Ordering::Relaxed);
+        if COUNT.load(std::sync::atomic::Ordering::Relaxed) {
+            counted(l.size(), l.size() as isize);
+        }
         std::alloc::System.alloc(l)
     }
+    // Passed on as it is: left to the trait's default (allocate, then clear) a 33 MB pixmap
+    // is cleared by hand when the system would have handed out zero pages, which made the
+    // 4K repaint row 1.2 ms slower (10.4 -> 11.6 ms) while this allocator was always on.
+    unsafe fn alloc_zeroed(&self, l: std::alloc::Layout) -> *mut u8 {
+        if COUNT.load(std::sync::atomic::Ordering::Relaxed) {
+            counted(l.size(), l.size() as isize);
+        }
+        std::alloc::System.alloc_zeroed(l)
+    }
     unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
-        HEAP.fetch_sub(l.size(), std::sync::atomic::Ordering::Relaxed);
+        if COUNT.load(std::sync::atomic::Ordering::Relaxed) {
+            HEAP.fetch_sub(l.size() as isize, std::sync::atomic::Ordering::Relaxed);
+        }
         std::alloc::System.dealloc(p, l)
     }
     unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, new: usize) -> *mut u8 {
-        HEAP.fetch_add(new, std::sync::atomic::Ordering::Relaxed);
-        HEAP.fetch_sub(l.size(), std::sync::atomic::Ordering::Relaxed);
+        if COUNT.load(std::sync::atomic::Ordering::Relaxed) {
+            counted(new, new as isize - l.size() as isize);
+        }
         std::alloc::System.realloc(p, l, new)
     }
 }
 #[global_allocator]
 static ALLOC: Counting = Counting;
 
-fn heap_mb() -> f64 {
-    HEAP.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1048576.0
+/// The counted heap in MB; `None` without `--heap`.
+fn heap_mb() -> Option<f64> {
+    COUNT.load(std::sync::atomic::Ordering::Relaxed).then(|| HEAP.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1048576.0)
 }
 
 #[path = "common/screen.rs"]
@@ -74,6 +115,96 @@ fn memory_mb() -> (f64, f64) {
     c.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
     unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c as *mut _ as *mut PROCESS_MEMORY_COUNTERS, c.cb) };
     (c.PrivateUsage as f64 / 1048576.0, c.WorkingSetSize as f64 / 1048576.0)
+}
+
+/// Where the private bytes are, for `--heap`: what the process heaps have committed and how
+/// much of that is live blocks (the rest is the heaps' slack: freed blocks not given back),
+/// and the private committed memory outside the heaps (stacks, the DIB, DLL data written
+/// to), from a walk of the heaps and of the address space. In MB.
+/// `HYPERPANE_MEMMAP=1` also prints every private allocation over 64 KB on stderr.
+struct MemoryMap {
+    heap_committed: f64,
+    heap_busy: f64,
+    private_committed: f64,
+}
+
+fn memory_map() -> MemoryMap {
+    use windows_sys::Win32::System::Memory::{GetProcessHeaps, HeapLock, HeapUnlock, HeapWalk, VirtualQuery, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_PRIVATE, PROCESS_HEAP_ENTRY};
+    // winnt.h (windows-sys has them under a feature of 30,000 other constants).
+    const PROCESS_HEAP_REGION: u32 = 1;
+    const PROCESS_HEAP_ENTRY_BUSY: u32 = 4;
+    const MB: f64 = 1048576.0;
+    let print = std::env::var_os("HYPERPANE_MEMMAP").is_some();
+    let mut heaps = [std::ptr::null_mut(); 64];
+    let n = (unsafe { GetProcessHeaps(64, heaps.as_mut_ptr()) } as usize).min(64);
+    let (mut committed, mut busy) = (0u64, 0u64);
+    for (i, &h) in heaps[..n].iter().enumerate() {
+        let (mut c, mut b, mut big) = (0u64, 0u64, 0u64);
+        // Busy blocks by the megabyte of address space they sit in: (count, bytes, sizes).
+        let mut by_mb: std::collections::BTreeMap<usize, (u32, u64, Vec<u32>)> = Default::default();
+        unsafe {
+            HeapLock(h);
+            let mut e: PROCESS_HEAP_ENTRY = std::mem::zeroed();
+            let mut region_end = 0usize;
+            while HeapWalk(h, &mut e) != 0 {
+                if e.wFlags & PROCESS_HEAP_REGION as u16 != 0 {
+                    c += e.Anonymous.Region.dwCommittedSize as u64;
+                    region_end = e.Anonymous.Region.lpLastBlock as usize;
+                } else if e.wFlags & PROCESS_HEAP_ENTRY_BUSY as u16 != 0 {
+                    b += e.cbData as u64 + e.cbOverhead as u64;
+                    let slot = by_mb.entry(e.lpData as usize >> 20).or_default();
+                    slot.0 += 1;
+                    slot.1 += e.cbData as u64;
+                    slot.2.push(e.cbData);
+                    // A block past its region is one the heap took straight from the system.
+                    if e.lpData as usize > region_end {
+                        big += e.cbData as u64;
+                    }
+                }
+            }
+            HeapUnlock(h);
+        }
+        if print && i == 0 {
+            for (mb, (n, bytes, sizes)) in &mut by_mb {
+                sizes.sort_unstable_by(|a, b| b.cmp(a));
+                let top: Vec<String> = sizes.iter().take(14).map(|s| s.to_string()).collect();
+                let small = sizes.iter().filter(|s| **s < 1024).count();
+                eprintln!("  at {:#x}00000: {n} busy blocks, {} KB; {small} under 1 KB; largest: {}", mb, *bytes / 1024, top.join(" "));
+            }
+        }
+        if print {
+            eprintln!("heap {i}: committed {:.3} MB, busy {:.3} MB, of it in blocks of their own {:.3} MB", c as f64 / MB, b as f64 / MB, big as f64 / MB);
+        }
+        committed += c + big;
+        busy += b;
+    }
+    // Private committed pages, allocation by allocation.
+    let mut total = 0u64;
+    let mut allocs: Vec<(usize, u64, u64)> = Vec::new();
+    let mut at = 0usize;
+    unsafe {
+        let mut m: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
+        while VirtualQuery(at as *const _, &mut m, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) != 0 {
+            if m.State == MEM_COMMIT && m.Type == MEM_PRIVATE {
+                total += m.RegionSize as u64;
+                match allocs.last_mut() {
+                    Some(a) if a.0 == m.AllocationBase as usize => a.1 += m.RegionSize as u64,
+                    _ => allocs.push((m.AllocationBase as usize, m.RegionSize as u64, 0)),
+                }
+            }
+            if let Some(a) = allocs.last_mut().filter(|a| a.0 == m.AllocationBase as usize) {
+                a.2 += m.RegionSize as u64;
+            }
+            at = m.BaseAddress as usize + m.RegionSize;
+        }
+    }
+    if print {
+        eprintln!("private committed {:.3} MB in {} allocations; those over 64 KB (base, committed KB, reserved KB):", total as f64 / MB, allocs.len());
+        for a in allocs.iter().filter(|a| a.1 >= 65536) {
+            eprintln!("  {:#014x} {:>7} {:>7}", a.0, a.1 / 1024, a.2 / 1024);
+        }
+    }
+    MemoryMap { heap_committed: committed as f64 / MB, heap_busy: busy as f64 / MB, private_committed: total as f64 / MB }
 }
 
 fn since_process_start_ms() -> f64 {
@@ -130,6 +261,12 @@ impl Json {
     fn num(&mut self, k: &str, v: f64) {
         self.sep();
         let _ = write!(self.0, "\"{k}\":{}", if v.is_finite() { format!("{:.3}", v).trim_end_matches('0').trim_end_matches('.').to_string() } else { "null".into() });
+    }
+    /// A number when there is one (the heap figures: only with `--heap`).
+    fn opt(&mut self, k: &str, v: Option<f64>) {
+        if let Some(v) = v {
+            self.num(k, v);
+        }
     }
     fn str(&mut self, k: &str, v: &str) {
         self.sep();
@@ -292,7 +429,13 @@ impl App for Bench {
                 let (private, ws) = memory_mb();
                 self.json.num("idle_private_mb", private);
                 self.json.num("idle_working_set_mb", ws);
-                self.json.num("idle_heap_mb", heap_mb());
+                self.json.opt("idle_heap_mb", heap_mb());
+                if heap_mb().is_some() {
+                    let m = memory_map();
+                    self.json.num("idle_heaps_committed_mb", m.heap_committed);
+                    self.json.num("idle_heaps_busy_mb", m.heap_busy);
+                    self.json.num("idle_private_outside_heaps_mb", m.private_committed - m.heap_committed);
+                }
                 self.json.num("idle_workers_live", hyperpane::pool::live() as f64);
                 // Caret at the end of the quantity field.
                 ui.focus(Some(self.ids.qty), false);
@@ -327,7 +470,16 @@ impl App for Bench {
             self.json.num("first_frame_ms", ms);
             self.json.num("first_render_ms", frame.render_ms);
             self.json.num("mem_first_frame_private_mb", memory_mb().0);
-            self.json.num("mem_first_frame_heap_mb", heap_mb());
+            self.json.opt("mem_first_frame_heap_mb", heap_mb());
+            if heap_mb().is_some() {
+                use std::sync::atomic::Ordering::Relaxed;
+                self.json.num("mem_first_frame_heap_peak_mb", PEAK.load(Relaxed) as f64 / 1048576.0);
+                if std::env::var_os("HYPERPANE_MEMMAP").is_some() {
+                    let n = BIG_N.load(Relaxed);
+                    let sizes: Vec<String> = BIG[..n.min(BIG.len())].iter().map(|s| (s.load(Relaxed) / 1024).to_string()).collect();
+                    eprintln!("{n} blocks of 32 KB or more from the tree to the first frame (KB): {}", sizes.join(" "));
+                }
+            }
             self.json.num("first_frame_threads", hyperpane::pool::last_threads() as f64);
             for (name, t) in platform::startup_marks() {
                 self.json.num(&format!("run_{name}_ms"), t);
@@ -358,6 +510,10 @@ fn arg<T: std::str::FromStr>(args: &[String], name: &str) -> Option<T> {
 
 fn main() {
     let main_ms = since_process_start_ms();
+    // `--heap`: before anything else allocates much (the arguments are read without a
+    // collection first), so the count starts at about what `main` starts with.
+    let heap = std::env::args_os().any(|a| a == "--heap");
+    COUNT.store(heap, std::sync::atomic::Ordering::Relaxed);
     let load = screen::Load::start();
     let args: Vec<String> = std::env::args().collect();
     let lines: usize = arg(&args, "--lines").unwrap_or(24);
@@ -373,6 +529,8 @@ fn main() {
     let (mem_fonts, heap_fonts) = (memory_mb().0, heap_mb());
     let (ui, ids, data) = screen::build(lines);
     let (mem_built, heap_built) = (memory_mb().0, heap_mb());
+    PEAK.store(HEAP.load(std::sync::atomic::Ordering::Relaxed), std::sync::atomic::Ordering::Relaxed);
+    BIG_N.store(0, std::sync::atomic::Ordering::Relaxed);
     let built_ms = t.elapsed().as_secs_f64() * 1000.0;
 
     let mut json = Json::default();
@@ -390,9 +548,12 @@ fn main() {
     json.num("mem_main_private_mb", mem_main);
     json.num("mem_fonts_private_mb", mem_fonts);
     json.num("mem_tree_private_mb", mem_built);
-    json.num("mem_main_heap_mb", heap_main);
-    json.num("mem_fonts_heap_mb", heap_fonts);
-    json.num("mem_tree_heap_mb", heap_built);
+    json.opt("mem_main_heap_mb", heap_main);
+    json.opt("mem_fonts_heap_mb", heap_fonts);
+    json.opt("mem_tree_heap_mb", heap_built);
+    if heap {
+        json.num("heap_counted", 1.0);
+    }
     json.num("node_bytes", std::mem::size_of::<hyperpane::widgets::Node>() as f64);
 
     let bar = platform::TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
