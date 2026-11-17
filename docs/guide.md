@@ -26,7 +26,7 @@ about 7 MB, ships as a 1.4–2 MB exe with no runtime to install, and puts a key
 screen in 0.6 ms. The same drawing code writes PDF.
 
 Not yet, if you need: **macOS or Linux** (Windows only today), **rich text editing** (styled runs, bidirectional text), or a whole window that
-redraws every frame at 4K (a GPU toolkit fits that better until GPU layers land). The
+redraws every frame at 4K (GPU layers move the heaviest views to the GPU one by one, while a GPU toolkit draws everything there). The
 [limits](#limits-and-pitfalls-today) section lists the rest.
 
 ## Set up
