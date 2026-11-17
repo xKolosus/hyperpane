@@ -105,6 +105,36 @@ pub struct GlyphBitmap {
     lcd: bool,
 }
 
+impl GlyphBitmap {
+    /// Where the bitmap's left column sits, in pixels from the glyph's origin (the pen x
+    /// rounded down; see [`glyph_bitmap`]).
+    pub fn left(&self) -> i32 {
+        self.left
+    }
+    /// Where the bitmap's top row sits, in pixels from the baseline (negative: above it).
+    pub fn top(&self) -> i32 {
+        self.top
+    }
+    pub fn width(&self) -> i32 {
+        self.w
+    }
+    pub fn height(&self) -> i32 {
+        self.h
+    }
+    /// Coverage per pixel (0..=255, rows top to bottom, `width() * height()` bytes), or per
+    /// pixel and colour channel (red, green, blue: three bytes a pixel) when [`is_lcd`](Self::is_lcd).
+    pub fn coverage(&self) -> &[u8] {
+        &self.cov
+    }
+    pub fn is_lcd(&self) -> bool {
+        self.lcd
+    }
+}
+
+/// Horizontal sub-pixel positions per pixel in the glyph cache: [`glyph_bitmap`]'s `sub` is
+/// `0..GLYPH_SUBPX`, the fraction of the pen x times this.
+pub const GLYPH_SUBPX: u32 = SUBPX as u32;
+
 /// Font, glyph, size × 64, sub-pixel offset | LCD bit, the text settings' bits.
 type GlyphKey = (Font, u16, u32, u8, u64);
 
@@ -317,6 +347,16 @@ fn glyph(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> Arc<GlyphBitmap> {
     // Rasterised outside the lock (two threads may both make it; the first in stays).
     let bm = Arc::new(rasterize(font, id, px, sub, lcd));
     GLYPHS.write().unwrap().get_or_insert_with(HashMap::new).entry(key).or_insert(bm).clone()
+}
+
+/// The cached bitmap of glyph `id` of `font` at `px` device pixels (the run's size times the
+/// scale), at horizontal sub-pixel offset `sub` (`0..GLYPH_SUBPX`), with sub-pixel colour
+/// coverage when `lcd` and this thread's [`TextRendering`] allows it. For other backends (a
+/// GPU glyph atlas) to put the very same pixels on screen as the CPU: draw it with its
+/// top-left at (pen x rounded down + `left()`, baseline rounded + `top()`), multiplying the
+/// text colour's alpha by each coverage value.
+pub fn glyph_bitmap(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> Arc<GlyphBitmap> {
+    glyph(font, id, px, sub.min(GLYPH_SUBPX as u8 - 1), lcd)
 }
 
 /// Cached pictures ([`Canvas::draw_cached`]): per (scope, key), what it was drawn for and
@@ -1397,6 +1437,25 @@ mod tests {
             }
         }
         (worst, over2)
+    }
+
+    #[test]
+    fn glyph_bitmaps_are_shared_with_other_backends() {
+        // The accessor hands out the same cached bitmap `draw_text` blits, with its
+        // placement and coverage: a GPU atlas built from it draws the CPU's pixels.
+        let f = crate::text::tests::sans();
+        let run = crate::text::shape(f, 14.0, "Hg");
+        let g = run.glyphs[0];
+        let before = glyph_cache_len();
+        let bm = glyph_bitmap(g.font, g.id, 14.0, 0, false);
+        assert!(bm.width() > 0 && bm.height() > 0 && !bm.is_lcd());
+        assert_eq!(bm.coverage().len(), (bm.width() * bm.height()) as usize);
+        assert!(bm.coverage().iter().any(|&c| c == 255), "a 14 px H has solid pixels");
+        assert!(bm.top() < 0 && bm.top() + bm.height() >= 0, "the H stands on the baseline: top {} height {}", bm.top(), bm.height());
+        assert!(glyph_cache_len() >= before + 1);
+        assert!(Arc::ptr_eq(&bm, &glyph(g.font, g.id, 14.0, 0, false)), "the same entry, not a copy");
+        // Out-of-range sub-pixel offsets clamp rather than make a new key.
+        assert!(Arc::ptr_eq(&glyph_bitmap(g.font, g.id, 14.0, 9, false), &glyph(g.font, g.id, 14.0, 3, false)));
     }
 
     #[test]
