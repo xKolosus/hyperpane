@@ -7,15 +7,21 @@
 //!   DirectWrite from font faces made from the same font bytes, so letters land where the CPU
 //!   puts them. Grayscale anti-aliasing (a layer may be transparent).
 //! - Clips are axis-aligned clips pushed and popped with `save`/`restore`.
+//! - Resources outlive the frame ([`Resources`]): one solid brush recoloured per draw, the
+//!   stroke style, a gradient brush per stop list, an image's bitmap in `Image::backend`;
+//!   a frame creates nothing it drew with the frame before.
 //! - [`render_offscreen`] draws a whole `Ui` into a bitmap and reads it back, so tests
 //!   compare it with the CPU's picture (on WARP, on any machine).
 
 use super::d3d11::GpuDevice;
 use crate::canvas::{Canvas, Color, Fill, Image, Path, PathEl, Rect, Transform};
+use crate::skia::ImageBackend;
 use crate::text::{Font, TextRun};
 use crate::widgets::Ui;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
+use windows::core::Interface;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
@@ -26,6 +32,57 @@ thread_local! {
     /// DirectWrite font faces made from our fonts' bytes, per font.
     static FACES: RefCell<HashMap<Font, Option<IDWriteFontFace>>> = RefCell::new(HashMap::new());
     static DWRITE: RefCell<Option<(IDWriteFactory5, IDWriteInMemoryFontFileLoader)>> = const { RefCell::new(None) };
+    /// The resources of the device drawn with last (a new device gets new ones).
+    static RESOURCES: RefCell<Option<Rc<Resources>>> = const { RefCell::new(None) };
+}
+
+/// Gradient brushes at most this many stop lists are kept; past it the cache starts over.
+const GRADIENT_CACHE_MAX: usize = 256;
+
+/// A stop list as a hashable key: offset bits and colour per stop.
+type StopsKey = Vec<(u32, u32)>;
+
+/// Direct2D objects that live as long as the device, not the frame. Microsoft's guidance:
+/// one solid brush with `SetColor`, stroke styles and gradient stop collections made once.
+struct Resources {
+    /// The device context these belong to (its interface pointer): a new device, new ones.
+    ctx: usize,
+    solid: ID2D1SolidColorBrush,
+    stroke: ID2D1StrokeStyle,
+    linear: RefCell<HashMap<StopsKey, ID2D1LinearGradientBrush>>,
+    radial: RefCell<HashMap<StopsKey, ID2D1RadialGradientBrush>>,
+}
+
+/// The device's identity, for caches keyed by device (a lost device gets a new context).
+fn device_id(dev: &GpuDevice) -> usize {
+    dev.d2d_context.as_raw() as usize
+}
+
+fn resources(dev: &GpuDevice) -> windows::core::Result<Rc<Resources>> {
+    let id = device_id(dev);
+    RESOURCES.with(|r| {
+        if let Some(res) = r.borrow().as_ref() {
+            if res.ctx == id {
+                return Ok(res.clone());
+            }
+        }
+        let props = D2D1_STROKE_STYLE_PROPERTIES1 { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_MITER, miterLimit: 4.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0, transformType: D2D1_STROKE_TRANSFORM_TYPE_NORMAL };
+        let stroke = unsafe { dev.d2d_factory.CreateStrokeStyle(&props, None) }?;
+        let solid = unsafe { dev.d2d_context.CreateSolidColorBrush(&color_f(Color::WHITE), None) }?;
+        let res = Rc::new(Resources { ctx: id, solid, stroke: stroke.into(), linear: RefCell::new(HashMap::new()), radial: RefCell::new(HashMap::new()) });
+        *r.borrow_mut() = Some(res.clone());
+        Ok(res)
+    })
+}
+
+/// Drops the cached device resources (tests of device loss; otherwise a new device replaces
+/// them on first use).
+pub fn clear_resources() {
+    RESOURCES.with(|r| *r.borrow_mut() = None);
+}
+
+fn stops_key(v: &[(f32, Color)]) -> StopsKey {
+    v.iter().map(|(o, c)| (o.to_bits(), u32::from_be_bytes([c.r, c.g, c.b, c.a]))).collect()
 }
 
 /// The DirectWrite face for one of our fonts: the same bytes and face index.
@@ -74,22 +131,20 @@ pub struct D2dCanvas<'a> {
     /// Per `save`: the transform, and how many clips were pushed since.
     stack: Vec<(Transform, usize)>,
     clips: usize,
-    stroke: ID2D1StrokeStyle,
-    /// Solid brushes made this frame, by colour (a flow field draws 2,000 lines in three).
-    solid: RefCell<HashMap<u32, ID2D1Brush>>,
+    res: Rc<Resources>,
+    device: usize,
 }
 
 impl<'a> D2dCanvas<'a> {
     /// `base` maps logical pixels to the target's pixels (the scale).
     pub fn new(dev: &'a GpuDevice, base: Transform) -> windows::core::Result<D2dCanvas<'a>> {
-        let props = D2D1_STROKE_STYLE_PROPERTIES1 { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_MITER, miterLimit: 4.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0, transformType: D2D1_STROKE_TRANSFORM_TYPE_NORMAL };
-        let stroke = unsafe { dev.d2d_factory.CreateStrokeStyle(&props, None) }?;
+        let res = resources(dev)?;
         unsafe {
             dev.d2d_context.SetTransform(&matrix(&base));
             dev.d2d_context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             dev.d2d_context.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         }
-        Ok(D2dCanvas { dc: &dev.d2d_context, factory: &dev.d2d_factory, ctm: base, stack: Vec::new(), clips: 0, stroke: stroke.into(), solid: RefCell::new(HashMap::new()) })
+        Ok(D2dCanvas { dc: &dev.d2d_context, factory: &dev.d2d_factory, ctm: base, stack: Vec::new(), clips: 0, res, device: device_id(dev) })
     }
 
     fn geometry(&self, p: &Path) -> Option<ID2D1PathGeometry> {
@@ -126,30 +181,62 @@ impl<'a> D2dCanvas<'a> {
         Some(g.into())
     }
 
+    /// The one solid brush, in this colour.
+    fn solid(&self, c: Color) -> ID2D1Brush {
+        unsafe { self.res.solid.SetColor(&color_f(c)) };
+        self.res.solid.clone().into()
+    }
+
+    fn stops(&self, v: &[(f32, Color)]) -> Option<ID2D1GradientStopCollection> {
+        let s: Vec<D2D1_GRADIENT_STOP> = v.iter().map(|(o, c)| D2D1_GRADIENT_STOP { position: *o, color: color_f(*c) }).collect();
+        let rt: &ID2D1RenderTarget = self.dc;
+        unsafe { rt.CreateGradientStopCollection(&s, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) }.ok()
+    }
+
+    /// A brush for `fill`: the solid brush recoloured, or the gradient brush kept for this
+    /// stop list, moved to where the fill wants it.
     fn brush(&self, fill: &Fill) -> Option<ID2D1Brush> {
-        let stops = |v: &Vec<(f32, Color)>| -> Option<ID2D1GradientStopCollection> {
-            let s: Vec<D2D1_GRADIENT_STOP> = v.iter().map(|(o, c)| D2D1_GRADIENT_STOP { position: *o, color: color_f(*c) }).collect();
-            let rt: &ID2D1RenderTarget = self.dc;
-            unsafe { rt.CreateGradientStopCollection(&s, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) }.ok()
-        };
         unsafe {
             match fill {
-                Fill::Solid(c) => {
-                    let key = u32::from_be_bytes([c.r, c.g, c.b, c.a]);
-                    if let Some(b) = self.solid.borrow().get(&key) {
-                        return Some(b.clone());
-                    }
-                    let b: ID2D1Brush = self.dc.CreateSolidColorBrush(&color_f(*c), None).ok()?.into();
-                    self.solid.borrow_mut().insert(key, b.clone());
-                    Some(b)
-                }
+                Fill::Solid(c) => Some(self.solid(*c)),
                 Fill::Linear { from, to, stops: st } => {
-                    let p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: from.0, Y: from.1 }, endPoint: Vector2 { X: to.0, Y: to.1 } };
-                    self.dc.CreateLinearGradientBrush(&p, None, &stops(st)?).ok().map(|b| b.into())
+                    let key = stops_key(st);
+                    let mut cache = self.res.linear.borrow_mut();
+                    if cache.len() >= GRADIENT_CACHE_MAX {
+                        cache.clear();
+                    }
+                    let b = match cache.get(&key) {
+                        Some(b) => b.clone(),
+                        None => {
+                            let p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: from.0, Y: from.1 }, endPoint: Vector2 { X: to.0, Y: to.1 } };
+                            let b = self.dc.CreateLinearGradientBrush(&p, None, &self.stops(st)?).ok()?;
+                            cache.insert(key, b.clone());
+                            b
+                        }
+                    };
+                    b.SetStartPoint(Vector2 { X: from.0, Y: from.1 });
+                    b.SetEndPoint(Vector2 { X: to.0, Y: to.1 });
+                    Some(b.into())
                 }
                 Fill::Radial { center, radius, stops: st } => {
-                    let p = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: Vector2 { X: center.0, Y: center.1 }, gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 }, radiusX: *radius, radiusY: *radius };
-                    self.dc.CreateRadialGradientBrush(&p, None, &stops(st)?).ok().map(|b| b.into())
+                    let key = stops_key(st);
+                    let mut cache = self.res.radial.borrow_mut();
+                    if cache.len() >= GRADIENT_CACHE_MAX {
+                        cache.clear();
+                    }
+                    let b = match cache.get(&key) {
+                        Some(b) => b.clone(),
+                        None => {
+                            let p = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: Vector2 { X: center.0, Y: center.1 }, gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 }, radiusX: *radius, radiusY: *radius };
+                            let b = self.dc.CreateRadialGradientBrush(&p, None, &self.stops(st)?).ok()?;
+                            cache.insert(key, b.clone());
+                            b
+                        }
+                    };
+                    b.SetCenter(Vector2 { X: center.0, Y: center.1 });
+                    b.SetRadiusX(*radius);
+                    b.SetRadiusY(*radius);
+                    Some(b.into())
                 }
             }
         }
@@ -190,22 +277,19 @@ impl Canvas for D2dCanvas<'_> {
 
     // Direct calls for the shapes drawn most (no path geometry to build each time).
     fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, color: Color, width: f32) {
-        if let Some(b) = self.brush(&Fill::Solid(color)) {
-            unsafe { self.dc.DrawLine(Vector2 { X: x0, Y: y0 }, Vector2 { X: x1, Y: y1 }, &b, width, &self.stroke) };
-        }
+        let b = self.solid(color);
+        unsafe { self.dc.DrawLine(Vector2 { X: x0, Y: y0 }, Vector2 { X: x1, Y: y1 }, &b, width, &self.res.stroke) };
     }
 
     fn fill_rect(&mut self, r: Rect, color: Color) {
-        if let Some(b) = self.brush(&Fill::Solid(color)) {
-            unsafe { self.dc.FillRectangle(&D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }, &b) };
-        }
+        let b = self.solid(color);
+        unsafe { self.dc.FillRectangle(&D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }, &b) };
     }
 
     fn fill_round_rect(&mut self, r: Rect, radius: f32, color: Color) {
-        if let Some(b) = self.brush(&Fill::Solid(color)) {
-            let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }, radiusX: radius, radiusY: radius };
-            unsafe { self.dc.FillRoundedRectangle(&rr, &b) };
-        }
+        let b = self.solid(color);
+        let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }, radiusX: radius, radiusY: radius };
+        unsafe { self.dc.FillRoundedRectangle(&rr, &b) };
     }
 
     fn fill_path(&mut self, path: &Path, color: Color) {
@@ -226,17 +310,17 @@ impl Canvas for D2dCanvas<'_> {
         // A single segment: a line, no geometry.
         if let [PathEl::Move(x0, y0), PathEl::Line(x1, y1)] = path.els[..] {
             if let Some(b) = self.brush(fill) {
-                unsafe { self.dc.DrawLine(Vector2 { X: x0, Y: y0 }, Vector2 { X: x1, Y: y1 }, &b, width, &self.stroke) };
+                unsafe { self.dc.DrawLine(Vector2 { X: x0, Y: y0 }, Vector2 { X: x1, Y: y1 }, &b, width, &self.res.stroke) };
             }
             return;
         }
         if let (Some(g), Some(b)) = (self.geometry(path), self.brush(fill)) {
-            unsafe { self.dc.DrawGeometry(&g, &b, width, &self.stroke) };
+            unsafe { self.dc.DrawGeometry(&g, &b, width, &self.res.stroke) };
         }
     }
 
     fn draw_text(&mut self, run: &TextRun, x: f32, baseline: f32, color: Color) {
-        let Some(brush) = self.brush(&Fill::Solid(color)) else { return };
+        let brush = self.solid(color);
         // One DirectWrite run per font (fallback fonts are their own faces); every glyph
         // placed by its offset from the run's origin, as our shaping put it.
         let mut i = 0;
@@ -272,16 +356,24 @@ impl Canvas for D2dCanvas<'_> {
         if image.width == 0 || image.height == 0 {
             return;
         }
-        // Premultiplied BGRA, as Direct2D wants.
-        let px: Vec<u8> = image.rgba.chunks_exact(4).flat_map(|s| {
-            let a = s[3] as u32;
-            [(s[2] as u32 * a / 255) as u8, (s[1] as u32 * a / 255) as u8, (s[0] as u32 * a / 255) as u8, s[3]]
-        }).collect();
-        let props = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_NONE, colorContext: std::mem::ManuallyDrop::new(None) };
-        if let Ok(bm) = unsafe { self.dc.CreateBitmap(D2D_SIZE_U { width: image.width, height: image.height }, Some(px.as_ptr() as *const _), image.width * 4, &props) } {
-            let r = D2D_RECT_F { left: dest.x, top: dest.y, right: dest.right(), bottom: dest.bottom() };
-            unsafe { self.dc.DrawBitmap(&bm, Some(&r), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None) };
+        // The bitmap is kept with the image, per device: uploaded once, not per draw.
+        let mut slot = image.backend.borrow_mut();
+        let cache = slot.get_or_insert_with(|| Box::new(ImageBackend::default())).downcast_mut::<ImageBackend>();
+        let Some(cache) = cache else { return };
+        let fresh = cache.gpu.as_ref().and_then(|g| g.downcast_ref::<(usize, ID2D1Bitmap1)>()).is_some_and(|(d, _)| *d == self.device);
+        if !fresh {
+            // Premultiplied BGRA, as Direct2D wants.
+            let px: Vec<u8> = image.rgba.chunks_exact(4).flat_map(|s| {
+                let a = s[3] as u32;
+                [(s[2] as u32 * a / 255) as u8, (s[1] as u32 * a / 255) as u8, (s[0] as u32 * a / 255) as u8, s[3]]
+            }).collect();
+            let props = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_NONE, colorContext: std::mem::ManuallyDrop::new(None) };
+            let Ok(bm) = (unsafe { self.dc.CreateBitmap(D2D_SIZE_U { width: image.width, height: image.height }, Some(px.as_ptr() as *const _), image.width * 4, &props) }) else { return };
+            cache.gpu = Some(Box::new((self.device, bm)));
         }
+        let Some((_, bm)) = cache.gpu.as_ref().and_then(|g| g.downcast_ref::<(usize, ID2D1Bitmap1)>()) else { return };
+        let r = D2D_RECT_F { left: dest.x, top: dest.y, right: dest.right(), bottom: dest.bottom() };
+        unsafe { self.dc.DrawBitmap(bm, Some(&r), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None) };
     }
 }
 

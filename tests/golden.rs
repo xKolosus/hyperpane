@@ -679,6 +679,31 @@ fn cached_pictures_match_direct_drawing_and_follow_their_key() {
     assert_eq!(draws.get(), before + 1);
 }
 
+/// Two nodes may use the same cache key: each keeps its own picture (keys are scoped by
+/// the paint node), and a removed node's pictures go with it.
+#[test]
+fn cached_pictures_are_per_node_and_go_with_the_node() {
+    use hyperpane::skia::{clear_layer_cache, layer_cache_size};
+    use std::rc::Rc;
+    clear_layer_cache();
+    let mut ui = Ui::new(screen::theme());
+    let row = ui.row(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+    let mut ids = Vec::new();
+    for hue in [0x2F5BD3u32, 0xFF5A6E] {
+        ids.push(ui.custom(row, Rc::new(move |c: &mut dyn Canvas, r: Rect| c.draw_cached(7, r, &|c, r| c.fill_rect(r, Color::hex(hue)))), Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0))));
+    }
+    let (_, pm) = render_offscreen(&mut ui, 200, 100, 1.0);
+    let px = |x: u32, y: u32| {
+        let i = ((y * 200 + x) * 4) as usize;
+        (pm.data()[i], pm.data()[i + 1], pm.data()[i + 2])
+    };
+    assert_eq!(px(50, 50), (0x2F, 0x5B, 0xD3), "the first node's own picture");
+    assert_eq!(px(150, 50), (0xFF, 0x5A, 0x6E), "the second node's, not the first's");
+    assert_eq!(layer_cache_size().0, 2);
+    ui.remove(ids[0]);
+    assert_eq!(layer_cache_size().0, 1, "a removed node's pictures go with it");
+}
+
 #[path = "../examples/common/trading.rs"]
 mod trading;
 

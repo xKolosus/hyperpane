@@ -961,6 +961,9 @@ impl Ui {
             if let Kind::Choice(c) = &node.kind {
                 popups.extend(c.popup);
             }
+            if matches!(node.kind, Kind::Paint(_)) {
+                crate::skia::forget_cache_scope(n as u64);
+            }
             node.kind = Kind::Column;
             node.parent = None;
             node.visible = false;
@@ -1159,7 +1162,12 @@ impl Ui {
             let cx = crate::layers::Context { covered, ..self.layer_cx };
             let gpu_drawn = self.gpu_pending.borrow().contains(&id);
             let t = self.tracks.entry(id).or_default();
-            // On the GPU it is judged by what the CPU would pay (see `Track::cpu_ms`).
+            // On the GPU it is judged by what the CPU would pay (see `Track::cpu_ms`): a
+            // scratch draw ([`Ui::estimate_gpu_costs`]) or a frozen frame measures it anew.
+            let on_gpu = matches!(t.state, crate::layers::LayerState::Gpu | crate::layers::LayerState::Frozen);
+            if let (true, Some(&measured)) = (on_gpu, drawn.get(&id)) {
+                t.estimated(measured);
+            }
             let ms = if t.state == crate::layers::LayerState::Gpu { gpu_drawn.then_some(t.cpu_ms) } else { drawn.get(&id).copied() };
             let was = t.state;
             t.push(ms);
@@ -1170,6 +1178,31 @@ impl Ui {
                 self.nodes[id].dirty = true;
                 self.damage.push(r);
             }
+        }
+    }
+
+    /// Measures again what each GPU node drawn this frame would cost the CPU, when it is
+    /// due ([`crate::layers::ESTIMATE_EVERY`] drawn frames since the last time): the node is
+    /// drawn into a scratch bitmap of its device size, timed, and the time goes to the
+    /// policy with this frame ([`Ui::end_frame`]). So a node that got cheaper comes back
+    /// to the CPU; before, its cost was frozen at promotion. The window calls it after the
+    /// CPU frame, before `end_frame`.
+    pub fn estimate_gpu_costs(&self, scale: f32) {
+        let pending = self.gpu_pending.borrow();
+        for (&id, t) in &self.tracks {
+            if !t.needs_estimate() || !pending.contains(&id) || !self.nodes[id].visible {
+                continue;
+            }
+            let r = self.nodes[id].rect;
+            let (w, h) = (((r.w * scale).ceil() as u32).max(1), ((r.h * scale).ceil() as u32).max(1));
+            let Some(mut pm) = tiny_skia::Pixmap::new(w, h) else { continue };
+            let base = crate::canvas::Transform::translate(-r.x * scale, -r.y * scale).then(&crate::canvas::Transform::scale(scale, scale));
+            let t0 = std::time::Instant::now();
+            {
+                let mut c = crate::skia::SkiaCanvas::new(pm.as_mut(), base, false);
+                self.paint_gpu(id, &mut c);
+            }
+            *self.paint_ms.borrow_mut().entry(id).or_insert(0.0) += t0.elapsed().as_secs_f32() * 1000.0;
         }
     }
 
@@ -1201,7 +1234,9 @@ impl Ui {
             let content = n.rect.inset(s.pad[0], s.pad[1], s.pad[2], s.pad[3]);
             c.save();
             c.clip_rect(n.rect);
+            c.cache_scope(id as u64);
             p(c, content);
+            c.cache_scope(0);
             c.restore();
         }
     }
@@ -2411,7 +2446,9 @@ impl Ui {
                 c.clip_rect(r);
                 // Timed for the layer policy: what this node costs the CPU each frame.
                 let t = std::time::Instant::now();
+                c.cache_scope(id as u64);
                 p(c, content);
+                c.cache_scope(0);
                 *self.paint_ms.borrow_mut().entry(id).or_insert(0.0) += t.elapsed().as_secs_f32() * 1000.0;
                 c.restore();
             }
