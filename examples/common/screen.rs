@@ -108,6 +108,60 @@ pub const DARK: Palette = Palette {
     dialog_border: Some(Color::hex(0x3A3F47)),
 };
 
+/// What the rest of the machine was doing while a benchmark ran, for its row: CPU time
+/// used by other processes as a share of all cores' time (`GetSystemTimes` less this
+/// process's own `GetProcessTimes`). A row taken under a compile says so.
+pub struct Load {
+    idle: u64,
+    busy: u64,
+    own: u64,
+}
+
+#[cfg(windows)]
+fn system_times() -> (u64, u64, u64) {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, GetSystemTimes};
+    let ft = |f: FILETIME| (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64;
+    unsafe {
+        let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut idle, mut kernel, mut user) = (z, z, z);
+        GetSystemTimes(&mut idle, &mut kernel, &mut user);
+        let (mut c, mut e, mut pk, mut pu) = (z, z, z, z);
+        GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut pk, &mut pu);
+        // Kernel time includes idle time.
+        (ft(idle), ft(kernel) + ft(user) - ft(idle), ft(pk) + ft(pu))
+    }
+}
+
+#[cfg(not(windows))]
+fn system_times() -> (u64, u64, u64) {
+    (0, 0, 0)
+}
+
+impl Load {
+    pub fn start() -> Load {
+        let (idle, busy, own) = system_times();
+        Load { idle, busy, own }
+    }
+
+    /// Other processes' share of all cores since `start`, in percent (0 when unknown).
+    pub fn other_pct(&self) -> f64 {
+        let (idle, busy, own) = system_times();
+        let (idle, busy, own) = (idle.saturating_sub(self.idle), busy.saturating_sub(self.busy), own.saturating_sub(self.own));
+        let all = idle + busy;
+        if all == 0 {
+            return 0.0;
+        }
+        busy.saturating_sub(own) as f64 / all as f64 * 100.0
+    }
+
+    /// `"load_pct":x.x,"threads":n` for a bench row: the other load, and the raster threads
+    /// the library uses on this machine.
+    pub fn fields(&self) -> String {
+        format!("\"load_pct\":{:.1},\"threads\":{}", self.other_pct(), hyperpane::pool::threads())
+    }
+}
+
 /// The layer policy's view of every paint node, as a JSON array for the benches: its name
 /// (or id), where the policy puts it (Cpu, Wanting = would move to the GPU), its median CPU
 /// ms and how many of the last 60 frames drew it.

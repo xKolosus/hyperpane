@@ -333,9 +333,9 @@ impl Win {
                 RECT { left, top, right, bottom }
             })
             .collect();
-        for r in dev {
-            self.render(r);
-            unsafe { InvalidateRect(self.hwnd, &r, 0) };
+        self.render(&dev);
+        for r in &dev {
+            unsafe { InvalidateRect(self.hwnd, r, 0) };
         }
         self.render_ms += t.elapsed().as_secs_f64() * 1000.0;
         // Each paint node's cost this frame, for the layer policy; a GPU node's CPU cost is
@@ -350,13 +350,15 @@ impl Win {
         self.sync_ime();
     }
 
-    fn render(&mut self, r: RECT) {
-        let (rw, rh) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
-        self.rects += 1;
-        self.pixels += (rw * rh) as u64;
+    /// Renders this frame's damaged rectangles into the DIB: directly when small, in tiles
+    /// on every core when large (`skia::render_rects`).
+    fn render(&mut self, rects: &[RECT]) {
+        let dev: Vec<(i32, i32, i32, i32)> = rects.iter().map(|r| (r.left, r.top, r.right, r.bottom)).collect();
+        self.rects += dev.len();
+        self.pixels += dev.iter().map(|r| ((r.2 - r.0).max(0) as u64) * ((r.3 - r.1).max(0) as u64)).sum::<u64>();
         // The DIB is not part of `self`'s borrows: it belongs to GDI.
         let dib = unsafe { std::slice::from_raw_parts_mut(self.bits, (self.w * self.h * 4) as usize) };
-        crate::skia::render_rect(&self.ui, dib, self.w as u32, self.h as u32, (r.left, r.top, r.right, r.bottom), self.scale, true, &mut self.scratch);
+        crate::skia::render_rects(&self.ui, dib, self.w as u32, self.h as u32, &dev, self.scale, true, &mut self.scratch);
     }
 
     /// The IME is on only while a text field has the focus.

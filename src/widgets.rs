@@ -1186,6 +1186,12 @@ impl Ui {
         }
     }
 
+    /// Adds to a paint node's CPU cost this frame: a rasterising thread's share of its
+    /// pixels (`skia::render_rects`), on top of what its closure took to record.
+    pub(crate) fn add_paint_ms(&self, id: Id, ms: f32) {
+        *self.paint_ms.borrow_mut().entry(id).or_insert(0.0) += ms;
+    }
+
     /// Measures again what each GPU node drawn this frame would cost the CPU, when it is
     /// due ([`crate::layers::ESTIMATE_EVERY`] drawn frames since the last time): the node is
     /// drawn into a scratch bitmap of its device size, timed, and the time goes to the

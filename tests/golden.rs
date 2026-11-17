@@ -286,6 +286,17 @@ fn repaint_damage(ui: &mut Ui, pm: &mut tiny_skia::Pixmap) -> usize {
     hyperpane::skia::repaint_damage(ui, pm, 1.0).0
 }
 
+/// Pixels of the partly repainted `pm` that differ from the full repaint `full` by more
+/// than `LEFTOVER`; when there are any, both pictures go to `target/golden/<name>.partial.*`.
+fn leftovers(name: &str, pm: &tiny_skia::Pixmap, full: &tiny_skia::Pixmap) -> usize {
+    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).count();
+    if bad > 0 {
+        write_png(&root().join(format!("target/golden/{name}.partial.actual.png")), pm.width(), pm.height(), pm.data());
+        write_png(&root().join(format!("target/golden/{name}.partial.full.png")), full.width(), full.height(), full.data());
+    }
+    bad
+}
+
 /// After every step, the partly repainted picture must equal a full repaint: anything drawn
 /// outside a node's damaged rectangle (focus rings, shadows) would be left behind on screen.
 /// A pixel left behind differs from a full repaint by far more than `LEFTOVER` (a focus ring
@@ -455,8 +466,8 @@ fn patient_monitor_in_alarm_and_its_sweep_matches_a_full_repaint() {
     repaint_damage(&mut ui, &mut pm);
     assert!(data.borrow().hr > 120.0, "in alarm: {}", data.borrow().hr);
     let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
-    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).count();
-    assert_eq!(bad, 0, "the sweep left {bad} pixels behind");
+    let bad = leftovers("monitor", &pm, &full);
+    assert_eq!(bad, 0, "the sweep left {bad} pixels behind (target/golden/monitor.partial.*.png)");
     check("monitor", &full);
 }
 
@@ -526,8 +537,8 @@ fn motion_lab_after_two_seconds_and_frames_repaint_cleanly() {
         repaint_damage(&mut ui, &mut pm);
     }
     let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
-    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).count();
-    assert_eq!(bad, 0, "{bad} pixels left behind after 120 frames");
+    let bad = leftovers("motion", &pm, &full);
+    assert_eq!(bad, 0, "{bad} pixels left behind after 120 frames (target/golden/motion.partial.*.png)");
     check("motion", &full);
 }
 
@@ -571,7 +582,7 @@ fn labels_too_long_for_their_box_end_with_an_ellipsis() {
 /// next to grayscale; the picture tests otherwise keep the fixed default (grayscale), so they
 /// are the same on every machine whatever its settings.
 #[test]
-fn subpixel_text_has_coloured_edges_and_a_change_clears_the_glyph_cache() {
+fn subpixel_text_has_coloured_edges_and_a_change_draws_new_glyphs() {
     use hyperpane::skia::{glyph_cache_len, set_text_rendering, Subpixel, TextRendering};
     let f = screen::fonts();
     let build = || {
@@ -585,8 +596,10 @@ fn subpixel_text_has_coloured_edges_and_a_change_clears_the_glyph_cache() {
     };
     let _ = render_offscreen(&mut build(), 330, 110, 1.0);
     assert!(glyph_cache_len() > 0);
+    // The glyph cache is shared by every rasterising thread and keyed by the settings, so
+    // glyphs drawn the old way are never reused; a change drops them (its count cannot be
+    // asserted here: other tests draw on their threads meanwhile).
     set_text_rendering(TextRendering { subpixel: Subpixel::Rgb, ..TextRendering::default() });
-    assert_eq!(glyph_cache_len(), 0, "glyphs drawn the old way are dropped");
     let mut ui = build();
     let (_, pm) = render_offscreen(&mut ui, 330, 110, 1.0);
     // Sub-pixel coverage: some text pixels are coloured (red and blue differ).

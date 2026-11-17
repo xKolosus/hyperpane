@@ -14,7 +14,7 @@ mod motion;
 mod screen;
 
 use hyperpane::platform::{App, Ctx, FrameStats, Options, TitleBar, WindowMode};
-use hyperpane::skia::{render_offscreen, render_rect, repaint_damage};
+use hyperpane::skia::{render_offscreen, render_rect, render_rects, repaint_damage};
 use hyperpane::widgets::{Ui, UiEvent};
 use std::cell::RefCell;
 use std::io::Write as _;
@@ -36,6 +36,7 @@ fn append(file: &str, line: &str) {
 }
 
 fn bench() {
+    let load = screen::Load::start();
     let mut fields = vec!["\"bench\":\"hyperpane-motion 1\"".to_string(), format!("\"commit\":\"{}\"", env!("HYPERPANE_COMMIT"))];
     for (w, h, s, name) in [(1366u32, 768u32, 1.0f32, "1366x768"), (1920, 1080, 1.0, "1920x1080"), (3840, 2160, 2.0, "3840x2160_200pct")] {
         let (mut ui, ids, state) = motion::build();
@@ -56,24 +57,29 @@ fn bench() {
         let (m, p95, mx) = stats(&ms[5..]);
         fields.push(format!("\"{name}_layers\":{}", screen::layer_summary(&ui)));
         fields.push(format!("\"{name}_frame_median_ms\":{m:.2},\"{name}_frame_p95_ms\":{p95:.2},\"{name}_frame_max_ms\":{mx:.2},\"{name}_pixels\":{px}"));
-        if w == 1366 {
-            // Each panel alone: its rectangle repainted, 60 times.
-            let mut scratch = Vec::new();
-            let names = ["easing", "flow", "bars", "gauges", "curves", "interference"];
-            for (k, &id) in ids.panels.iter().enumerate() {
-                let r = ui.nodes[id].rect;
-                let dev = (r.x as i32, r.y as i32, r.right().ceil() as i32, r.bottom().ceil() as i32);
-                let mut v = Vec::new();
-                for _ in 0..60 {
-                    state.borrow_mut().step(1.0 / 60.0);
-                    let t = Instant::now();
-                    render_rect(&ui, pm.data_mut(), w, h, dev, 1.0, false, &mut scratch);
-                    v.push(t.elapsed().as_secs_f64() * 1000.0);
-                }
-                fields.push(format!("\"panel_{}_ms\":{:.3}", names[k], stats(&v[5..]).0));
+        // Each panel alone: its rectangle repainted, 60 times, on one thread (`render_rect`:
+        // the cost of its drawing) and as the window repaints it (`render_rects`: in bands
+        // on every core when large).
+        let mut scratch = Vec::new();
+        let names = ["easing", "flow", "bars", "gauges", "curves", "interference"];
+        for (k, &id) in ids.panels.iter().enumerate() {
+            let r = ui.nodes[id].rect;
+            let dev = ((r.x * s) as i32, (r.y * s) as i32, (r.right() * s).ceil() as i32, (r.bottom() * s).ceil() as i32);
+            let (mut one, mut all) = (Vec::new(), Vec::new());
+            for _ in 0..60 {
+                state.borrow_mut().step(1.0 / 60.0);
+                let t = Instant::now();
+                render_rect(&ui, pm.data_mut(), w, h, dev, s, false, &mut scratch);
+                one.push(t.elapsed().as_secs_f64() * 1000.0);
+                let t = Instant::now();
+                render_rects(&ui, pm.data_mut(), w, h, &[dev], s, false, &mut scratch);
+                all.push(t.elapsed().as_secs_f64() * 1000.0);
             }
+            let prefix = if w == 1366 { String::new() } else { format!("{name}_") };
+            fields.push(format!("\"{prefix}panel_{}_ms\":{:.3},\"{prefix}panel_{}_bands_ms\":{:.3}", names[k], stats(&one[5..]).0, names[k], stats(&all[5..]).0));
         }
     }
+    fields.push(load.fields());
     append("out/motion.jsonl", &format!("{{{}}}", fields.join(",")));
 }
 
