@@ -7,6 +7,8 @@
 //!   DirectWrite from font faces made from the same font bytes, so letters land where the CPU
 //!   puts them. Grayscale anti-aliasing (a layer may be transparent).
 //! - Clips are axis-aligned clips pushed and popped with `save`/`restore`.
+//! - A run of solid rectangles (a grid of cells) is one `DrawSpriteBatch` call, not one
+//!   `FillRectangle` each ([`SPRITE_BATCH_MIN`]); other primitives are still one call each.
 //! - Resources outlive the frame ([`Resources`]): one solid brush recoloured per draw, the
 //!   stroke style, a gradient brush per stop list, an image's bitmap in `Image::backend`;
 //!   a frame creates nothing it drew with the frame before.
@@ -51,6 +53,31 @@ struct Resources {
     stroke: ID2D1StrokeStyle,
     linear: RefCell<HashMap<StopsKey, ID2D1LinearGradientBrush>>,
     radial: RefCell<HashMap<StopsKey, ID2D1RadialGradientBrush>>,
+    /// Sprite batching (Windows 10's `ID2D1DeviceContext3`); `None` on older Windows.
+    sprites: Option<Sprites>,
+}
+
+/// A run of solid rectangles as one `DrawSpriteBatch` call: a 1x1 white bitmap, each sprite
+/// its destination rectangle and colour.
+struct Sprites {
+    dc: ID2D1DeviceContext3,
+    batch: ID2D1SpriteBatch,
+    white: ID2D1Bitmap1,
+}
+
+/// Consecutive solid `fill_rect`s this many or more become one sprite batch; fewer are
+/// drawn one by one with `FillRectangle` (anti-aliased at fractional edges, which sprites
+/// are not: a run this long is a grid of cells, where a hard edge is the right edge).
+pub const SPRITE_BATCH_MIN: usize = 16;
+
+thread_local! {
+    /// Rectangles drawn through sprite batches, and the batches, since the start.
+    static SPRITE_STATS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// (rectangles drawn as sprites, sprite batch calls) so far on this thread.
+pub fn sprite_stats() -> (u64, u64) {
+    SPRITE_STATS.with(|s| s.get())
 }
 
 /// The device's identity, for caches keyed by device (a lost device gets a new context).
@@ -69,7 +96,14 @@ fn resources(dev: &GpuDevice) -> windows::core::Result<Rc<Resources>> {
         let props = D2D1_STROKE_STYLE_PROPERTIES1 { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_MITER, miterLimit: 4.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0, transformType: D2D1_STROKE_TRANSFORM_TYPE_NORMAL };
         let stroke = unsafe { dev.d2d_factory.CreateStrokeStyle(&props, None) }?;
         let solid = unsafe { dev.d2d_context.CreateSolidColorBrush(&color_f(Color::WHITE), None) }?;
-        let res = Rc::new(Resources { ctx: id, solid, stroke: stroke.into(), linear: RefCell::new(HashMap::new()), radial: RefCell::new(HashMap::new()) });
+        let sprites = dev.d2d_context.cast::<ID2D1DeviceContext3>().ok().and_then(|dc| {
+            let batch = unsafe { dc.CreateSpriteBatch() }.ok()?;
+            let props = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_NONE, colorContext: std::mem::ManuallyDrop::new(None) };
+            let px = [255u8; 4];
+            let white = unsafe { dev.d2d_context.CreateBitmap(D2D_SIZE_U { width: 1, height: 1 }, Some(px.as_ptr() as *const _), 4, &props) }.ok()?;
+            Some(Sprites { dc, batch, white })
+        });
+        let res = Rc::new(Resources { ctx: id, solid, stroke: stroke.into(), linear: RefCell::new(HashMap::new()), radial: RefCell::new(HashMap::new()), sprites });
         *r.borrow_mut() = Some(res.clone());
         Ok(res)
     })
@@ -133,6 +167,9 @@ pub struct D2dCanvas<'a> {
     clips: usize,
     res: Rc<Resources>,
     device: usize,
+    /// Solid rectangles not drawn yet: a run becomes one sprite batch ([`SPRITE_BATCH_MIN`]).
+    /// Anything else drawn, or a transform or clip change, flushes them first (order kept).
+    pending: Vec<(Rect, Color)>,
 }
 
 impl<'a> D2dCanvas<'a> {
@@ -144,9 +181,55 @@ impl<'a> D2dCanvas<'a> {
             dev.d2d_context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             dev.d2d_context.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         }
-        Ok(D2dCanvas { dc: &dev.d2d_context, factory: &dev.d2d_factory, ctm: base, stack: Vec::new(), clips: 0, res, device: device_id(dev) })
+        Ok(D2dCanvas { dc: &dev.d2d_context, factory: &dev.d2d_factory, ctm: base, stack: Vec::new(), clips: 0, res, device: device_id(dev), pending: Vec::new() })
     }
 
+    /// Draws the pending rectangles: as one sprite batch when there are enough and the
+    /// device context can, else one `FillRectangle` each.
+    fn flush(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.pending);
+        let n = pending.len();
+        if n >= SPRITE_BATCH_MIN {
+            if let Some(s) = &self.res.sprites {
+                let rects: Vec<D2D_RECT_F> = pending.iter().map(|(r, _)| D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }).collect();
+                let colors: Vec<D2D1_COLOR_F> = pending.iter().map(|(_, c)| color_f(*c)).collect();
+                let src = D2D_RECT_U { left: 0, top: 0, right: 1, bottom: 1 };
+                let ok = unsafe {
+                    s.batch.Clear();
+                    // Stride 0: one source rectangle (the whole white texel) for every sprite.
+                    s.batch.AddSprites(n as u32, rects.as_ptr(), Some(&src), Some(colors.as_ptr()), None, std::mem::size_of::<D2D_RECT_F>() as u32, 0, std::mem::size_of::<D2D1_COLOR_F>() as u32, 0).is_ok()
+                };
+                if ok {
+                    unsafe { s.dc.DrawSpriteBatch(&s.batch, 0, n as u32, &s.white, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_SPRITE_OPTIONS_NONE) };
+                    SPRITE_STATS.with(|st| {
+                        let (a, b) = st.get();
+                        st.set((a + n as u64, b + 1));
+                    });
+                    self.pending = pending;
+                    self.pending.clear();
+                    return;
+                }
+            }
+        }
+        for (r, c) in &pending {
+            let b = self.solid(*c);
+            unsafe { self.dc.FillRectangle(&D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }, &b) };
+        }
+        self.pending = pending;
+        self.pending.clear();
+    }
+}
+
+impl Drop for D2dCanvas<'_> {
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
+impl D2dCanvas<'_> {
     fn geometry(&self, p: &Path) -> Option<ID2D1PathGeometry> {
         let g = unsafe { self.factory.CreatePathGeometry() }.ok()?;
         let sink = unsafe { g.Open() }.ok()?;
@@ -249,11 +332,13 @@ impl Canvas for D2dCanvas<'_> {
     }
 
     fn save(&mut self) {
+        self.flush();
         self.stack.push((self.ctm, self.clips));
         self.clips = 0;
     }
 
     fn restore(&mut self) {
+        self.flush();
         for _ in 0..self.clips {
             unsafe { self.dc.PopAxisAlignedClip() };
         }
@@ -265,11 +350,13 @@ impl Canvas for D2dCanvas<'_> {
     }
 
     fn concat(&mut self, t: &Transform) {
+        self.flush();
         self.ctm = self.ctm.then(t);
         unsafe { self.dc.SetTransform(&matrix(&self.ctm)) };
     }
 
     fn clip_rect(&mut self, r: Rect) {
+        self.flush();
         let rect = D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() };
         unsafe { self.dc.PushAxisAlignedClip(&rect, D2D1_ANTIALIAS_MODE_ALIASED) };
         self.clips += 1;
@@ -277,16 +364,21 @@ impl Canvas for D2dCanvas<'_> {
 
     // Direct calls for the shapes drawn most (no path geometry to build each time).
     fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, color: Color, width: f32) {
+        self.flush();
         let b = self.solid(color);
         unsafe { self.dc.DrawLine(Vector2 { X: x0, Y: y0 }, Vector2 { X: x1, Y: y1 }, &b, width, &self.res.stroke) };
     }
 
     fn fill_rect(&mut self, r: Rect, color: Color) {
-        let b = self.solid(color);
-        unsafe { self.dc.FillRectangle(&D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }, &b) };
+        // Kept until something else is drawn: a run becomes one sprite batch.
+        self.pending.push((r, color));
+        if self.pending.len() >= 4096 {
+            self.flush();
+        }
     }
 
     fn fill_round_rect(&mut self, r: Rect, radius: f32, color: Color) {
+        self.flush();
         let b = self.solid(color);
         let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }, radiusX: radius, radiusY: radius };
         unsafe { self.dc.FillRoundedRectangle(&rr, &b) };
@@ -301,12 +393,14 @@ impl Canvas for D2dCanvas<'_> {
     }
 
     fn fill_path_with(&mut self, path: &Path, fill: &Fill) {
+        self.flush();
         if let (Some(g), Some(b)) = (self.geometry(path), self.brush(fill)) {
             unsafe { self.dc.FillGeometry(&g, &b, None) };
         }
     }
 
     fn stroke_path_with(&mut self, path: &Path, fill: &Fill, width: f32) {
+        self.flush();
         // A single segment: a line, no geometry.
         if let [PathEl::Move(x0, y0), PathEl::Line(x1, y1)] = path.els[..] {
             if let Some(b) = self.brush(fill) {
@@ -320,6 +414,7 @@ impl Canvas for D2dCanvas<'_> {
     }
 
     fn draw_text(&mut self, run: &TextRun, x: f32, baseline: f32, color: Color) {
+        self.flush();
         let brush = self.solid(color);
         // One DirectWrite run per font (fallback fonts are their own faces); every glyph
         // placed by its offset from the run's origin, as our shaping put it.
@@ -353,6 +448,7 @@ impl Canvas for D2dCanvas<'_> {
     }
 
     fn draw_image(&mut self, image: &Image, dest: Rect) {
+        self.flush();
         if image.width == 0 || image.height == 0 {
             return;
         }

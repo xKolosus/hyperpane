@@ -19,7 +19,7 @@ use std::time::Instant;
 use rustybuzz::ttf_parser::{GlyphId, OutlineBuilder};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::{Arc, RwLock};
 use tiny_skia as sk;
 
 /// Horizontal sub-pixel positions per pixel in the glyph cache.
@@ -79,6 +79,17 @@ pub fn set_text_rendering(r: TextRendering) {
     }
 }
 
+/// The same for a rasterising thread replaying the window's recording: its settings, and
+/// the shared cache kept (its keys carry the settings).
+pub(crate) fn set_text_rendering_local(r: TextRendering) {
+    RENDERING.with(|c| c.set(r));
+}
+
+/// The settings as cache-key bits.
+fn rendering_bits(r: &TextRendering) -> u64 {
+    (r.hinting as u64) | (r.subpixel as u64) << 2 | ((r.contrast.clamp(0.0, 1.0) * 1000.0) as u64) << 4 | ((r.hint_max_px.clamp(0.0, 4096.0) * 4.0) as u64) << 24
+}
+
 /// How text is rasterised on this thread.
 pub fn text_rendering() -> TextRendering {
     RENDERING.with(|c| c.get())
@@ -94,18 +105,25 @@ pub struct GlyphBitmap {
     lcd: bool,
 }
 
-type GlyphKey = (Font, u16, u32, u8);
+/// Font, glyph, size × 64, sub-pixel offset | LCD bit, the text settings' bits.
+type GlyphKey = (Font, u16, u32, u8, u64);
+
+/// Glyph bitmaps, shared by every rasterising thread (a bitmap is read-only once made; the
+/// key carries everything it depends on, so threads with different settings never collide).
+static GLYPHS: RwLock<Option<HashMap<GlyphKey, Arc<GlyphBitmap>>>> = RwLock::new(None);
 
 thread_local! {
-    static GLYPHS: RefCell<HashMap<GlyphKey, Rc<GlyphBitmap>>> = RefCell::new(HashMap::new());
-    /// skrifa's outlines per font, and hinting instances per (font, size, LCD).
+    /// skrifa's outlines per font, and hinting instances per (font, size, LCD): per thread,
+    /// so no lock is held while a glyph is hinted.
     static OUTLINES: RefCell<HashMap<Font, skrifa::OutlineGlyphCollection<'static>>> = RefCell::new(HashMap::new());
     static HINTERS: RefCell<HashMap<(Font, u32, bool), Option<skrifa::outline::HintingInstance>>> = RefCell::new(HashMap::new());
 }
 
 /// Drop every cached glyph bitmap (after a DPI or text-rendering change).
 pub fn clear_glyph_cache() {
-    GLYPHS.with(|g| g.borrow_mut().clear());
+    if let Some(g) = GLYPHS.write().unwrap().as_mut() {
+        g.clear();
+    }
 }
 
 /// A skrifa pen building a tiny-skia path: pixels, y down, shifted by (ox, oy).
@@ -170,7 +188,7 @@ fn hinted_outline(font: Font, id: u16, px: f32, lcd: bool, sx: f32, ox: f32, oy:
 }
 
 pub fn glyph_cache_len() -> usize {
-    GLYPHS.with(|g| g.borrow().len())
+    GLYPHS.read().unwrap().as_ref().map_or(0, |g| g.len())
 }
 
 struct Outline<'p> {
@@ -291,17 +309,80 @@ fn rasterize(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> GlyphBitmap {
     GlyphBitmap { left, top, w, h, cov, lcd: true }
 }
 
-fn glyph(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> Rc<GlyphBitmap> {
-    let key = (font, id, (px * 64.0).round() as u32, sub | (lcd as u8) << 7);
-    GLYPHS.with(|g| g.borrow_mut().entry(key).or_insert_with(|| Rc::new(rasterize(font, id, px, sub, lcd))).clone())
+fn glyph(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> Arc<GlyphBitmap> {
+    let key = (font, id, (px * 64.0).round() as u32, sub | (lcd as u8) << 7, rendering_bits(&text_rendering()));
+    if let Some(g) = GLYPHS.read().unwrap().as_ref().and_then(|g| g.get(&key)) {
+        return g.clone();
+    }
+    // Rasterised outside the lock (two threads may both make it; the first in stays).
+    let bm = Arc::new(rasterize(font, id, px, sub, lcd));
+    GLYPHS.write().unwrap().get_or_insert_with(HashMap::new).entry(key).or_insert(bm).clone()
 }
 
 /// Cached pictures ([`Canvas::draw_cached`]): per (scope, key), what it was drawn for and
 /// the pixels. The scope is the paint node's id ([`Canvas::cache_scope`]), so two nodes
-/// using the same key never draw each other's picture.
+/// using the same key never draw each other's picture. The window's thread owns it; a
+/// recording hands tiles the pictures they copy.
 type LayerMeta = (u32, u32, i32, i32, u32, bool);
 thread_local! {
-    static LAYERS: RefCell<HashMap<(u64, u64), (LayerMeta, sk::Pixmap)>> = RefCell::new(HashMap::new());
+    static LAYERS: RefCell<HashMap<(u64, u64), (LayerMeta, Arc<sk::Pixmap>)>> = RefCell::new(HashMap::new());
+}
+
+/// The picture `draw` makes for `draw_cached(key, r)` under `ctm`, drawn now if the cache
+/// has no fresh one, with the device position to copy it to; `Ok(None)` when it lies outside
+/// `clip`; `Err` when it cannot be cached (rotated or skewed: the caller draws it directly).
+#[allow(clippy::type_complexity)]
+pub(crate) fn cached_picture(scope: u64, key: u64, r: Rect, t: Transform, clip: Rect, swap: bool, draw: &dyn Fn(&mut dyn Canvas, Rect)) -> Result<Option<(Arc<sk::Pixmap>, i32, i32)>, ()> {
+    let key = (scope, key);
+    if !t.is_axis_aligned() || t.sx <= 0.0 || t.sy <= 0.0 {
+        return Err(());
+    }
+    let dev = t.map_rect(&r);
+    if dev.intersect(&clip).is_none() {
+        return Ok(None);
+    }
+    let (x0, y0) = (dev.x.floor() as i32, dev.y.floor() as i32);
+    let (w, h) = (((dev.right().ceil() as i32) - x0).max(1) as u32, ((dev.bottom().ceil() as i32) - y0).max(1) as u32);
+    // What the pixels depend on: size, the fractional position, scale, channel order.
+    let meta: LayerMeta = (w, h, ((dev.x - x0 as f32) * 64.0) as i32, ((dev.y - y0 as f32) * 64.0) as i32, t.sx.to_bits(), swap);
+    if let Some(pm) = LAYERS.with(|l| l.borrow().get(&key).filter(|e| e.0 == meta).map(|e| e.1.clone())) {
+        return Ok(Some((pm, x0, y0)));
+    }
+    let Some(mut pm) = sk::Pixmap::new(w, h) else { return Err(()) };
+    {
+        let base = Transform { tx: t.tx - x0 as f32, ty: t.ty - y0 as f32, ..t };
+        let mut c = SkiaCanvas::new(pm.as_mut(), base, swap);
+        c.lcd_ok = false;
+        c.scope = scope;
+        draw(&mut c, r);
+    }
+    let pm = Arc::new(pm);
+    LAYERS.with(|l| l.borrow_mut().insert(key, (meta, pm.clone())));
+    Ok(Some((pm, x0, y0)))
+}
+
+/// The image as a premultiplied pixmap in the target's channel order, made on first use and
+/// kept with the image.
+pub(crate) fn image_pixmap(image: &Image, swap: bool) -> Option<Arc<sk::Pixmap>> {
+    if image.width == 0 || image.height == 0 {
+        return None;
+    }
+    let mut slot = image.backend.borrow_mut();
+    let cache = slot.get_or_insert_with(|| Box::new(ImageBackend::default())).downcast_mut::<ImageBackend>()?;
+    if let Some((s, pm)) = cache.cpu.as_ref() {
+        if *s == swap {
+            return Some(pm.clone());
+        }
+    }
+    let mut pm = sk::Pixmap::new(image.width, image.height)?;
+    for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(image.rgba.chunks_exact(4)) {
+        let a = s[3] as u32;
+        let (r, g, b) = ((s[0] as u32 * a / 255) as u8, (s[1] as u32 * a / 255) as u8, (s[2] as u32 * a / 255) as u8);
+        d.copy_from_slice(&if swap { [b, g, r, s[3]] } else { [r, g, b, s[3]] });
+    }
+    let pm = Arc::new(pm);
+    cache.cpu = Some((swap, pm.clone()));
+    Some(pm)
 }
 
 /// Drops every cached picture (memory, or after a theme change the keys do not cover).
@@ -327,7 +408,7 @@ pub fn layer_cache_size() -> (usize, usize) {
 /// (boxed: this module knows no GPU types). Both are built on first draw.
 #[derive(Default)]
 pub(crate) struct ImageBackend {
-    pub cpu: Option<(bool, sk::Pixmap)>,
+    pub cpu: Option<(bool, Arc<sk::Pixmap>)>,
     #[cfg_attr(not(all(windows, feature = "gpu")), allow(dead_code))]
     pub gpu: Option<Box<dyn std::any::Any>>,
 }
@@ -351,7 +432,19 @@ fn sk_path(p: &Path) -> Option<sk::Path> {
 }
 
 /// Device-pixel clip: x0, y0, x1, y1.
-type Clip = (i32, i32, i32, i32);
+pub(crate) type Clip = (i32, i32, i32, i32);
+
+pub(crate) fn clip_rect_f(c: Clip) -> Rect {
+    Rect::new(c.0 as f32, c.1 as f32, (c.2 - c.0) as f32, (c.3 - c.1) as f32)
+}
+
+/// `c` intersected with `r` under `ctm`, rounded to whole device pixels (the one rounding
+/// every canvas and recording uses).
+pub(crate) fn clip_with(c: Clip, ctm: &Transform, r: Rect) -> Clip {
+    let d = ctm.map_rect(&r);
+    let n = (c.0.max(d.x.round() as i32), c.1.max(d.y.round() as i32), c.2.min(d.right().round() as i32), c.3.min(d.bottom().round() as i32));
+    (n.0, n.1, n.2.max(n.0), n.3.max(n.1))
+}
 
 pub struct SkiaCanvas<'a> {
     pix: sk::PixmapMut<'a>,
@@ -413,8 +506,7 @@ impl<'a> SkiaCanvas<'a> {
     }
 
     fn clip_rect_f(&self) -> Rect {
-        let c = self.clip;
-        Rect::new(c.0 as f32, c.1 as f32, (c.2 - c.0) as f32, (c.3 - c.1) as f32)
+        clip_rect_f(self.clip)
     }
 
     /// Draws a primitive with device bounds `dev` through `draw(target, transform)`: on the
@@ -440,6 +532,24 @@ impl<'a> SkiaCanvas<'a> {
             self.blit_premul(&scratch, rw as i32, rh as i32, rx, ry);
         }
         self.scratch = scratch;
+    }
+
+    /// Draws a premultiplied pixmap (the target's channel order) scaled into `dest`.
+    pub(crate) fn draw_pixmap(&mut self, pm: &sk::Pixmap, dest: Rect) {
+        let dev = self.ctm.map_rect(&dest);
+        if dev.inset(-1.0, -1.0, -1.0, -1.0).intersect(&self.clip_rect_f()).is_none() {
+            return;
+        }
+        // tiny-skia applies the fill transform (the ctm) to the shader too, so the pattern
+        // only maps image pixels into `dest`.
+        let t = Transform::translate(dest.x, dest.y).then(&Transform::scale(dest.w / pm.width() as f32, dest.h / pm.height() as f32));
+        let paint = sk::Paint {
+            shader: sk::Pattern::new(pm.as_ref(), sk::SpreadMode::Pad, sk::FilterQuality::Bilinear, 1.0, sk_transform(&t)),
+            anti_alias: true,
+            ..sk::Paint::default()
+        };
+        let Some(r) = sk::Rect::from_xywh(dest.x, dest.y, dest.w, dest.h) else { return };
+        self.draw_in_clip(&dev, |pm, t| pm.fill_rect(r, &paint, t, None));
     }
 
     fn blit(&mut self, bm: &GlyphBitmap, ox: i32, oy: i32, c: Color) {
@@ -499,8 +609,19 @@ impl<'a> SkiaCanvas<'a> {
     }
 }
 
-/// Strokes this wide or narrower (device pixels) are drawn by [`SkiaCanvas::thin_line`].
-const THIN_LINE_MAX: f32 = 2.0;
+/// Straight strokes this wide or narrower (device pixels) are drawn by
+/// [`SkiaCanvas::thin_line`] rather than tiny-skia's stroker. Up to 8: a 1.4-px flow line is
+/// 2.8 px at 200 %, a 3-px needle 6; wider strokes are few and rarely straight.
+const THIN_LINE_MAX: f32 = 8.0;
+
+/// Whether `stroke_path` draws this path under `ctm` with its own segment fast path
+/// (separate `Move`, `Line` pairs, uniform width up to [`THIN_LINE_MAX`]) rather than
+/// tiny-skia's stroker.
+pub(crate) fn thin_segments_ok(ctm: &Transform, path: &Path, width: f32) -> bool {
+    let uniform = ctm.is_axis_aligned() && (ctm.sx.abs() - ctm.sy.abs()).abs() < 1e-4;
+    let w = width * ctm.sx.abs();
+    uniform && w > 0.0 && w <= THIN_LINE_MAX && path.els.len() % 2 == 0 && path.els.chunks_exact(2).all(|p| matches!(p, [PathEl::Move(..), PathEl::Line(..)]))
+}
 
 /// A colour as premultiplied bytes in the target's channel order, each 0..255.
 fn premul(c: Color, swap: bool) -> [u32; 4] {
@@ -553,18 +674,18 @@ impl SkiaCanvas<'_> {
         // Columns: the left and right edge pixels and their coverage (0..=256), the inner run.
         let (left, right) = (l >> 8, r >> 8);
         let one_col = left == (r - 1) >> 8;
-        let cols: Vec<(i32, u32)> = if one_col {
-            vec![(left, (r - l) as u32)]
+        // (A fixed pair, not a Vec: 5,000 rects a frame must not allocate.)
+        let mut cols = [(i32::MIN, 0u32); 2];
+        if one_col {
+            cols[0] = (left, (r - l) as u32);
         } else {
-            let mut v = Vec::with_capacity(2);
             if l & 0xFF != 0 {
-                v.push((left, (256 - (l & 0xFF)) as u32));
+                cols[0] = (left, (256 - (l & 0xFF)) as u32);
             }
             if r & 0xFF != 0 {
-                v.push((right, (r & 0xFF) as u32));
+                cols[1] = (right, (r & 0xFF) as u32);
             }
-            v
-        };
+        }
         let inner_x0 = if one_col || l & 0xFF == 0 { left } else { left + 1 };
         let inner_x1 = if one_col { left } else { right };
         let (ix0, ix1) = (inner_x0.max(cx0), inner_x1.min(cx1));
@@ -585,7 +706,7 @@ impl SkiaCanvas<'_> {
                 }
             }
             for &(x, h) in &cols {
-                if x >= cx0 && x < cx1 {
+                if h != 0 && x >= cx0 && x < cx1 {
                     blend(&mut line[x as usize * 4..][..4], &s, (va * h) >> 8);
                 }
             }
@@ -701,14 +822,10 @@ impl SkiaCanvas<'_> {
     /// grid, tick marks) through [`SkiaCanvas::thin_line`]. False when it is not such a
     /// path, or too wide: the caller strokes it with tiny-skia.
     fn thin_segments(&mut self, path: &Path, color: Color, width: f32, round: bool) -> bool {
-        let Some(w) = self.uniform_width(width) else { return false };
-        if w > THIN_LINE_MAX || path.els.len() % 2 != 0 {
+        if !thin_segments_ok(&self.ctm, path, width) {
             return false;
         }
-        let ok = path.els.chunks_exact(2).all(|p| matches!(p, [PathEl::Move(..), PathEl::Line(..)]));
-        if !ok {
-            return false;
-        }
+        let w = self.uniform_width(width).unwrap_or(0.0);
         for p in path.els.chunks_exact(2) {
             if let [PathEl::Move(x0, y0), PathEl::Line(x1, y1)] = *p {
                 let (a, b) = (self.ctm.apply(x0, y0), self.ctm.apply(x1, y1));
@@ -735,7 +852,7 @@ impl SkiaCanvas<'_> {
 
     /// Source-over copy of a premultiplied pixmap (same channel order) at device (ox, oy),
     /// inside the clip.
-    fn blit_pixmap(&mut self, src: &sk::Pixmap, ox: i32, oy: i32) {
+    pub(crate) fn blit_pixmap(&mut self, src: &sk::Pixmap, ox: i32, oy: i32) {
         self.blit_premul(src.data(), src.width() as i32, src.height() as i32, ox, oy);
     }
 
@@ -781,37 +898,12 @@ impl Canvas for SkiaCanvas<'_> {
     }
 
     fn draw_cached(&mut self, key: u64, r: Rect, draw: &dyn Fn(&mut dyn Canvas, Rect)) {
-        let key = (self.scope, key);
-        let t = self.ctm;
-        // Rotated or skewed: no cache, draw it.
-        if !t.is_axis_aligned() || t.sx <= 0.0 || t.sy <= 0.0 {
-            return draw(self, r);
+        match cached_picture(self.scope, key, r, self.ctm, self.clip_rect_f(), self.swap, draw) {
+            Ok(Some((pm, x0, y0))) => self.blit_pixmap(&pm, x0, y0),
+            Ok(None) => {}
+            // Rotated or skewed: no cache, draw it.
+            Err(()) => draw(self, r),
         }
-        let dev = t.map_rect(&r);
-        if dev.intersect(&self.clip_rect_f()).is_none() {
-            return;
-        }
-        let (x0, y0) = (dev.x.floor() as i32, dev.y.floor() as i32);
-        let (w, h) = (((dev.right().ceil() as i32) - x0).max(1) as u32, ((dev.bottom().ceil() as i32) - y0).max(1) as u32);
-        // What the pixels depend on: size, the fractional position, scale, channel order.
-        let meta: LayerMeta = (w, h, ((dev.x - x0 as f32) * 64.0) as i32, ((dev.y - y0 as f32) * 64.0) as i32, t.sx.to_bits(), self.swap);
-        let fresh = LAYERS.with(|l| l.borrow().get(&key).is_some_and(|e| e.0 == meta));
-        if !fresh {
-            let Some(mut pm) = sk::Pixmap::new(w, h) else { return draw(self, r) };
-            {
-                let base = Transform { tx: t.tx - x0 as f32, ty: t.ty - y0 as f32, ..t };
-                let mut c = SkiaCanvas::new(pm.as_mut(), base, self.swap);
-                c.lcd_ok = false;
-                c.scope = self.scope;
-                draw(&mut c, r);
-            }
-            LAYERS.with(|l| l.borrow_mut().insert(key, (meta, pm)));
-        }
-        LAYERS.with(|l| {
-            let l = l.borrow();
-            let pm = &l.get(&key).unwrap().1;
-            self.blit_pixmap(pm, x0, y0);
-        });
     }
 
     fn save(&mut self) {
@@ -830,10 +922,7 @@ impl Canvas for SkiaCanvas<'_> {
     }
 
     fn clip_rect(&mut self, r: Rect) {
-        let d = self.ctm.map_rect(&r);
-        let c = self.clip;
-        let n = (c.0.max(d.x.round() as i32), c.1.max(d.y.round() as i32), c.2.min(d.right().round() as i32), c.3.min(d.bottom().round() as i32));
-        self.clip = (n.0, n.1, n.2.max(n.0), n.3.max(n.1));
+        self.clip = clip_with(self.clip, &self.ctm, r);
     }
 
     fn visible(&self) -> Option<Rect> {
@@ -928,36 +1017,13 @@ impl Canvas for SkiaCanvas<'_> {
     }
 
     fn draw_image(&mut self, image: &Image, dest: Rect) {
-        if image.width == 0 || image.height == 0 {
-            return;
-        }
         let dev = self.ctm.map_rect(&dest);
         if dev.inset(-1.0, -1.0, -1.0, -1.0).intersect(&self.clip_rect_f()).is_none() {
             return;
         }
-        let mut slot = image.backend.borrow_mut();
-        let Some(cache) = slot.get_or_insert_with(|| Box::new(ImageBackend::default())).downcast_mut::<ImageBackend>() else { return };
-        let fresh = cache.cpu.as_ref().is_some_and(|(s, _)| *s == self.swap);
-        if !fresh {
-            let Some(mut pm) = sk::Pixmap::new(image.width, image.height) else { return };
-            for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(image.rgba.chunks_exact(4)) {
-                let a = s[3] as u32;
-                let (r, g, b) = ((s[0] as u32 * a / 255) as u8, (s[1] as u32 * a / 255) as u8, (s[2] as u32 * a / 255) as u8);
-                d.copy_from_slice(&if self.swap { [b, g, r, s[3]] } else { [r, g, b, s[3]] });
-            }
-            cache.cpu = Some((self.swap, pm));
+        if let Some(pm) = image_pixmap(image, self.swap) {
+            self.draw_pixmap(&pm, dest);
         }
-        let pm = &cache.cpu.as_ref().unwrap().1;
-        // tiny-skia applies the fill transform (the ctm) to the shader too, so the pattern
-        // only maps image pixels into `dest`.
-        let t = Transform::translate(dest.x, dest.y).then(&Transform::scale(dest.w / image.width as f32, dest.h / image.height as f32));
-        let paint = sk::Paint {
-            shader: sk::Pattern::new(pm.as_ref(), sk::SpreadMode::Pad, sk::FilterQuality::Bilinear, 1.0, sk_transform(&t)),
-            anti_alias: true,
-            ..sk::Paint::default()
-        };
-        let Some(r) = sk::Rect::from_xywh(dest.x, dest.y, dest.w, dest.h) else { return };
-        self.draw_in_clip(&dev, |pm, t| pm.fill_rect(r, &paint, t, None));
     }
 }
 
@@ -1015,6 +1081,161 @@ pub fn render_rect(ui: &Ui, target: &mut [u8], w: u32, h: u32, rect: (i32, i32, 
     }
 }
 
+/// Damage this large (device pixels, all rectangles together) is recorded and rasterised in
+/// tiles on the pool; smaller damage (a keystroke, a caret, a hover) is drawn directly, as
+/// the recording would cost more than it saves.
+pub const PARALLEL_MIN_PX: u64 = 160_000;
+
+/// A target's pixels handed to the tiles: each writes only its own rows and columns.
+struct Target(*mut u8, usize);
+unsafe impl Send for Target {}
+unsafe impl Sync for Target {}
+
+/// Splits a device rectangle into `n` bands of whole rows, the full width of the rectangle.
+///
+/// Bands, not square tiles: tiny-skia clips a path's edges to the target before rounding
+/// them to 1/64 px, and an edge cut by a *vertical* boundary near its end gets a slope error
+/// (its remaining rise may be a fraction of a pixel) that moves it by whole pixels along a
+/// near-horizontal stretch: a 2-px trace differed by 3/16 of its colour from a direct
+/// render. A horizontal cut keeps the rise exact and errs by 1/64 px at most, which is the
+/// variance a partial repaint already has.
+fn bands(rect: (i32, i32, i32, i32), n: usize) -> Vec<(i32, i32, i32, i32)> {
+    let (l, t, r, b) = rect;
+    let n = n.clamp(1, (b - t).max(1) as usize) as i32;
+    (0..n).map(|i| (l, t + (b - t) * i / n, r, t + (b - t) * (i + 1) / n)).collect()
+}
+
+/// Rows a band is drawn with above and below itself, then cut off. A damage rectangle is
+/// padded a pixel the same way (`device_rect`): tiny-skia anti-aliases a stroke that
+/// touches the target's edge differently.
+const APRON: i32 = 2;
+
+/// Paints several device rectangles of a `w`×`h` target, each as [`render_rect`] would, but
+/// large damage is recorded once per rectangle ([`crate::record`]) and rasterised in bands on
+/// every core ([`crate::pool`]). The pixels are those of a direct repaint: a band makes the
+/// same drawing calls into a smaller target (what a partial repaint already is), and a path
+/// crossing a band boundary is rasterised whole, once, and copied into the bands, because
+/// tiny-skia's anti-aliasing shifts where a cut path's edge lands. Each paint node's
+/// rasterising time, summed over bands and cores and divided by the cores (its share of the wall time), is added to its cost for the layer
+/// policy.
+#[allow(clippy::too_many_arguments)]
+pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i32, i32, i32)], scale: f32, swap_rb: bool, scratch: &mut Vec<u8>) {
+    use crate::record::{replay, Recorder, Slot};
+    let area: u64 = rects.iter().map(|r| ((r.2 - r.0).max(0) as u64) * ((r.3 - r.1).max(0) as u64)).sum();
+    let threads = crate::pool::threads();
+    if threads == 1 || area < PARALLEL_MIN_PX {
+        for &r in rects {
+            render_rect(ui, target, w, h, r, scale, swap_rb, scratch);
+        }
+        return;
+    }
+    // `HYPERPANE_TRACE=1`: one line per frame on stderr with where the time went.
+    let trace = std::env::var_os("HYPERPANE_TRACE").is_some();
+    let t_start = Instant::now();
+    // Record each rectangle (the app's paint closures run here, once, as before), split it
+    // into bands, and find the path commands that cross a band boundary.
+    let mut recordings = Vec::with_capacity(rects.len());
+    let mut rasters: Vec<Vec<Slot>> = Vec::with_capacity(rects.len());
+    let mut band_jobs: Vec<(usize, (i32, i32, i32, i32))> = Vec::new();
+    let mut path_jobs: Vec<(usize, usize, f32)> = Vec::new();
+    for &(l, t, r, b) in rects {
+        let (rw, rh) = ((r - l).max(0) as u32, (b - t).max(0) as u32);
+        if rw == 0 || rh == 0 {
+            continue;
+        }
+        let region = Rect::new(l as f32 / scale, t as f32 / scale, rw as f32 / scale, rh as f32 / scale);
+        let mut rec = Recorder::new(Transform::scale(scale, scale), (l, t, r, b), swap_rb);
+        ui.paint(&mut rec, region);
+        let rec = rec.finish();
+        // About six bands per thread, none under 48 rows: enough to balance a dear panel,
+        // not so many that replaying the list per band costs more than it saves.
+        let n = (rh as usize / 48).clamp(1, threads * 6);
+        let bands = bands((l, t, r, b), n);
+        let k = recordings.len();
+        let band_of = |y: f32| ((y - t as f32) * n as f32 / rh as f32).floor().clamp(0.0, n as f32 - 1.0) as usize;
+        let mut slots = Vec::with_capacity(rec.ops.len());
+        for (i, op) in rec.ops.iter().enumerate() {
+            let crossing = op.path && band_of(op.bounds.y) != band_of(op.bounds.bottom());
+            slots.push(Slot::new(crossing));
+            if crossing {
+                path_jobs.push((k, i, op.bounds.area()));
+            }
+        }
+        rasters.push(slots);
+        recordings.push(rec);
+        band_jobs.extend(bands.into_iter().map(|band| (k, band)));
+    }
+    let t_recorded = Instant::now();
+    // One run: the crossing paths first, the biggest first (a big path is the frame's longest
+    // job, so it starts at once), then the bands; a band that reaches a path still being
+    // rasterised waits for it, one not started yet it makes itself.
+    path_jobs.sort_by(|a, b| b.2.total_cmp(&a.2));
+    let n_paths = path_jobs.len();
+    let (n_ops, n_bands) = (recordings.iter().map(|r| r.ops.len()).sum::<usize>(), band_jobs.len());
+    let recordings = Arc::new(recordings);
+    let rasters = Arc::new(rasters);
+    let times: Arc<std::sync::Mutex<Vec<(u64, f32)>>> = Arc::default();
+    let out = Arc::new(Target(target.as_mut_ptr(), target.len()));
+    let (recs, ras, tms, jobs, paths) = (recordings.clone(), rasters.clone(), times.clone(), Arc::new(band_jobs), Arc::new(path_jobs));
+    crate::pool::run(n_paths + jobs.len(), move |i| {
+        thread_local! {
+            static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+        }
+        if i < n_paths {
+            let (k, i, _) = paths[i];
+            let rec = &recs[k];
+            set_text_rendering_local(rec.text);
+            let t0 = Instant::now();
+            let op = &rec.ops[i];
+            ras[k][i].get_or_make(op, swap_rb);
+            if op.node != 0 {
+                tms.lock().unwrap().push((op.node, t0.elapsed().as_secs_f32() * 1000.0));
+            }
+            return;
+        }
+        let (k, (l, t, r, b)) = jobs[i - n_paths];
+        let rec = &recs[k];
+        set_text_rendering_local(rec.text);
+        let (at, ab) = ((t - APRON).max(0), (b + APRON).min(h as i32));
+        let (aw, ah) = ((r - l) as u32, (ab - at) as u32);
+        let (tw, th) = ((r - l) as u32, (b - t) as u32);
+        let mut node_ms = Vec::new();
+        SCRATCH.with(|s| {
+            let mut s = s.borrow_mut();
+            s.clear();
+            s.resize((aw * ah * 4) as usize, 0);
+            {
+                let pm = sk::PixmapMut::from_bytes(&mut s, aw, ah).expect("band");
+                let base = Transform::translate(-l as f32, -at as f32).then(&Transform::scale(scale, scale));
+                let mut c = SkiaCanvas::new(pm, base, swap_rb);
+                replay(rec, &ras[k], swap_rb, &mut c, Rect::new(l as f32, at as f32, aw as f32, ah as f32), &mut node_ms);
+            }
+            let (stride, row) = (w as usize * 4, tw as usize * 4);
+            let oy = (t - at) as usize;
+            for y in 0..th as usize {
+                let d = (t as usize + y) * stride + l as usize * 4;
+                debug_assert!(d + row <= out.1);
+                // Bands are disjoint: no other thread writes these bytes.
+                unsafe { std::ptr::copy_nonoverlapping(s.as_ptr().add((oy + y) * row), out.0.add(d), row) };
+            }
+        });
+        if !node_ms.is_empty() {
+            tms.lock().unwrap().extend(node_ms);
+        }
+    });
+    // A node's rasterising time ran on `threads` cores at once, so its share of the frame's
+    // wall time (what the budget is about, and what a GPU layer would save) is the sum over
+    // the cores divided by the cores; its recording time, on this thread, counts whole.
+    for (id, ms) in times.lock().unwrap().drain(..) {
+        ui.add_paint_ms(id as usize, ms / threads as f32);
+    }
+    if trace {
+        let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
+        eprintln!("render_rects: {area} px, {n_ops} ops, {n_paths} whole paths, {n_bands} bands on {threads} threads: record {:.2} ms, raster {:.2} ms", ms(t_start, t_recorded), ms(t_recorded, Instant::now()));
+    }
+}
+
+
 /// Lays the tree out, takes its damage, merges it and repaints only that into `pm`, exactly as
 /// the window does (for headless benchmarks and tests). Returns (rectangles, pixels).
 pub fn repaint_damage(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize, u64) {
@@ -1024,16 +1245,15 @@ pub fn repaint_damage(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize, u
 }
 
 fn repaint_damage_inner(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize, u64) {
+    thread_local! {
+        static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    }
     ui.layout();
     let damage = crate::damage::merge(ui.take_damage(), crate::damage::MAX_RECTS);
     let (w, h) = (pm.width(), pm.height());
-    let mut scratch = Vec::new();
-    let mut px = 0u64;
-    for r in &damage {
-        let dev = device_rect(r, scale, w as i32, h as i32);
-        px += ((dev.2 - dev.0).max(0) * (dev.3 - dev.1).max(0)) as u64;
-        render_rect(ui, pm.data_mut(), w, h, dev, scale, false, &mut scratch);
-    }
+    let rects: Vec<(i32, i32, i32, i32)> = damage.iter().map(|r| device_rect(r, scale, w as i32, h as i32)).collect();
+    let px = rects.iter().map(|dev| ((dev.2 - dev.0).max(0) * (dev.3 - dev.1).max(0)) as u64).sum();
+    SCRATCH.with(|s| render_rects(ui, pm.data_mut(), w, h, &rects, scale, false, &mut s.borrow_mut()));
     (damage.len(), px)
 }
 

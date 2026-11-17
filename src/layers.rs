@@ -187,6 +187,15 @@ pub fn decide(t: &mut Track, hint: Render, cx: Context) -> LayerState {
     }
 }
 
+/// The frame budget in milliseconds for a display refreshing `hz` times a second (6.9 ms at
+/// 144 Hz, 16.7 at 60); a rate outside 20..=1000 (unknown, zero, a driver's "default") is
+/// taken as 60. The window reads the rate from the display it is on and again on every mode
+/// change or move to another monitor; the policy and the frame clock follow it.
+pub fn frame_budget_ms(hz: f32) -> f32 {
+    let hz = if (20.0..=1000.0).contains(&hz) { hz } else { 60.0 };
+    1000.0 / hz
+}
+
 /// Whether the device should go: no node on the GPU or wanting it for [`RELEASE_S`].
 pub fn release_device(idle_frames: u32, budget_ms: f32) -> bool {
     idle_frames as f32 * budget_ms >= RELEASE_S * 1000.0
@@ -333,9 +342,20 @@ mod tests {
     }
 
     #[test]
+    fn the_budget_is_one_refresh_and_unknown_rates_mean_60() {
+        assert!((frame_budget_ms(144.0) - 6.944).abs() < 0.01);
+        assert!((frame_budget_ms(143.0) - 6.993).abs() < 0.01);
+        assert!((frame_budget_ms(60.0) - 16.667).abs() < 0.01);
+        assert!((frame_budget_ms(59.94) - 16.683).abs() < 0.01);
+        for odd in [0.0, 1.0, -5.0, f32::NAN, 2000.0] {
+            assert!((frame_budget_ms(odd) - 16.667).abs() < 0.01, "{odd}");
+        }
+    }
+
+    #[test]
     fn the_thresholds_follow_the_display_rate() {
         // At 144 Hz (6.9 ms a frame) 2 ms is already over a quarter.
-        let cx = Context { budget_ms: 1000.0 / 144.0, ..Context::default() };
+        let cx = Context { budget_ms: frame_budget_ms(144.0), ..Context::default() };
         let mut t = Track::default();
         assert_eq!(run(&mut t, Render::Auto, cx, 300, Some(2.0)), LayerState::Wanting);
         assert!(!release_device(599, 1000.0 / 60.0));

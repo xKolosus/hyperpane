@@ -27,6 +27,8 @@ pub mod layers;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 pub mod platform;
+pub mod pool;
+mod record;
 pub mod skia;
 pub mod table;
 pub mod text;

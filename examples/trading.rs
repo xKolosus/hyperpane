@@ -29,6 +29,7 @@ fn stats(v: &[f64]) -> (f64, f64, f64) {
 }
 
 fn bench() {
+    let load = screen::Load::start();
     let mut fields = vec!["\"bench\":\"hyperpane-trading 1\"".to_string(), format!("\"commit\":\"{}\"", env!("HYPERPANE_COMMIT"))];
     for (w, h, name) in [(1366u32, 768u32, "1366x768"), (1920, 1080, "1920x1080")] {
         let (mut ui, ids, state) = trading::build();
@@ -50,6 +51,7 @@ fn bench() {
         fields.push(format!("\"{name}_layers\":{}", screen::layer_summary(&ui)));
         fields.push(format!("\"{name}_first_render_ms\":{first:.2},\"{name}_frame_median_ms\":{m:.2},\"{name}_frame_p95_ms\":{p95:.2},\"{name}_frame_max_ms\":{mx:.2},\"{name}_repainted_pct\":{share:.1}"));
     }
+    fields.push(load.fields());
     let line = format!("{{{}}}", fields.join(","));
     let _ = std::fs::create_dir_all("out");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("out/trading.jsonl") {

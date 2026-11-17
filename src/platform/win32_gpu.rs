@@ -41,6 +41,9 @@ pub struct GpuStats {
     /// Milliseconds of the last frame's GPU work on the window's thread (drawing calls,
     /// presents, the commit; the GPU itself runs after).
     pub last_gpu_ms: f64,
+    /// Solid rectangles drawn as sprites, and the sprite batches (one call each), so far.
+    pub sprites: u64,
+    pub sprite_batches: u64,
 }
 
 thread_local! {
@@ -209,6 +212,7 @@ impl GpuLayers {
             s.layers = self.layers.iter().map(|(&id, l)| (id, l.at.0, l.at.1, l.size.0, l.size.1)).collect();
             s.presents = self.presents;
             s.last_gpu_ms = t.elapsed().as_secs_f64() * 1000.0;
+            (s.sprites, s.sprite_batches) = crate::gpu::d2d::sprite_stats();
         });
     }
 }

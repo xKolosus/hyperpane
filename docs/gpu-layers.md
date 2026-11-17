@@ -39,12 +39,50 @@ Measured this week: the cheapest fixes are not GPU ones.
 |---|---|---|
 | 1. Damage only what changed | repaint changed rectangles, merged | trading terminal: 69 % → 28 % of the window, 4.5 → 2.2 ms a frame |
 | 2. Cache what does not change | `Canvas::draw_cached`: draw once into a bitmap, copy it | car dashboard: 7.0 → 1.8 ms at 1366x768, 15.8 → 5.3 ms at 1080p |
-| 3. A GPU layer | the node draws through a GPU canvas into its own surface | for what is still over budget after 1 and 2 |
+| 2b. Draw on every core | large damage (160,000 px or more) is recorded once as a display list and rasterised in bands on a lazily started pool, with the pixels of a direct repaint (`skia::render_rects`, `record.rs`, `pool.rs`); small damage is drawn directly as before | motion lab, same machine, interleaved: 9.0 → 6.7 ms at 1366x768, 12.3 → 8.1 ms at 1080p, 52.9 → 31.3 ms at 4K 200 % (6 cores, 30 % other load); car 2.2 → 0.7 ms, trading 2.1 → 1.6 ms at 1366x768 |
+| 2c. Fast paths for what is drawn most | solid rectangles, and straight strokes up to 8 device pixels (segments, grids, needles), are blended straight into the pixels with analytic coverage, not through tiny-skia's pipeline and stroker | interference panel 5.6 → 1.4 ms; flow field 5.1 → 1.5 ms at 1366x768 and 17.2 → (see `out/motion.jsonl`, `3840x2160_200pct_panel_flow_ms`) at 4K |
+| 3. A GPU layer | the node draws through a GPU canvas into its own surface | for what is still over budget after 1, 2 and the cores |
 
-Steps 1 and 2 are the app's and Hyperpane's; step 3 is automatic. The policy below only
-promotes a node that is still expensive **after** caching, so the GPU is reserved for what
-truly needs it: large areas that really change every frame (a map panning, a 4K animated
-chart, video, a diagram zooming).
+Steps 1 and 2 are the app's and Hyperpane's; 2b, 2c and 3 are automatic. The policy below
+only promotes a node that is still expensive **after** caching and the cores, so the GPU is
+reserved for what truly needs it: large areas that really change every frame (a map panning,
+a 4K animated chart, video, a diagram zooming). A node's measured cost is its recording time
+(on the window's thread) plus its rasterising time summed over the cores and divided by the
+cores: its share of the frame's wall time, which is what the budget is about and what a layer
+would save. (Summing over the cores without dividing promoted the curves panel at 144 Hz,
+2.0 ms of CPU for 0.4 ms of frame, and the layer cost more than it saved: see below.)
+
+**What the measurements say about the rule (2026-11-17, dev PC, display at 144 Hz, budget
+6.9 ms):** drawing the whole motion lab on the CPU in bands takes 3.6 ms of the window's
+thread a frame and runs at 137 frames a second; with the flow field, interference and
+curves panels as Direct2D layers the thread spends 2.1 ms on the CPU frame plus 3.4 ms
+issuing and presenting the layers, and runs at 96 a second (`out/gpu-selftest.json`:
+`render_ms_median_cpu_only`, `render_ms_median_with_gpu_layers`, `gpu_layers_ms_median`,
+`fps_*`). Per-primitive Direct2D issue (one call per line, path, glyph run) costs the window
+thread more than six cores of tiny-skia cost it, even with rectangles batched. So on this
+machine the GPU layer only pays where the CPU bands cannot keep up at all (4K at 200 %:
+20 ms a frame), or where a node needs the GPU to exist (video, 3D), and the policy's
+threshold (a quarter of the budget, in wall time) is right only because it is high. The
+tier that would change this is an instanced D3D11 path (one draw for all segments, one for
+all quads, a glyph atlas), which is the whole-window GPU prototype: not built.
+
+Why bands are exact (and why the first attempt was not): a band makes the same drawing
+calls into a smaller target, which is what a partial repaint already is, and rectangles,
+thin lines, glyphs and cached pictures give the same pixels under any cut. tiny-skia's
+path anti-aliasing does not: its 4x4 supersampler quantises an edge's x to a quarter pixel
+*after* clipping the path to the target, so an edge cut by the target lands a 256th of a
+pixel away and flips a sample now and then (1/16 of the colour per edge, up to 3/16 on a
+2-px stroke). A path command that crosses a band boundary is therefore rasterised whole,
+once, in its own job, into exactly the scratch region direct drawing uses for it, and the
+bands copy it. The partial-repaint tests (order form, dashboard, ledger, monitor, car,
+trading, motion) hold at zero leftover pixels, and a banded render of the monitor equals a
+direct one bit for bit.
+
+What the GPU canvas batches: a run of 16 or more solid rectangles (a grid of cells) is one
+`DrawSpriteBatch` call instead of one `FillRectangle` each (`gpu/d2d.rs`,
+`SPRITE_BATCH_MIN`); lines, paths, text and images are still one call each. Realised
+geometry and an instanced D3D11 path (one draw for every segment, SDF rounded rects, a
+glyph atlas: the whole-window GPU path) are the next tiers and are not built.
 
 ## The model
 

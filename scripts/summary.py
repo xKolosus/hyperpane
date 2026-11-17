@@ -40,6 +40,20 @@ def with_source(obj, source, note=None):
     return d
 
 
+# Rows taken at 144 Hz by a binary too old to record it: the "before" builds (e045256) Fable
+# ran interleaved with the new ones after the switch, as the stories below say.
+AT_144_HZ = {"motion.jsonl": {11, 13}, "car.jsonl": {7}, "trading.jsonl": {8}}
+
+
+def with_hz(r, at_144=False):
+    """A row with the display's refresh rate as display_refresh_hz (asked by hyperpane-site, so
+    a frame budget is never guessed): the row's own refresh_hz when it recorded one, else 60,
+    the rate every run had before the display was switched to 143 Hz on 2026-11-17."""
+    if not isinstance(r, dict):
+        return r
+    return dict(r, display_refresh_hz=r.get("display_refresh_hz", r.get("refresh_hz", 144.0 if at_144 else 60.0)))
+
+
 summary = {
     "generated": datetime.datetime.now().isoformat(timespec="seconds"),
     "machine": {"name": "dev PC", "cpu": "Intel Core i5-8600K (6 cores)", "gpu": "NVIDIA GeForce GTX 1070 Ti", "os": "Windows 10 Pro 19045", "display": "one monitor at 100 %"},
@@ -52,7 +66,7 @@ if bench:
     keys = ["first_frame_ms", "first_render_ms", "idle_private_mb", "idle_working_set_mb", "exe_mb", "key_to_present_median_ms", "key_to_present_p95_ms", "key_render_median_ms", "key_pixels_median", "repaint_1366x768_median_ms", "repaint_1920x1080_median_ms", "repaint_3840x2160_200pct_median_ms", "chart_392x210_median_ms", "chart_3840x2160_200pct_median_ms"]
     b = bench[-1]
     # The whole row: every field the benchmark records (medians of its runs).
-    summary["startup"] = with_source(dict(b), "out/bench.jsonl.summary.json", "scripts/bench.ps1: medians of the runs")
+    summary["startup"] = with_source(with_hz(b), "out/bench.jsonl.summary.json", "scripts/bench.ps1: medians of the runs")
     # What each start-up time counts from (asked by hyperpane-site, to chart it step by step).
     # Keystrokes: the last runs that read steadily. Later rows (Fable's final x7 on
     # 2026-11-17) read 0.2 or 0.68 ms on the same binary; the cause is not found, so the
@@ -97,6 +111,20 @@ STORIES["motion"] = [
     {"label": "taken while other builds ran: not a reference", "rows": [2, 3], "commit": "41c16da"},
     {"label": "baseline before the fast paths, measured again (quiet)", "rows": [4], "commit": "eb83762"},
     {"label": "after the renderer's fast paths (rectangles, thin lines, clip scratch): reference", "rows": [10], "commit": "b081b03 (CPU 12-14 %)"},
+    {"label": "before bands, measured again at 143 Hz, interleaved with the next rows (the same machine, the same minute)", "rows": [11, 13], "commit": "e045256"},
+    {"label": "after bands on every core, straight strokes up to 8 px on the fast path, whole paths and bands in one pool run (load_pct in the row)", "rows": [12, 14], "commit": "0ba3b25"},
+]
+STORIES["car"] += [
+    {"label": "before bands, at 143 Hz, interleaved with the next row", "rows": [7], "commit": "e045256"},
+    {"label": "after bands on every core (load_pct in the row)", "rows": [8], "commit": "0ba3b25"},
+]
+STORIES["trading"] += [
+    {"label": "before bands, at 143 Hz, interleaved with the next row", "rows": [8], "commit": "e045256"},
+    {"label": "after bands on every core (load_pct in the row)", "rows": [9], "commit": "0ba3b25"},
+]
+STORIES["motion_window"] = [
+    {"label": "at 60 Hz: CPU only, before the fast paths", "rows": [0, 1, 2], "commit": "2ff7b96 .. b081b03"},
+    {"label": "at 143 Hz, before bands (e045256) and after (0ba3b25), interleaved: frame rate, interval and render time", "rows": [3, 4], "commit": "0ba3b25"},
 ]
 SETUP_KEYS = {"ledger": "rows", "dashboard": "window"}
 demos = {}
@@ -111,7 +139,8 @@ for name, file, note in [
 ]:
     rs = rows(file)
     if rs:
-        d = {"latest": rs[-1], "first": rs[0], "runs": len(rs), "rows": [dict(r, row=i) for i, r in enumerate(rs)]}
+        rs = [with_hz(r, i in AT_144_HZ.get(file, ())) for i, r in enumerate(rs)]
+        d = {"latest": rs[-1], "first": rs[0], "runs": len(rs), "rows": [dict(r, row=i) for i, r in enumerate(rs)], "display_refresh_hz": rs[-1]["display_refresh_hz"]}
         if name in STORIES:
             d["stories"] = [dict(st, values=[rs[i] for i in st["rows"] if i < len(rs)]) for st in STORIES[name]]
         if name in SETUP_KEYS:
@@ -152,7 +181,7 @@ for rnd in rounds[1:]:
 summary["gpu"] = {
     "device_costs": with_source({w: {"ms": median_of(rs, "ms"), "private_mb": median_of(rs, "private_mb"), "runs": len(rs)} for w, rs in by_what.items()}, "out/gpu-cost.jsonl", "probes/gpu-cost: one step per fresh process; medians of the warm rounds, the cold first round dropped"),
     "device_manager": with_source({"rows": rows("gpu-device.jsonl")}, "out/gpu-device.jsonl", "gpu::Devices with the D3D11 + Direct2D backend, made on a worker thread"),
-    "window_selftest": with_source({"latest": (rows("gpu-selftest.json") or [{}])[-1]}, "out/gpu-selftest.json", "hyperpane-motion --gpu-selftest (feature gpu): a real window; the policy promotes panels to Direct2D layers placed by DirectComposition; frame rate and window-thread costs before and after"),
+    "window_selftest": with_source({"latest": with_hz((rows("gpu-selftest.json") or [{}])[-1]), "display_refresh_hz": with_hz((rows("gpu-selftest.json") or [{}])[-1])["display_refresh_hz"]}, "out/gpu-selftest.json", "hyperpane-motion --gpu-selftest (feature gpu): a real window; the policy promotes panels to Direct2D layers placed by DirectComposition; frame rate and window-thread costs before and after"),
 }
 
 # Competitors measured on the same PC (docs/first-measurements.md has the method).
