@@ -1,0 +1,4 @@
+{"app": "hyperpane", "file": "hyperpane-bench.exe", "bytes": 3741184, "mb": 3.57, "built": "2026-11-17T01:42:03", "what": "Hyperpane's order form benchmark, default features (access, gpu)", "measured": "2026-11-17T02:11:32", "hyperpane_commit": "5907408"}
+{"app": "floor", "file": "floor-probe.exe", "bytes": 219136, "mb": 0.21, "built": "2026-11-16T12:57:09", "what": "a bare Win32 window that paints the same two pixels (the floor)", "measured": "2026-11-17T02:11:32", "hyperpane_commit": "5907408"}
+{"app": "slint", "file": "invoiceapp-slint.exe", "bytes": 27099648, "mb": 25.84, "built": "2026-11-16T02:08:29", "what": "InvoiceApp's Slint 1.18 app (the whole app, not only the order form)", "measured": "2026-11-17T02:11:32", "hyperpane_commit": "5907408"}
+{"app": "gpui", "file": "invoiceapp-gpui.exe", "bytes": 16064000, "mb": 15.32, "built": "2026-11-14T17:52:27", "what": "InvoiceApp's GPUI prototype", "measured": "2026-11-17T02:11:32", "hyperpane_commit": "5907408"}

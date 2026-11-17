@@ -104,6 +104,10 @@ name = "hyperpane-hello"
 path = "examples/hello.rs"
 
 [[example]]
+name = "hyperpane-text-costs"
+path = "examples/text_costs.rs"
+
+[[example]]
 name = "chart-pdf"
 path = "examples/chart_pdf.rs"
 required-features = ["pdf"]

@@ -115,5 +115,11 @@ fn main() -> Result<(), String> {
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header().and_then(|mut w| w.write_image_data(pm.data())).map_err(|e| e.to_string())?;
     println!("chart.pdf {} bytes in {pdf_ms:.1} ms; chart.png (tiny-skia, 2x) drawn in {png_ms:.1} ms; {}", pdf.len(), out.display());
+    // A row for out/summary.json (the site shows it): one page, vector, through krilla.
+    let row = format!("{{\"bench\":\"chart-pdf 1\",\"commit\":\"{}\",\"pdf_ms\":{pdf_ms:.2},\"pdf_bytes\":{},\"png_2x_ms\":{png_ms:.2}}}", env!("HYPERPANE_COMMIT"), pdf.len());
+    use std::io::Write as _;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(out.join("pdf.jsonl")) {
+        let _ = writeln!(f, "{row}");
+    }
     Ok(())
 }

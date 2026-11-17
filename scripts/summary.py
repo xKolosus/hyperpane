@@ -53,6 +53,15 @@ if bench:
     b = bench[-1]
     # The whole row: every field the benchmark records (medians of its runs).
     summary["startup"] = with_source(dict(b), "out/bench.jsonl.summary.json", "scripts/bench.ps1: medians of the runs")
+    # What each start-up time counts from (asked by hyperpane-site, to chart it step by step).
+    summary["startup"]["clocks"] = {
+        "main_ms": "process creation (GetProcessTimes) to the first line of main",
+        "tree_built_ms": "a duration: building the widget tree in main, before platform::run",
+        "run_*_ms": "from entering platform::run (after the tree is built) to each step: class registered, window created, DWM set up, text settings read, first frame rendered into the back buffer, window shown, first frame presented",
+        "first_frame_ms": "process creation to the first frame presented (BitBlt + GdiFlush done)",
+        "first_render_ms": "a duration: rendering the first frame",
+        "timeline": "first_frame_ms ~= main_ms + tree_built_ms + run_presented_ms (+ a little between them)",
+    }
     _ = keys
 
 # Each demo: every row (index = order written), its latest, and explicit before/after
@@ -136,9 +145,22 @@ if os.path.exists(start):
         table = list(csv.DictReader(f))
     if table:
         comp["startup_csv"] = with_source({"rows": table}, "out/startup.csv", "scripts/compare.ps1: first paint from outside and memory, programs alternated")
+        # The raw file names programs as InvoiceApp's compare script did; never rewritten.
+        comp["startup_csv"]["apps"] = {
+            "floor": "a bare Win32 window (the floor)",
+            "slint": "Slint 1.18, software renderer",
+            "invoiceapp-ui": "Hyperpane: the order form (hyperpane-factura.exe; 'invoiceapp-ui' was the crate's name then)",
+            "invoiceapp-ui-500": "Hyperpane: the same order form with 500 lines (--stress 500)",
+        }
 slint = rows("slint-metrics.jsonl")
 if slint:
     comp["slint"] = with_source({"latest": slint[-1]}, "out/slint-metrics.jsonl", "Slint 1.18, software renderer, InvoiceApp's --bench")
+sizes = rows("exe-sizes.jsonl")
+if sizes:
+    latest = {}
+    for r in sizes:
+        latest[r["app"]] = r
+    comp["exe_sizes"] = with_source({"latest": latest, "rows": sizes}, "out/exe-sizes.jsonl", "scripts/exe_sizes.py: file sizes of the programs compared, with when each was built")
 summary["competitors"] = comp
 
 # Figures that exist only in docs/first-measurements.md (measured by hand on the same PC
@@ -153,6 +175,26 @@ summary["documented"] = with_source({
 kiosk = rows("kiosk-selftest.json")
 if kiosk:
     summary["kiosk"] = with_source(kiosk[-1], "out/kiosk-selftest.json", "a real window: covers the monitor, stays on top, survives close/minimise/move")
+
+# Font fallback and PDF: rows of the latest commit measured, medians (each run is a fresh
+# process, so a first use is really first).
+def latest_commit_medians(name, keys):
+    rs = rows(name)
+    if not rs:
+        return None
+    last = rs[-1].get("commit")
+    same = [r for r in rs if r.get("commit") == last]
+    out = {"commit": last, "runs": len(same)}
+    for k in keys:
+        out[k] = median_of(same, k)
+    return out
+
+tc = latest_commit_medians("text-costs.jsonl", ["latin_first_ms", "fallback_first_ms", "fallback_warm_median_ms", "fallback_private_mb"])
+if tc:
+    summary["font_fallback"] = with_source(tc, "out/text-costs.jsonl", "hyperpane-text-costs: seven scripts drawn offscreen in a fresh process; first use maps Windows' fonts and rasterises; medians of the runs")
+pdf = latest_commit_medians("pdf.jsonl", ["pdf_ms", "pdf_bytes", "png_2x_ms"])
+if pdf:
+    summary["pdf"] = with_source(pdf, "out/pdf.jsonl", "chart-pdf (feature pdf): one page with a chart, a photo and text as vector PDF through krilla, and the same page as a 2x picture; medians of the runs")
 
 # Screen readers: the UI Automation probe on the settings sample.
 uia = rows("uia-probe.json")
