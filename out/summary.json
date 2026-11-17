@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-16T23:49:31",
+ "generated": "2026-11-17T02:28:23",
  "machine": {
   "name": "dev PC",
   "cpu": "Intel Core i5-8600K (6 cores)",
@@ -65,7 +65,15 @@
   "chart_3840x2160_200pct_max_ms": 15.674,
   "chart_3840x2160_200pct_n": 8,
   "after_4k_private_mb": 39.488,
-  "after_4k_working_set_mb": 47.75
+  "after_4k_working_set_mb": 47.75,
+  "clocks": {
+   "main_ms": "process creation (GetProcessTimes) to the first line of main",
+   "tree_built_ms": "a duration: building the widget tree in main, before platform::run",
+   "run_*_ms": "from entering platform::run (after the tree is built) to each step: class registered, window created, DWM set up, text settings read, first frame rendered into the back buffer, window shown, first frame presented",
+   "first_frame_ms": "process creation to the first frame presented (BitBlt + GdiFlush done)",
+   "first_render_ms": "a duration: rendering the first frame",
+   "timeline": "first_frame_ms ~= main_ms + tree_built_ms + run_presented_ms (+ a little between them)"
+  }
  },
  "demos": {
   "car": {
@@ -3130,7 +3138,13 @@
      "private_mb": "9,2",
      "ws_mb": "16,2"
     }
-   ]
+   ],
+   "apps": {
+    "floor": "a bare Win32 window (the floor)",
+    "slint": "Slint 1.18, software renderer",
+    "invoiceapp-ui": "Hyperpane: the order form (hyperpane-factura.exe; 'invoiceapp-ui' was the crate's name then)",
+    "invoiceapp-ui-500": "Hyperpane: the same order form with 500 lines (--stress 500)"
+   }
   },
   "slint": {
    "source": "out/slint-metrics.jsonl",
@@ -3154,6 +3168,164 @@
     "stress_keystroke_frame_max_ms": 43.95,
     "stress_keystroke_frame_n": 20
    }
+  },
+  "exe_sizes": {
+   "source": "out/exe-sizes.jsonl",
+   "note": "scripts/exe_sizes.py: file sizes of the programs compared, with when each was built",
+   "latest": {
+    "hyperpane": {
+     "app": "hyperpane",
+     "file": "hyperpane-bench.exe",
+     "bytes": 3741184,
+     "mb": 3.57,
+     "built": "2026-11-17T01:42:03",
+     "what": "Hyperpane's order form benchmark, default features (access, gpu)",
+     "same_screen": true,
+     "measured": "2026-11-17T02:28:21",
+     "hyperpane_commit": "1df5853"
+    },
+    "floor": {
+     "app": "floor",
+     "file": "floor-probe.exe",
+     "bytes": 219136,
+     "mb": 0.21,
+     "built": "2026-11-16T12:57:09",
+     "what": "a bare Win32 window that paints two pixels (the floor; no UI toolkit)",
+     "same_screen": false,
+     "measured": "2026-11-17T02:28:21",
+     "hyperpane_commit": "1df5853"
+    },
+    "slint": {
+     "app": "slint",
+     "file": "invoiceapp-slint.exe",
+     "bytes": 27099648,
+     "mb": 25.84,
+     "built": "2026-11-16T02:08:29",
+     "what": "InvoiceApp's whole Slint 1.18 app (many screens, PDF, its own deps), not the order form alone",
+     "same_screen": false,
+     "measured": "2026-11-17T02:28:21",
+     "hyperpane_commit": "1df5853"
+    },
+    "gpui": {
+     "app": "gpui",
+     "file": "invoiceapp-gpui.exe",
+     "bytes": 16064000,
+     "mb": 15.32,
+     "built": "2026-11-14T17:52:27",
+     "what": "InvoiceApp's GPUI prototype (a few screens), not the order form alone",
+     "same_screen": false,
+     "measured": "2026-11-17T02:28:21",
+     "hyperpane_commit": "1df5853"
+    },
+    "hyperpane-factura": {
+     "app": "hyperpane-factura",
+     "file": "hyperpane-factura.exe",
+     "bytes": 2093056,
+     "mb": 2.0,
+     "built": "2026-11-15T16:50:04",
+     "what": "Hyperpane's order form as built in InvoiceApp's tree for the first comparison (before access and gpu)",
+     "same_screen": true,
+     "measured": "2026-11-17T02:28:21",
+     "hyperpane_commit": "1df5853"
+    }
+   },
+   "rows": [
+    {
+     "app": "hyperpane",
+     "file": "hyperpane-bench.exe",
+     "bytes": 3741184,
+     "mb": 3.57,
+     "built": "2026-11-17T01:42:03",
+     "what": "Hyperpane's order form benchmark, default features (access, gpu)",
+     "measured": "2026-11-17T02:11:32",
+     "hyperpane_commit": "5907408"
+    },
+    {
+     "app": "floor",
+     "file": "floor-probe.exe",
+     "bytes": 219136,
+     "mb": 0.21,
+     "built": "2026-11-16T12:57:09",
+     "what": "a bare Win32 window that paints the same two pixels (the floor)",
+     "measured": "2026-11-17T02:11:32",
+     "hyperpane_commit": "5907408"
+    },
+    {
+     "app": "slint",
+     "file": "invoiceapp-slint.exe",
+     "bytes": 27099648,
+     "mb": 25.84,
+     "built": "2026-11-16T02:08:29",
+     "what": "InvoiceApp's Slint 1.18 app (the whole app, not only the order form)",
+     "measured": "2026-11-17T02:11:32",
+     "hyperpane_commit": "5907408"
+    },
+    {
+     "app": "gpui",
+     "file": "invoiceapp-gpui.exe",
+     "bytes": 16064000,
+     "mb": 15.32,
+     "built": "2026-11-14T17:52:27",
+     "what": "InvoiceApp's GPUI prototype",
+     "measured": "2026-11-17T02:11:32",
+     "hyperpane_commit": "5907408"
+    },
+    {
+     "app": "hyperpane",
+     "file": "hyperpane-bench.exe",
+     "bytes": 3741184,
+     "mb": 3.57,
+     "built": "2026-11-17T01:42:03",
+     "what": "Hyperpane's order form benchmark, default features (access, gpu)",
+     "same_screen": true,
+     "measured": "2026-11-17T02:28:21",
+     "hyperpane_commit": "1df5853"
+    },
+    {
+     "app": "hyperpane-factura",
+     "file": "hyperpane-factura.exe",
+     "bytes": 2093056,
+     "mb": 2.0,
+     "built": "2026-11-15T16:50:04",
+     "what": "Hyperpane's order form as built in InvoiceApp's tree for the first comparison (before access and gpu)",
+     "same_screen": true,
+     "measured": "2026-11-17T02:28:21",
+     "hyperpane_commit": "1df5853"
+    },
+    {
+     "app": "floor",
+     "file": "floor-probe.exe",
+     "bytes": 219136,
+     "mb": 0.21,
+     "built": "2026-11-16T12:57:09",
+     "what": "a bare Win32 window that paints two pixels (the floor; no UI toolkit)",
+     "same_screen": false,
+     "measured": "2026-11-17T02:28:21",
+     "hyperpane_commit": "1df5853"
+    },
+    {
+     "app": "slint",
+     "file": "invoiceapp-slint.exe",
+     "bytes": 27099648,
+     "mb": 25.84,
+     "built": "2026-11-16T02:08:29",
+     "what": "InvoiceApp's whole Slint 1.18 app (many screens, PDF, its own deps), not the order form alone",
+     "same_screen": false,
+     "measured": "2026-11-17T02:28:21",
+     "hyperpane_commit": "1df5853"
+    },
+    {
+     "app": "gpui",
+     "file": "invoiceapp-gpui.exe",
+     "bytes": 16064000,
+     "mb": 15.32,
+     "built": "2026-11-14T17:52:27",
+     "what": "InvoiceApp's GPUI prototype (a few screens), not the order form alone",
+     "same_screen": false,
+     "measured": "2026-11-17T02:28:21",
+     "hyperpane_commit": "1df5853"
+    }
+   ]
   }
  },
  "documented": {

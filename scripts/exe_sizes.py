@@ -6,17 +6,20 @@
 import json, os, datetime, subprocess
 
 PROGRAMS = [
-    # (name in the comparison, path, what it is)
-    ("hyperpane", "target/release/examples/hyperpane-bench.exe", "Hyperpane's order form benchmark, default features (access, gpu)"),
-    ("floor", "../invoiceapp/target/release/floor-probe.exe", "a bare Win32 window that paints the same two pixels (the floor)"),
-    ("slint", "../invoiceapp/target/release/invoiceapp-slint.exe", "InvoiceApp's Slint 1.18 app (the whole app, not only the order form)"),
-    ("gpui", "../invoiceapp-gpui/target/release/invoiceapp-gpui.exe", "InvoiceApp's GPUI prototype"),
+    # (name, path, what it is, same_screen): same_screen is true only for programs that show
+    # the same order form, so sizes compare like for like. None of the other toolkits' rows
+    # do: Slint's is InvoiceApp's whole app, GPUI's a prototype; compare them as "an app".
+    ("hyperpane", "target/release/examples/hyperpane-bench.exe", "Hyperpane's order form benchmark, default features (access, gpu)", True),
+    ("hyperpane-factura", "../invoiceapp/target/release/hyperpane-factura.exe", "Hyperpane's order form as built in InvoiceApp's tree for the first comparison (before access and gpu)", True),
+    ("floor", "../invoiceapp/target/release/floor-probe.exe", "a bare Win32 window that paints two pixels (the floor; no UI toolkit)", False),
+    ("slint", "../invoiceapp/target/release/invoiceapp-slint.exe", "InvoiceApp's whole Slint 1.18 app (many screens, PDF, its own deps), not the order form alone", False),
+    ("gpui", "../invoiceapp-gpui/target/release/invoiceapp-gpui.exe", "InvoiceApp's GPUI prototype (a few screens), not the order form alone", False),
 ]
 
 commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 now = datetime.datetime.now().isoformat(timespec="seconds")
 rows = []
-for name, path, what in PROGRAMS:
+for name, path, what, same in PROGRAMS:
     if not os.path.exists(path):
         print("missing:", path)
         continue
@@ -28,6 +31,7 @@ for name, path, what in PROGRAMS:
         "mb": round(st.st_size / 1048576, 2),
         "built": datetime.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds"),
         "what": what,
+        "same_screen": same,
         "measured": now,
         "hyperpane_commit": commit,
     })
