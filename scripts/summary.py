@@ -116,6 +116,7 @@ STORIES["motion"] = [
     {"label": "round 3, before: main (80f9748) built from its tree, interleaved with the next rows on a quiet machine", "rows": [15, 17], "commit": "80f9748"},
     {"label": "round 3, after: band cuts that keep rounded rectangles exact, whole paths by cost, the polyline fast path (4K at 200 % under 10 ms)", "rows": [16, 18], "commit": "eb406b9"},
     {"label": "two raster threads (HYPERPANE_THREADS=2, a stand-in for a two-core laptop): main, then round 3", "rows": [19, 20], "commit": "80f9748, eb406b9"},
+    {"label": "round 3, final (the polyline scan's ordered edges and touched blocks): 4K 200 % 8.4 ms, 1080p 3.9, 1366x768 3.8", "rows": [21], "commit": "0b8c5c1"},
 ]
 STORIES["car"] += [
     {"label": "before bands, at 143 Hz, interleaved with the next row", "rows": [7], "commit": "e045256"},
@@ -133,6 +134,7 @@ STORIES["motion_window"] = [
     {"label": "round 3, main (80f9748) on a quiet machine: 139-141 fps (row 4's 112 was taken under 18 % load)", "rows": [6, 8, 10], "commit": "80f9748"},
     {"label": "round 3, after (no spinning on whole paths, band cuts, the polyline path): 143-144 fps against a 143 Hz display, render p95 5.4 -> 3.9 ms, interleaved with the rows above", "rows": [7, 9, 11], "commit": "b50ec71"},
     {"label": "two raster threads (HYPERPANE_THREADS=2): main, then round 3", "rows": [12, 13], "commit": "80f9748, eb406b9"},
+    {"label": "round 3, final: 143.3 fps against 143 Hz, 4 frames lost of 860, none after a render over the budget (frames_lost in the row)", "rows": [14], "commit": "0b8c5c1"},
 ]
 SETUP_KEYS = {"ledger": "rows", "dashboard": "window"}
 demos = {}
