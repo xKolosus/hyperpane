@@ -164,6 +164,7 @@ for name, file, note in [
     ("motion_window", "motion-window.jsonl", "hyperpane-motion --bench-window: a real window on the frame clock"),
     ("monitor", "monitor.jsonl", "hyperpane-monitor --bench: a 60 Hz sweep repainting a sliver"),
     ("ledger", "ledger.jsonl", "hyperpane-ledger --bench: a million rows"),
+    ("mail", "mail.jsonl", "hyperpane-mail --bench: the mail sample's tree (nodes, build time and memory) and its full repaints, direct and as the window draws them"),
     ("dashboard", "dashboard.jsonl", "hyperpane-dashboard --bench: charts updated 30 times a second"),
 ]:
     rs = rows(file)

@@ -22,6 +22,10 @@ param(
     [int]$PauseMs = 500
 )
 $ErrorActionPreference = "Stop"
+# Everything relative to the repository root, whatever the shell's directory: the demos
+# write to out/ under their working directory.
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
 
 function Wait-Quiet {
     for ($i = 0; $i -lt 60; $i++) {
@@ -45,11 +49,13 @@ function Run-One([string]$exe, [string]$label, [hashtable]$extra) {
     try {
         $load = Load-Pct
         Write-Host ("  {0,-6} load {1,3}%  {2}" -f $label, $load, (Split-Path -Leaf $exe))
-        $p = Start-Process -FilePath $exe -ArgumentList $list -PassThru
+        $t = Get-Date
+        $p = Start-Process -FilePath $exe -ArgumentList $list -PassThru -WorkingDirectory $root
         if (-not $p.WaitForExit($TimeoutSec * 1000)) {
             $p.Kill()
             Write-Warning "  $label run killed after $TimeoutSec s"
         }
+        Write-Host ("         {0:n1} s, exit {1}" -f ((Get-Date) - $t).TotalSeconds, $p.ExitCode)
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
     }
@@ -58,6 +64,8 @@ function Run-One([string]$exe, [string]$label, [hashtable]$extra) {
 
 if (-not (Test-Path $A)) { throw "no such file: $A" }
 if (-not (Test-Path $B)) { throw "no such file: $B" }
+$A = (Resolve-Path $A).Path
+$B = (Resolve-Path $B).Path
 for ($i = 1; $i -le $Pairs; $i++) {
     Write-Host "pair $i of $Pairs"
     Wait-Quiet

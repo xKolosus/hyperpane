@@ -132,8 +132,9 @@ pub struct Label {
     pub run: TextRun,
     /// When the text is wider than its box ([`Ellipsis::End`] unless set).
     pub ellipsis: Ellipsis,
-    /// The shortened run last drawn: (box width, full text, shortened run).
-    fitted: RefCell<Option<(f32, String, TextRun)>>,
+    /// The shortened run last drawn: (box width, full text, shortened run). Boxed: most
+    /// labels never need one, and it would otherwise be the largest part of every node.
+    fitted: RefCell<Option<Box<(f32, String, TextRun)>>>,
 }
 
 impl Label {
@@ -156,10 +157,10 @@ impl Label {
         if self.run.width <= width + 0.5 || self.ellipsis == Ellipsis::None {
             return Shown::Whole(&self.run);
         }
-        let fresh = matches!(&*self.fitted.borrow(), Some((w, t, _)) if (*w - width).abs() < 0.01 && *t == self.run.text);
+        let fresh = matches!(&*self.fitted.borrow(), Some(f) if (f.0 - width).abs() < 0.01 && f.1 == self.run.text);
         if !fresh {
             let run = fit(self.font, self.size, &self.run, width, self.ellipsis);
-            *self.fitted.borrow_mut() = Some((width, self.run.text.clone(), run));
+            *self.fitted.borrow_mut() = Some(Box::new((width, self.run.text.clone(), run)));
         }
         Shown::Fitted(Ref::map(self.fitted.borrow(), |f| &f.as_ref().unwrap().2))
     }
@@ -3360,6 +3361,31 @@ fn draw_icon(c: &mut dyn Canvas, r: Rect, icon: Icon, color: Color) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A node is a `Vec` slot: its size is paid by every node, used or not (and up to twice
+    /// over, in the vector's spare capacity). The budget is what fits in four cache lines;
+    /// the sizes are printed (`--nocapture`) so a growth is easy to place.
+    #[test]
+    fn a_node_fits_in_four_cache_lines() {
+        use std::mem::size_of;
+        for (name, size) in [
+            ("Node", size_of::<Node>()),
+            ("Kind", size_of::<Kind>()),
+            ("Style", size_of::<Style>()),
+            ("Label", size_of::<Label>()),
+            ("Button", size_of::<Button>()),
+            ("Paragraph", size_of::<Paragraph>()),
+            ("Toggle", size_of::<Toggle>()),
+            ("Swatch", size_of::<Swatch>()),
+            ("TextRun", size_of::<TextRun>()),
+            ("Glyph", size_of::<crate::text::Glyph>()),
+            ("Field (boxed)", size_of::<Field>()),
+            ("Choice (boxed)", size_of::<Choice>()),
+        ] {
+            println!("{name:14} {size:4} bytes");
+        }
+        assert!(size_of::<Node>() <= 256, "Node is {} bytes", size_of::<Node>());
+    }
 
     struct NoClip;
     impl Clipboard for NoClip {
