@@ -30,8 +30,9 @@ flowchart LR
 - **Windows:** first ran on the Vulkan backend shared with Linux; Zed then wrote a DirectX 11
   renderer so Windows needs no Vulkan.
 - **Licence:** Apache-2.0.
-- **Cost:** a GPU device and its driver from the first frame: 582 ms to first paint and about
-  104 MB on this PC. Our probe shows why: a D3D11 device alone is +201 ms and +54 MB here.
+- **Cost:** a GPU device and its driver from the first frame: InvoiceApp's GPUI prototype paints
+  in 742 ms seen from outside and holds 100 MB on this PC (`scripts/compare.ps1`, ddb7483,
+  11 rounds; 582 ms and about 104 MB by hand earlier). Our probe shows why: a D3D11 device alone is +201 ms and +54 MB here.
 
 ### Slint
 
@@ -58,8 +59,8 @@ flowchart LR
 - **Licence:** GPLv3, a royalty-free licence for desktop apps with conditions (older READMEs
   list attribution among them), or a paid licence. InvoiceApp is moving away from Slint because of
   the attribution.
-- **Cost on this PC (software renderer):** 558 ms to first paint, 10.1 MB private memory, a
-  19 MB exe, and about 5 ms to render the frame after a keystroke (its renderer has no
+- **Cost on this PC (software renderer):** 417 ms to first paint seen from outside (558 by
+  hand earlier), 10.3 MB private memory, a 19 MB exe, and about 5 ms to render the frame after a keystroke (its renderer has no
   "presented" signal to time key-to-screen exactly).
 
 ### Hyperpane
@@ -99,9 +100,9 @@ flowchart LR
 | Text | OS text system, GPU atlas | Its own or Skia's | rustybuzz + our CPU glyph cache |
 | PDF from the same drawing | No | No | Yes (`Canvas` → krilla) |
 | Platforms | macOS, Linux, Windows | Desktop, mobile, web, embedded | Windows (others planned) |
-| First paint, this PC | 582 ms | 558 ms | **≈390 ms from outside (the floor); 86 ms in-process** |
-| Private memory | ≈104 MB | 10.1 MB | **7.4 MB** |
-| .exe | — | 19 MB | **2.0 MB** |
+| First paint, this PC, from outside (`scripts/compare.ps1`, ddb7483; a bare window: 352 ms) | 742 ms (InvoiceApp's prototype; 582 by hand) | 417 ms (558 by hand) | **367 ms; 99 ms in-process** |
+| Private memory | 100 MB | 10.3 MB | **6.9 MB** |
+| .exe | 15.3 MB (the prototype) | 19 MB | **3.5 MB** (2.0 without screen readers and GPU layers) |
 | Licence | Apache-2.0 | GPLv3 / royalty-free with conditions / paid | parts permissive; own licence to choose |
 
 ## Where each one wins

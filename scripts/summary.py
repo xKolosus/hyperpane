@@ -68,9 +68,9 @@ if bench:
     # The whole row: every field the benchmark records (medians of its runs).
     summary["startup"] = with_source(with_hz(b), "out/bench.jsonl.summary.json", "scripts/bench.ps1: medians of the runs")
     # What each start-up time counts from (asked by hyperpane-site, to chart it step by step).
-    # Keystrokes: the last runs that read steadily. Later rows (Fable's final x7 on
-    # 2026-11-17) read 0.2 or 0.68 ms on the same binary; the cause is not found, so the
-    # site shows this reference and says why.
+    # Keystrokes: eb83762's runs, kept as history. Round 5 found why later rows read 0.68 ms
+    # of render on the same binary: the core's clock (0.8 GHz on a quiet PC between keys);
+    # the figure to show is the top-level "keystroke" block, which names both conditions.
     allb = rows("bench.jsonl")
     ref = allb[18:25]
     if len(ref) == 7:

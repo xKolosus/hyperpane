@@ -15,7 +15,7 @@ need one. Measured on the dev PC (`probes/gpu-cost`, one step per fresh process)
 
 | What the process creates | Time | Private memory |
 |---|---|---|
-| A whole Hyperpane window, first frame on screen | 86 ms | 7.4 MB in total |
+| A whole Hyperpane window, first frame on screen | 99 ms (86 when first measured) | 6.9 MB in total (round 5) |
 | A D3D11 device | +201 ms | +54 MB |
 | D3D11 + a swap chain, or + Direct2D | +210–215 ms | +55 MB |
 | A wgpu device (DX12) | +331 ms | +322 MB |
@@ -170,6 +170,13 @@ none over 8 ms (medians 4.62 and 4.61), nor 200 runs of the first frame alone (`
 from other processes, their last thread late (3.4 ms at worst). Six spinners at normal
 priority make it happen every time: 4.5 → 11.7 ms, the frame drawn by the window's thread
 alone because no worker got a core in time, which is what one thread takes, no worse.
+
+**The sample photo is kept once.** `Image::premultiplied` (round 5) premultiplies an image's
+pixels in place into the window's channel order and keeps no straight copy beside them; the
+other order is made by a swap when wanted, Direct2D uploads it as it is, the PDF writer reads
+`Image::straight_rgba`. The order form's photo uses it: idle 7.36 → 6.91 MB, first frame
+10.32 → 9.86 MB, first render 4.84 → 4.27 ms (the premultiplying moved to building the tree,
+4.45 → 4.82 ms), against c1e48cb alternated (`out/bench-memory.jsonl` rows 85-94).
 
 **The motion window's lost frames are its dearest frames.** It loses 3-7 frames in 860 at
 143 Hz. A trace of every frame (`HYPERPANE_TRACE=present`, 14 runs, 11,886 frames) puts the
