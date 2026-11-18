@@ -8,6 +8,8 @@
 #       -A target\before\hyperpane-bench.exe -B target\release\examples\hyperpane-bench.exe `
 #       -RunArgs "--out","out\bench-memory.jsonl" -Pairs 5 -LabelA "before" -LabelB "after"
 # Environment for one side only: -EnvA @{HYPERPANE_THREADS="1"} (-EnvB likewise).
+# -StderrDir DIR keeps each run's stderr (a trace: HYPERPANE_TRACE) in DIR\NNN-label.txt,
+# numbered in the order run, so a slow row can be matched with its trace.
 param(
     [Parameter(Mandatory = $true)][string]$A,
     [Parameter(Mandatory = $true)][string]$B,
@@ -19,7 +21,8 @@ param(
     [switch]$NoLabel,
     [hashtable]$EnvA = @{},
     [hashtable]$EnvB = @{},
-    [int]$PauseMs = 500
+    [int]$PauseMs = 500,
+    [string]$StderrDir = ""
 )
 $ErrorActionPreference = "Stop"
 # Everything relative to the repository root, whatever the shell's directory: the demos
@@ -50,7 +53,13 @@ function Run-One([string]$exe, [string]$label, [hashtable]$extra) {
         $load = Load-Pct
         Write-Host ("  {0,-6} load {1,3}%  {2}" -f $label, $load, (Split-Path -Leaf $exe))
         $t = Get-Date
-        $p = Start-Process -FilePath $exe -ArgumentList $list -PassThru -WorkingDirectory $root
+        $script:runNo++
+        if ($StderrDir) {
+            $err = Join-Path $StderrDir ("{0:d3}-{1}.txt" -f $script:runNo, $label)
+            $p = Start-Process -FilePath $exe -ArgumentList $list -PassThru -WorkingDirectory $root -RedirectStandardError $err
+        } else {
+            $p = Start-Process -FilePath $exe -ArgumentList $list -PassThru -WorkingDirectory $root
+        }
         if (-not $p.WaitForExit($TimeoutSec * 1000)) {
             $p.Kill()
             Write-Warning "  $label run killed after $TimeoutSec s"
@@ -64,6 +73,8 @@ function Run-One([string]$exe, [string]$label, [hashtable]$extra) {
 
 if (-not (Test-Path $A)) { throw "no such file: $A" }
 if (-not (Test-Path $B)) { throw "no such file: $B" }
+$script:runNo = 0
+if ($StderrDir) { New-Item -ItemType Directory -Force $StderrDir | Out-Null; $StderrDir = (Resolve-Path $StderrDir).Path }
 $A = (Resolve-Path $A).Path
 $B = (Resolve-Path $B).Path
 for ($i = 1; $i -le $Pairs; $i++) {
