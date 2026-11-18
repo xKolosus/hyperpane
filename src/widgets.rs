@@ -900,6 +900,17 @@ impl CaptionNames {
     }
 }
 
+/// How far a control's focus ring is drawn outside its rectangle (swatches: 6.5 px plus the
+/// stroke); 0 for nodes without one.
+fn ring_reach(kind: &Kind) -> f32 {
+    match kind {
+        Kind::Button(_) | Kind::Choice(_) | Kind::Toggle(_) => 5.0,
+        Kind::Swatch(_) => 8.0,
+        Kind::Field(_) => 2.0,
+        _ => 0.0,
+    }
+}
+
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
@@ -2130,10 +2141,8 @@ impl Ui {
             // How far this node draws outside its rectangle: a border is stroked across the
             // edge, a focus ring sits outside it (swatches: 6.5 px plus the stroke).
             let n = &mut self.nodes[id];
-            let reach = match n.kind {
-                Kind::Button(_) | Kind::Choice(_) | Kind::Toggle(_) => 5.0,
-                Kind::Swatch(_) => 8.0,
-                Kind::Field(_) => 2.0,
+            let reach = match ring_reach(&n.kind) {
+                r if r > 0.0 => r,
                 _ if n.style.border.is_some() => 1.0,
                 _ => 0.0,
             };
@@ -2699,9 +2708,11 @@ impl Ui {
         self.caret_on = true;
     }
 
-    /// Scrolls the list holding `id` so it is fully visible.
+    /// Scrolls the list holding `id` so it is fully visible, its focus ring included (the
+    /// ring is drawn outside the node's rectangle and the list clips at its content edge).
     pub fn scroll_into_view(&mut self, id: Id) {
-        let r = self.nodes[id].rect;
+        let reach = ring_reach(&self.nodes[id].kind);
+        let r = self.nodes[id].rect.inset(0.0, -reach, 0.0, -reach);
         let mut at = self.nodes[id].parent;
         while let Some(p) = at {
             let pr = self.nodes[p].rect;
@@ -3628,6 +3639,37 @@ mod tests {
         ui.key(Key::Z, Mods::CTRL, &mut NoClip);
         assert_eq!(ui.field_text(fields[5]), "7");
     }
+    #[test]
+    fn tabbing_to_a_control_scrolls_its_focus_ring_into_view_too() {
+        let font = crate::text::tests::tab();
+        let mut ui = Ui::new(Theme::neutral(font));
+        ui.size = (200.0, 100.0);
+        let list = ui.list(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)).gap(10.0));
+        let choices: Vec<Id> = (0..10).map(|_| ui.choice(list, Choice::new(&["a", "b"], 0, font, 13.0, Color::hex(0)), Style::new().w(Len::Fill(1.0)).h(Len::Px(30.0)))).collect();
+        ui.layout();
+        let view = ui.nodes[list].rect;
+        // Down: the fourth choice ends below the fold; its ring's bottom edge must show.
+        for _ in 0..4 {
+            ui.key(Key::Tab, Mods::default(), &mut NoClip);
+        }
+        assert_eq!(ui.focused, Some(choices[3]));
+        ui.layout();
+        let r = ui.nodes[choices[3]].rect;
+        assert!(r.bottom() + 5.0 <= view.bottom() + 0.01, "the ring's bottom is inside the list: {} + 5 > {}", r.bottom(), view.bottom());
+        // Back up: the ring's top edge must show.
+        for _ in 0..2 {
+            ui.key(Key::Tab, Mods::SHIFT, &mut NoClip);
+        }
+        assert_eq!(ui.focused, Some(choices[1]));
+        ui.layout();
+        let r = ui.nodes[choices[1]].rect;
+        assert!(r.y - 5.0 >= view.y - 0.01, "the ring's top is inside the list: {} - 5 < {}", r.y, view.y);
+        // The first control cannot scroll past the start: the list's own padding is the app's.
+        ui.key(Key::Tab, Mods::SHIFT, &mut NoClip);
+        ui.layout();
+        assert_eq!(ui.nodes[choices[0]].rect.y, view.y);
+    }
+
     #[test]
     fn labels_too_long_for_their_box_end_with_an_ellipsis() {
         let font = crate::text::tests::sans();
