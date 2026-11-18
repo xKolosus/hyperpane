@@ -1477,6 +1477,12 @@ fn learn_cost(ui: &Ui, area: u64, raster_ns: f64) {
     ui.raster_cost.set(if now >= old { now } else { 0.5 * old + 0.5 * now });
 }
 
+/// `HYPERPANE_TRACE` set to anything but `present` (the window's frame-clock trace, which
+/// must not pay for a line per frame): a line per banded frame on stderr.
+fn frame_trace() -> bool {
+    std::env::var("HYPERPANE_TRACE").map_or_else(|e| matches!(e, std::env::VarError::NotUnicode(_)), |v| v != "present")
+}
+
 /// What the last banded frame ([`render_rects`] over [`PARALLEL_MIN_PX`]) cost, for the
 /// benches: always kept (a few stores a frame), read with [`last_banded_frame`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1535,7 +1541,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
         return;
     }
     // `HYPERPANE_TRACE=1`: one line per frame on stderr with where the time went.
-    let trace = std::env::var_os("HYPERPANE_TRACE").is_some();
+    let trace = frame_trace();
     let t_start = Instant::now();
     // Record each rectangle (the app's paint closures run here, once, as before).
     let mut recordings = Vec::with_capacity(rects.len());
@@ -1755,7 +1761,7 @@ fn repaint_damage_inner(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize,
     let px = rects.iter().map(|dev| ((dev.2 - dev.0).max(0) * (dev.3 - dev.1).max(0)) as u64).sum();
     let t1 = Instant::now();
     DAMAGE_SCRATCH.with(|s| render_rects(ui, pm.data_mut(), w, h, &rects, scale, false, &mut s.borrow_mut()));
-    if std::env::var_os("HYPERPANE_TRACE").is_some() {
+    if frame_trace() {
         let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
         eprintln!("repaint_damage: layout+merge {:.2} ms, render {:.2} ms, {} rects", ms(t0, t1), ms(t1, Instant::now()), rects.len());
     }
