@@ -13,6 +13,8 @@
 # -BusyA / -BusyB keep one core spinning at idle priority (another process) during that
 # side's runs: on a balanced power plan the cores then stay at full clock between frames,
 # which is how the keystroke's two speeds were told apart (docs/wiki/cpu-and-gpu.md).
+# -BusyCount N -BusyPriority Normal: N spinners that compete for the cores instead (a slow
+# first frame made on purpose).
 param(
     [Parameter(Mandatory = $true)][string]$A,
     [Parameter(Mandatory = $true)][string]$B,
@@ -27,7 +29,9 @@ param(
     [int]$PauseMs = 500,
     [string]$StderrDir = "",
     [switch]$BusyA,
-    [switch]$BusyB
+    [switch]$BusyB,
+    [int]$BusyCount = 1,
+    [string]$BusyPriority = "Idle"
 )
 $ErrorActionPreference = "Stop"
 # Everything relative to the repository root, whatever the shell's directory: the demos
@@ -54,11 +58,14 @@ function Run-One([string]$exe, [string]$label, [hashtable]$extra, [bool]$busy) {
     if (-not $NoLabel) { $list += @("--label", $label) }
     $saved = @{}
     foreach ($k in $extra.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $extra[$k]) }
-    $spin = $null
+    $spin = @()
     try {
         if ($busy) {
-            $spin = Start-Process -FilePath "powershell" -ArgumentList "-NoProfile", "-Command", "while (`$true) { }" -WindowStyle Hidden -PassThru
-            $spin.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::Idle
+            for ($s = 0; $s -lt $BusyCount; $s++) {
+                $one = Start-Process -FilePath "powershell" -ArgumentList "-NoProfile", "-Command", "while (`$true) { }" -WindowStyle Hidden -PassThru
+                $one.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::$BusyPriority
+                $spin += $one
+            }
             Start-Sleep -Milliseconds 500
         }
         $load = Load-Pct
@@ -78,7 +85,7 @@ function Run-One([string]$exe, [string]$label, [hashtable]$extra, [bool]$busy) {
         Write-Host ("         {0:n1} s, exit {1}" -f ((Get-Date) - $t).TotalSeconds, $p.ExitCode)
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
-        if ($spin) { Stop-Process -Id $spin.Id -Force -ErrorAction SilentlyContinue }
+        foreach ($one in $spin) { Stop-Process -Id $one.Id -Force -ErrorAction SilentlyContinue }
     }
     Start-Sleep -Milliseconds $PauseMs
 }
