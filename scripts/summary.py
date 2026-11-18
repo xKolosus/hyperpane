@@ -381,6 +381,7 @@ if sc:
             "slint": "InvoiceApp's last Slint 1.18 build, software renderer",
             "hyperpane": "Hyperpane's order form, 24 lines (hyperpane-bench --still)",
             "hyperpane-500": "the same order form with 500 lines",
+            "gpui": "InvoiceApp's GPUI prototype (D:\\code\\invoiceapp-gpui): a prototype of the order form, not the same screen; measured since round 5",
         },
     }, "out/startup-compare.jsonl", "scripts/compare.ps1: first paint seen from outside (two pixels), memory after 2.5 s, programs alternated; load_pct is the CPU load just before each run")
 summary["competitors"] = comp
