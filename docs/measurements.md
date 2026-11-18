@@ -19,7 +19,7 @@ python -I scripts/summary.py      (from the repository root, after any benchmark
 | `demos.<name>.stories` | explicit before/after: rows chosen by number, each with a `label` and the `commit` that made the difference (car: faces redrawn vs cached; trading: whole chart vs damage strips) | the script (`STORIES`) |
 | `demos.<name>.by_setup` | the last two rows of each setup where a demo has several (ledger: rows; dashboard: window size) | the script |
 | `demos.<name>.latest` / `.first` / `.runs` | the last and first rows and their count (different setups possible: prefer `stories` or `by_setup`) | |
-| `demos.*.latest.*_layers` | the GPU layer policy's verdict per view: `Cpu` or `Wanting` (would move to the GPU), median CPU ms, frames drawn of 60 | the same benches, since 41c16da |
+| `demos.*.latest.*_layers` | the GPU layer policy's verdict per view: `Cpu` or `Wanting` (would move to the GPU), median CPU ms, frames drawn of 60 | the same benches, since 4c0e5d2 |
 | `ab.pairs` | medians of A/B runs: screen readers off/on, text rendering before/unhinted/hinted/sub-pixel | `out/ab/*.jsonl` (see `out/ab/README.md`) |
 | `gpu.device_costs` | what a GPU device costs before drawing (D3D11, Direct2D, wgpu DX12/Vulkan, Media Foundation), medians of the warm rounds (the cold first round dropped) | `probes/gpu-cost/run.ps1` → `out/gpu-cost.jsonl` |
 | `gpu.device_manager` | Hyperpane's own device manager making D3D11 + Direct2D on a worker | device tests → `out/gpu-device.jsonl` |
@@ -81,7 +81,7 @@ Every block carries `source` (the file) and often `note` (the conditions).
   the heaps hold, how much of it is live, and the private pages that are not heap: the
   DIB, stacks). Counting is an atomic add per allocation shared by every thread, so such a
   row says `"heap_counted":1` and its times are not quoted. The first round-4 builds
-  (def46c1 to a2fd274) counted always, and their allocator cleared zeroed allocations by
+  (7121d03 to ba5bbaf) counted always, and their allocator cleared zeroed allocations by
   hand: their
   `repaint_3840x2160_200pct` is 1.2 ms too slow (11.6 for 10.4 ms) and `repaint_1920x1080`
   0.1 ms. `HYPERPANE_MEMMAP=1` (with `--heap`) prints the heaps' segments, the live blocks

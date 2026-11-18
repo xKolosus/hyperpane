@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-18T08:51:52",
+ "generated": "2026-11-18T09:29:26",
  "machine": {
   "name": "dev PC",
   "cpu": "Intel Core i5-8600K (6 cores)",
@@ -119,8 +119,8 @@
   "after_4k_working_set_mb": 51.555,
   "display_refresh_hz": 144,
   "keystroke_reference": {
-   "label": "keystroke runs of eb83762, 7 runs (medians of the runs), kept as history: they were taken with the cores awake (round 5 found the two speeds are the core's clock: see the top-level keystroke block)",
-   "commit": "eb83762",
+   "label": "keystroke runs of 0d77b0a, 7 runs (medians of the runs), kept as history: they were taken with the cores awake (round 5 found the two speeds are the core's clock: see the top-level keystroke block)",
+   "commit": "0d77b0a",
    "source_rows": "out/bench.jsonl rows 18-24",
    "n": 7,
    "key_to_present_median_ms": 0.617,
@@ -143,7 +143,7 @@
   "rows": [
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "label": "threads=6",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -209,7 +209,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "label": "threads=1",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -275,7 +275,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "label": "threads=6",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -341,7 +341,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "label": "threads=1",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -407,7 +407,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "label": "threads=6",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -473,7 +473,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "label": "threads=1",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -539,7 +539,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "label": "threads=6",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -605,7 +605,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "label": "threads=1",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -671,7 +671,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "label": "threads=6",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -737,7 +737,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "label": "threads=1",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -803,7 +803,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -869,7 +869,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "def46c1",
+    "commit": "7121d03",
     "label": "round4-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -958,7 +958,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1024,7 +1024,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "def46c1",
+    "commit": "7121d03",
     "label": "round4-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1113,7 +1113,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1179,7 +1179,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "def46c1",
+    "commit": "7121d03",
     "label": "round4-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1268,7 +1268,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1334,7 +1334,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "def46c1",
+    "commit": "7121d03",
     "label": "round4-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1423,7 +1423,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1489,7 +1489,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "def46c1",
+    "commit": "7121d03",
     "label": "round4-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1578,7 +1578,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-tree-before-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1644,7 +1644,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "7daecda",
+    "commit": "ed8bfc8",
     "label": "round4-tree-after-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1733,7 +1733,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-tree-before-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1799,7 +1799,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "7daecda",
+    "commit": "ed8bfc8",
     "label": "round4-tree-after-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1888,7 +1888,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-tree-before-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -1954,7 +1954,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "7daecda",
+    "commit": "ed8bfc8",
     "label": "round4-tree-after-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2043,7 +2043,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-tree-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2109,7 +2109,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "7daecda",
+    "commit": "ed8bfc8",
     "label": "round4-tree-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2198,7 +2198,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-tree-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2264,7 +2264,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "7daecda",
+    "commit": "ed8bfc8",
     "label": "round4-tree-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2353,7 +2353,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-tree-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2419,7 +2419,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "7daecda",
+    "commit": "ed8bfc8",
     "label": "round4-tree-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2508,7 +2508,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-final-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2574,7 +2574,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "0873d30+dirty",
+    "commit": "3f0e517+dirty",
     "label": "round4-final-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2663,7 +2663,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-final-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2729,7 +2729,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "0873d30+dirty",
+    "commit": "3f0e517+dirty",
     "label": "round4-final-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2818,7 +2818,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4-final-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2884,7 +2884,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "0873d30+dirty",
+    "commit": "3f0e517+dirty",
     "label": "round4-final-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -2973,7 +2973,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4b-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3039,7 +3039,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3123,7 +3123,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4b-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3189,7 +3189,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3273,7 +3273,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4b-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3339,7 +3339,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3423,7 +3423,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4b-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3489,7 +3489,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3573,7 +3573,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4b-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3639,7 +3639,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3723,7 +3723,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "a2fd274",
+    "commit": "ba5bbaf",
     "label": "round4b-first-policy",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3812,7 +3812,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3896,7 +3896,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "a2fd274",
+    "commit": "ba5bbaf",
     "label": "round4b-first-policy",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -3985,7 +3985,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4069,7 +4069,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "a2fd274",
+    "commit": "ba5bbaf",
     "label": "round4b-first-policy",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4158,7 +4158,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4242,7 +4242,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4b-tree-before-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4308,7 +4308,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-tree-after-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4392,7 +4392,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4b-tree-before-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4458,7 +4458,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-tree-after-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4542,7 +4542,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4b-tree-before-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4608,7 +4608,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-tree-after-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4692,7 +4692,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "a2fd274",
+    "commit": "ba5bbaf",
     "label": "round4b-tree-first-policy-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4781,7 +4781,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-tree-after-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4865,7 +4865,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "a2fd274",
+    "commit": "ba5bbaf",
     "label": "round4b-tree-first-policy-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -4954,7 +4954,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-tree-after-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5038,7 +5038,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "a2fd274",
+    "commit": "ba5bbaf",
     "label": "round4b-tree-first-policy-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5127,7 +5127,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "label": "round4b-tree-after-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5211,7 +5211,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4c-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5277,7 +5277,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "label": "round4c-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5362,7 +5362,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4c-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5428,7 +5428,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "label": "round4c-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5513,7 +5513,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4c-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5579,7 +5579,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "label": "round4c-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5664,7 +5664,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4c-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5730,7 +5730,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "label": "round4c-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5815,7 +5815,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4c-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5881,7 +5881,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "label": "round4c-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -5966,7 +5966,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4c-tree-before-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -6032,7 +6032,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "label": "round4c-tree-after-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -6117,7 +6117,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "label": "round4c-tree-before-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -6183,7 +6183,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "label": "round4c-tree-after-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -6268,7 +6268,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "label": "round4c-heap",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -6363,7 +6363,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "label": "round4c-heap",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -6458,7 +6458,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "label": "round4c-heap-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -6553,7 +6553,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "label": "round4c-heap-500",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -6648,7 +6648,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c1e48cb",
+    "commit": "6c69a92",
     "label": "r5-c2-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -6733,7 +6733,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "label": "r5-c2-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -6828,7 +6828,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c1e48cb",
+    "commit": "6c69a92",
     "label": "r5-c2-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -6913,7 +6913,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "label": "r5-c2-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -7008,7 +7008,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c1e48cb",
+    "commit": "6c69a92",
     "label": "r5-c2-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -7093,7 +7093,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "label": "r5-c2-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -7188,7 +7188,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c1e48cb",
+    "commit": "6c69a92",
     "label": "r5-c2-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -7273,7 +7273,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "label": "r5-c2-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -7368,7 +7368,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c1e48cb",
+    "commit": "6c69a92",
     "label": "r5-c2-before",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -7453,7 +7453,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "label": "r5-c2-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -7548,8 +7548,8 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c31931b",
-    "label": "r5-c2-before-c31931b",
+    "commit": "d71a75e",
+    "label": "r5-c2-before-d71a75e",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
     "windows": "10.0.19045",
@@ -7643,7 +7643,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "label": "r5-c2-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -7738,8 +7738,8 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c31931b",
-    "label": "r5-c2-before-c31931b",
+    "commit": "d71a75e",
+    "label": "r5-c2-before-d71a75e",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
     "windows": "10.0.19045",
@@ -7833,7 +7833,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "label": "r5-c2-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -7928,8 +7928,8 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c31931b",
-    "label": "r5-c2-before-c31931b",
+    "commit": "d71a75e",
+    "label": "r5-c2-before-d71a75e",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
     "windows": "10.0.19045",
@@ -8023,7 +8023,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "label": "r5-c2-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -8118,8 +8118,8 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c31931b",
-    "label": "r5-c2-before-c31931b",
+    "commit": "d71a75e",
+    "label": "r5-c2-before-d71a75e",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
     "windows": "10.0.19045",
@@ -8213,7 +8213,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "label": "r5-c2-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -8308,8 +8308,8 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "c31931b",
-    "label": "r5-c2-before-c31931b",
+    "commit": "d71a75e",
+    "label": "r5-c2-before-d71a75e",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
     "windows": "10.0.19045",
@@ -8403,7 +8403,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "label": "r5-c2-after",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -8499,7 +8499,7 @@
   ],
   "stories": [
    {
-    "label": "fb72f22, six raster threads (the default): the window and first frame cost +7.6 MB, idle 8.6",
+    "label": "06047d5, six raster threads (the default): the window and first frame cost +7.6 MB, idle 8.6",
     "rows": [
      0,
      2,
@@ -8507,7 +8507,7 @@
      6,
      8
     ],
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "n": 5,
     "medians": {
      "nodes": 183,
@@ -8530,7 +8530,7 @@
     }
    },
    {
-    "label": "fb72f22, HYPERPANE_THREADS=1, alternated with the rows above: +5.0 MB, idle 7.3",
+    "label": "06047d5, HYPERPANE_THREADS=1, alternated with the rows above: +5.0 MB, idle 7.3",
     "rows": [
      1,
      3,
@@ -8538,7 +8538,7 @@
      7,
      9
     ],
-    "commit": "fb72f22",
+    "commit": "06047d5",
     "n": 5,
     "medians": {
      "nodes": 183,
@@ -8561,7 +8561,7 @@
     }
    },
    {
-    "label": "round 4, first pass, before: main (c6137a5), interleaved with the next rows",
+    "label": "round 4, first pass, before: main (799665b), interleaved with the next rows",
     "rows": [
      10,
      12,
@@ -8569,7 +8569,7 @@
      16,
      18
     ],
-    "commit": "c6137a5",
+    "commit": "799665b",
     "n": 5,
     "medians": {
      "nodes": 183,
@@ -8600,7 +8600,7 @@
      17,
      19
     ],
-    "commit": "def46c1",
+    "commit": "7121d03",
     "n": 5,
     "medians": {
      "nodes": 183,
@@ -8638,7 +8638,7 @@
      22,
      24
     ],
-    "commit": "c6137a5",
+    "commit": "799665b",
     "n": 3,
     "medians": {
      "nodes": 2563,
@@ -8667,7 +8667,7 @@
      23,
      25
     ],
-    "commit": "7daecda",
+    "commit": "ed8bfc8",
     "n": 3,
     "medians": {
      "nodes": 2563,
@@ -8705,7 +8705,7 @@
      28,
      30
     ],
-    "commit": "c6137a5",
+    "commit": "799665b",
     "n": 3,
     "medians": {
      "nodes": 183,
@@ -8734,7 +8734,7 @@
      29,
      31
     ],
-    "commit": "7daecda",
+    "commit": "ed8bfc8",
     "n": 3,
     "medians": {
      "nodes": 183,
@@ -8772,7 +8772,7 @@
      34,
      36
     ],
-    "commit": "c6137a5",
+    "commit": "799665b",
     "n": 3,
     "medians": {
      "nodes": 183,
@@ -8795,13 +8795,13 @@
     }
    },
    {
-    "label": "round 4, end of the first pass, after: one thread draws the same bands (the rows say +dirty: the docs were being edited, the code was 0873d30)",
+    "label": "round 4, end of the first pass, after: one thread draws the same bands (the rows say +dirty: the docs were being edited, the code was 3f0e517)",
     "rows": [
      33,
      35,
      37
     ],
-    "commit": "0873d30",
+    "commit": "3f0e517",
     "n": 3,
     "medians": {
      "nodes": 183,
@@ -8833,7 +8833,7 @@
     }
    },
    {
-    "label": "round 4, second pass, before: main (c6137a5), interleaved with the next rows",
+    "label": "round 4, second pass, before: main (799665b), interleaved with the next rows",
     "rows": [
      38,
      40,
@@ -8841,7 +8841,7 @@
      44,
      46
     ],
-    "commit": "c6137a5",
+    "commit": "799665b",
     "n": 5,
     "medians": {
      "nodes": 183,
@@ -8872,7 +8872,7 @@
      45,
      47
     ],
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "n": 5,
     "medians": {
      "nodes": 183,
@@ -8901,13 +8901,13 @@
     }
    },
    {
-    "label": "the first round-4 policy (a2fd274, the first pass as merged), interleaved with the next rows",
+    "label": "the first round-4 policy (ba5bbaf, the first pass as merged), interleaved with the next rows",
     "rows": [
      48,
      50,
      52
     ],
-    "commit": "a2fd274",
+    "commit": "ba5bbaf",
     "n": 3,
     "medians": {
      "nodes": 183,
@@ -8939,13 +8939,13 @@
     }
    },
    {
-    "label": "the second pass (fa89cdf), interleaved with the first policy",
+    "label": "the second pass (19006b5), interleaved with the first policy",
     "rows": [
      49,
      51,
      53
     ],
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "n": 3,
     "medians": {
      "nodes": 183,
@@ -8980,7 +8980,7 @@
      56,
      58
     ],
-    "commit": "c6137a5",
+    "commit": "799665b",
     "n": 3,
     "medians": {
      "nodes": 2563,
@@ -9009,7 +9009,7 @@
      57,
      59
     ],
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "n": 3,
     "medians": {
      "nodes": 2563,
@@ -9038,13 +9038,13 @@
     }
    },
    {
-    "label": "500 lines, the first round-4 policy (a2fd274), interleaved with the next rows",
+    "label": "500 lines, the first round-4 policy (ba5bbaf), interleaved with the next rows",
     "rows": [
      60,
      62,
      64
     ],
-    "commit": "a2fd274",
+    "commit": "ba5bbaf",
     "n": 3,
     "medians": {
      "nodes": 2563,
@@ -9076,13 +9076,13 @@
     }
    },
    {
-    "label": "500 lines, the second pass (fa89cdf), interleaved with the first policy",
+    "label": "500 lines, the second pass (19006b5), interleaved with the first policy",
     "rows": [
      61,
      63,
      65
     ],
-    "commit": "fa89cdf",
+    "commit": "19006b5",
     "n": 3,
     "medians": {
      "nodes": 2563,
@@ -9111,7 +9111,7 @@
     }
    },
    {
-    "label": "round 4, final, before: main (c6137a5), interleaved with the next rows",
+    "label": "round 4, final, before: main (799665b), interleaved with the next rows",
     "rows": [
      66,
      68,
@@ -9119,7 +9119,7 @@
      72,
      74
     ],
-    "commit": "c6137a5",
+    "commit": "799665b",
     "n": 5,
     "medians": {
      "nodes": 183,
@@ -9142,7 +9142,7 @@
     }
    },
    {
-    "label": "round 4, final, after (1a28617): as the second pass, plus idle trimming that a blinking caret does not put off; idle_caret_private_mb is 1.5 s after typing with the field focused",
+    "label": "round 4, final, after (a33c9d8): as the second pass, plus idle trimming that a blinking caret does not put off; idle_caret_private_mb is 1.5 s after typing with the field focused",
     "rows": [
      67,
      69,
@@ -9150,7 +9150,7 @@
      73,
      75
     ],
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "n": 5,
     "medians": {
      "nodes": 183,
@@ -9185,7 +9185,7 @@
      76,
      78
     ],
-    "commit": "c6137a5",
+    "commit": "799665b",
     "n": 2,
     "medians": {
      "nodes": 2563.0,
@@ -9208,12 +9208,12 @@
     }
    },
    {
-    "label": "round 4, final, 500 lines, after (1a28617)",
+    "label": "round 4, final, 500 lines, after (a33c9d8)",
     "rows": [
      77,
      79
     ],
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "n": 2,
     "medians": {
      "nodes": 2563.0,
@@ -9248,7 +9248,7 @@
      80,
      81
     ],
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "n": 2,
     "medians": {
      "nodes": 183.0,
@@ -9290,7 +9290,7 @@
      82,
      83
     ],
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "n": 2,
     "medians": {
      "nodes": 2563.0,
@@ -9327,7 +9327,7 @@
     }
    },
    {
-    "label": "round 5, C2, before: c1e48cb (main after round 4), interleaved with the next rows (--pauses 0)",
+    "label": "round 5, C2, before: 6c69a92 (main after round 4), interleaved with the next rows (--pauses 0)",
     "rows": [
      84,
      86,
@@ -9335,7 +9335,7 @@
      90,
      92
     ],
-    "commit": "c1e48cb",
+    "commit": "6c69a92",
     "n": 5,
     "medians": {
      "nodes": 183,
@@ -9365,7 +9365,7 @@
     }
    },
    {
-    "label": "round 5, C2, after (153201a): the sample photo kept once, premultiplied (Image::premultiplied): idle 7.36 -> 6.91 MB; the premultiplying moved from the first frame to the tree",
+    "label": "round 5, C2, after (6f08e1b): the sample photo kept once, premultiplied (Image::premultiplied): idle 7.36 -> 6.91 MB; the premultiplying moved from the first frame to the tree",
     "rows": [
      85,
      87,
@@ -9373,7 +9373,7 @@
      91,
      93
     ],
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "n": 5,
     "medians": {
      "key_clock_ghz_median": 1.194,
@@ -9404,7 +9404,7 @@
     }
    },
    {
-    "label": "round 5, C2, before: c31931b (round 5 before C2), interleaved with the next rows",
+    "label": "round 5, C2, before: d71a75e (round 5 before C2), interleaved with the next rows",
     "rows": [
      94,
      96,
@@ -9412,7 +9412,7 @@
      100,
      102
     ],
-    "commit": "c31931b",
+    "commit": "d71a75e",
     "n": 5,
     "medians": {
      "key_clock_ghz_median": 0.798,
@@ -9443,7 +9443,7 @@
     }
    },
    {
-    "label": "round 5, C2, after (153201a), interleaved with c31931b",
+    "label": "round 5, C2, after (6f08e1b), interleaved with d71a75e",
     "rows": [
      95,
      97,
@@ -9451,7 +9451,7 @@
      101,
      103
     ],
-    "commit": "153201a",
+    "commit": "6f08e1b",
     "n": 5,
     "medians": {
      "key_clock_ghz_median": 0.798,
@@ -9484,7 +9484,7 @@
   ],
   "per_node": [
    {
-    "label": "main (c6137a5): Node 336 bytes",
+    "label": "main (799665b): Node 336 bytes",
     "rows_24_lines": [
      66,
      68,
@@ -9501,7 +9501,7 @@
     "bytes_per_node_private_idle": 670
    },
    {
-    "label": "the first round-4 policy (a2fd274): Node 248 bytes",
+    "label": "the first round-4 policy (ba5bbaf): Node 248 bytes",
     "rows_24_lines": [
      48,
      50,
@@ -9519,7 +9519,7 @@
     "bytes_per_node_live_heap_idle": 597
    },
    {
-    "label": "round 4, final (1a28617): Node 248 bytes, the node list's spare room given back when idle",
+    "label": "round 4, final (a33c9d8): Node 248 bytes, the node list's spare room given back when idle",
     "rows_24_lines": [
      67,
      69,
@@ -9559,7 +9559,7 @@
    "note": "hyperpane-car --bench: 600 frames of the scripted drive; first row before cached gauge faces",
    "latest": {
     "bench": "hyperpane-car 1",
-    "commit": "eb406b9",
+    "commit": "6e33872",
     "1366x768_layers": [
      {
       "node": "Speed 112 km/h",
@@ -9800,7 +9800,7 @@
     },
     {
      "bench": "hyperpane-car 1",
-     "commit": "e045256",
+     "commit": "b1de129",
      "1366x768_layers": [
       {
        "node": "Speed 112 km/h",
@@ -9850,7 +9850,7 @@
     },
     {
      "bench": "hyperpane-car 1",
-     "commit": "0ba3b25+dirty",
+     "commit": "16e7ad2+dirty",
      "1366x768_layers": [
       {
        "node": "Speed 112 km/h",
@@ -9903,7 +9903,7 @@
     },
     {
      "bench": "hyperpane-car 1",
-     "commit": "80f9748",
+     "commit": "7716fdb",
      "1366x768_layers": [
       {
        "node": "Speed 112 km/h",
@@ -9956,7 +9956,7 @@
     },
     {
      "bench": "hyperpane-car 1",
-     "commit": "eb406b9",
+     "commit": "6e33872",
      "1366x768_layers": [
       {
        "node": "Speed 112 km/h",
@@ -10016,7 +10016,7 @@
       0,
       1
      ],
-     "commit": "5ecee3b (first runs)",
+     "commit": "3bfbe15 (first runs)",
      "values": [
       {
        "bench": "hyperpane-car 1",
@@ -10054,7 +10054,7 @@
       2,
       3
      ],
-     "commit": "5ecee3b",
+     "commit": "3bfbe15",
      "values": [
       {
        "bench": "hyperpane-car 1",
@@ -10091,11 +10091,11 @@
      "rows": [
       7
      ],
-     "commit": "e045256",
+     "commit": "b1de129",
      "values": [
       {
        "bench": "hyperpane-car 1",
-       "commit": "e045256",
+       "commit": "b1de129",
        "1366x768_layers": [
         {
          "node": "Speed 112 km/h",
@@ -10149,11 +10149,11 @@
      "rows": [
       8
      ],
-     "commit": "0ba3b25",
+     "commit": "16e7ad2",
      "values": [
       {
        "bench": "hyperpane-car 1",
-       "commit": "0ba3b25+dirty",
+       "commit": "16e7ad2+dirty",
        "1366x768_layers": [
         {
          "node": "Speed 112 km/h",
@@ -10206,16 +10206,16 @@
      ]
     },
     {
-     "label": "round 3: main (80f9748), then the polyline fast path (dial arcs), interleaved",
+     "label": "round 3: main (7716fdb), then the polyline fast path (dial arcs), interleaved",
      "rows": [
       9,
       10
      ],
-     "commit": "80f9748, eb406b9",
+     "commit": "7716fdb, 6e33872",
      "values": [
       {
        "bench": "hyperpane-car 1",
-       "commit": "80f9748",
+       "commit": "7716fdb",
        "1366x768_layers": [
         {
          "node": "Speed 112 km/h",
@@ -10267,7 +10267,7 @@
       },
       {
        "bench": "hyperpane-car 1",
-       "commit": "eb406b9",
+       "commit": "6e33872",
        "1366x768_layers": [
         {
          "node": "Speed 112 km/h",
@@ -10326,7 +10326,7 @@
    "note": "hyperpane-trading --bench: 600 frames, ~400 price updates a second; early rows before the chart's damage strips",
    "latest": {
     "bench": "hyperpane-trading 1",
-    "commit": "eb406b9",
+    "commit": "6e33872",
     "1366x768_layers": [
      {
       "node": "Chart",
@@ -10600,7 +10600,7 @@
     },
     {
      "bench": "hyperpane-trading 1",
-     "commit": "e045256",
+     "commit": "b1de129",
      "1366x768_layers": [
       {
        "node": "Chart",
@@ -10656,7 +10656,7 @@
     },
     {
      "bench": "hyperpane-trading 1",
-     "commit": "0ba3b25+dirty",
+     "commit": "16e7ad2+dirty",
      "1366x768_layers": [
       {
        "node": "Chart",
@@ -10715,7 +10715,7 @@
     },
     {
      "bench": "hyperpane-trading 1",
-     "commit": "80f9748",
+     "commit": "7716fdb",
      "1366x768_layers": [
       {
        "node": "Chart",
@@ -10774,7 +10774,7 @@
     },
     {
      "bench": "hyperpane-trading 1",
-     "commit": "eb406b9",
+     "commit": "6e33872",
      "1366x768_layers": [
       {
        "node": "Chart",
@@ -10840,7 +10840,7 @@
       1,
       2
      ],
-     "commit": "9674acf (development runs)",
+     "commit": "b5e1287 (development runs)",
      "values": [
       {
        "bench": "hyperpane-trading 1",
@@ -10879,7 +10879,7 @@
       4,
       5
      ],
-     "commit": "9674acf",
+     "commit": "b5e1287",
      "values": [
       {
        "bench": "hyperpane-trading 1",
@@ -10930,11 +10930,11 @@
      "rows": [
       8
      ],
-     "commit": "e045256",
+     "commit": "b1de129",
      "values": [
       {
        "bench": "hyperpane-trading 1",
-       "commit": "e045256",
+       "commit": "b1de129",
        "1366x768_layers": [
         {
          "node": "Chart",
@@ -10994,11 +10994,11 @@
      "rows": [
       9
      ],
-     "commit": "0ba3b25",
+     "commit": "16e7ad2",
      "values": [
       {
        "bench": "hyperpane-trading 1",
-       "commit": "0ba3b25+dirty",
+       "commit": "16e7ad2+dirty",
        "1366x768_layers": [
         {
          "node": "Chart",
@@ -11057,16 +11057,16 @@
      ]
     },
     {
-     "label": "round 3: main (80f9748), then the polyline fast path (the price line), interleaved",
+     "label": "round 3: main (7716fdb), then the polyline fast path (the price line), interleaved",
      "rows": [
       10,
       11
      ],
-     "commit": "80f9748, eb406b9",
+     "commit": "7716fdb, 6e33872",
      "values": [
       {
        "bench": "hyperpane-trading 1",
-       "commit": "80f9748",
+       "commit": "7716fdb",
        "1366x768_layers": [
         {
          "node": "Chart",
@@ -11124,7 +11124,7 @@
       },
       {
        "bench": "hyperpane-trading 1",
-       "commit": "eb406b9",
+       "commit": "6e33872",
        "1366x768_layers": [
         {
          "node": "Chart",
@@ -11189,7 +11189,7 @@
    "note": "hyperpane-motion --bench: six animated panels, the CPU's limit",
    "latest": {
     "bench": "hyperpane-motion 1",
-    "commit": "264e496",
+    "commit": "bd91a9c",
     "1366x768_layers": [
      {
       "node": "Easing",
@@ -11703,7 +11703,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "eb83762",
+     "commit": "0d77b0a",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -11841,7 +11841,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "e013b4c+dirty",
+     "commit": "daf7b31+dirty",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -11979,7 +11979,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "e013b4c+dirty",
+     "commit": "daf7b31+dirty",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -12117,7 +12117,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "e013b4c+dirty",
+     "commit": "daf7b31+dirty",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -12255,7 +12255,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "e013b4c+dirty",
+     "commit": "daf7b31+dirty",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -12393,7 +12393,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "6386d53+dirty",
+     "commit": "fafb0cb+dirty",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -12531,7 +12531,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "b081b03",
+     "commit": "db38a9e",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -12669,7 +12669,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "e045256",
+     "commit": "b1de129",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -12807,7 +12807,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "0ba3b25+dirty",
+     "commit": "16e7ad2+dirty",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -12978,7 +12978,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "e045256",
+     "commit": "b1de129",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -13116,7 +13116,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "0ba3b25+dirty",
+     "commit": "16e7ad2+dirty",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -13287,7 +13287,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "80f9748",
+     "commit": "7716fdb",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -13458,7 +13458,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "eb406b9",
+     "commit": "6e33872",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -13629,7 +13629,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "80f9748",
+     "commit": "7716fdb",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -13800,7 +13800,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "eb406b9",
+     "commit": "6e33872",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -13971,7 +13971,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "80f9748",
+     "commit": "7716fdb",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -14142,7 +14142,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "eb406b9",
+     "commit": "6e33872",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -14313,7 +14313,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "0b8c5c1",
+     "commit": "bfa1112",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -14484,7 +14484,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -14655,7 +14655,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "def46c1",
+     "commit": "7121d03",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -14826,7 +14826,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -14997,7 +14997,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "def46c1",
+     "commit": "7121d03",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -15168,7 +15168,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -15339,7 +15339,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "def46c1",
+     "commit": "7121d03",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -15510,7 +15510,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -15681,7 +15681,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "0873d30+dirty",
+     "commit": "3f0e517+dirty",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -15852,7 +15852,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -16023,7 +16023,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -16194,7 +16194,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -16365,7 +16365,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -16536,7 +16536,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -16707,7 +16707,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -16878,7 +16878,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -17049,7 +17049,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -17220,7 +17220,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "a2fd274",
+     "commit": "ba5bbaf",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -17391,7 +17391,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -17562,7 +17562,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "a2fd274",
+     "commit": "ba5bbaf",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -17733,7 +17733,7 @@
     },
     {
      "bench": "hyperpane-motion 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "1366x768_layers": [
       {
        "node": "Easing",
@@ -17911,7 +17911,7 @@
       0,
       1
      ],
-     "commit": "2ff7b96 (motion lab)",
+     "commit": "bca446e (motion lab)",
      "values": [
       {
        "bench": "hyperpane-motion 1",
@@ -17965,7 +17965,7 @@
       2,
       3
      ],
-     "commit": "41c16da",
+     "commit": "4c0e5d2",
      "values": [
       {
        "bench": "hyperpane-motion 1",
@@ -18246,11 +18246,11 @@
      "rows": [
       4
      ],
-     "commit": "eb83762",
+     "commit": "0d77b0a",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "eb83762",
+       "commit": "0d77b0a",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -18392,11 +18392,11 @@
      "rows": [
       10
      ],
-     "commit": "b081b03 (CPU 12-14 %)",
+     "commit": "db38a9e (CPU 12-14 %)",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "b081b03",
+       "commit": "db38a9e",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -18539,11 +18539,11 @@
       11,
       13
      ],
-     "commit": "e045256",
+     "commit": "b1de129",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "e045256",
+       "commit": "b1de129",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -18680,7 +18680,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "e045256",
+       "commit": "b1de129",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -18823,11 +18823,11 @@
       12,
       14
      ],
-     "commit": "0ba3b25",
+     "commit": "16e7ad2",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "0ba3b25+dirty",
+       "commit": "16e7ad2+dirty",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -18997,7 +18997,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "0ba3b25+dirty",
+       "commit": "16e7ad2+dirty",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -19168,16 +19168,16 @@
      ]
     },
     {
-     "label": "round 3, before: main (80f9748) built from its tree, interleaved with the next rows on a quiet machine",
+     "label": "round 3, before: main (7716fdb) built from its tree, interleaved with the next rows on a quiet machine",
      "rows": [
       15,
       17
      ],
-     "commit": "80f9748",
+     "commit": "7716fdb",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "80f9748",
+       "commit": "7716fdb",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -19347,7 +19347,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "80f9748",
+       "commit": "7716fdb",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -19523,11 +19523,11 @@
       16,
       18
      ],
-     "commit": "eb406b9",
+     "commit": "6e33872",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "eb406b9",
+       "commit": "6e33872",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -19697,7 +19697,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "eb406b9",
+       "commit": "6e33872",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -19873,11 +19873,11 @@
       19,
       20
      ],
-     "commit": "80f9748, eb406b9",
+     "commit": "7716fdb, 6e33872",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "80f9748",
+       "commit": "7716fdb",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -20047,7 +20047,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "eb406b9",
+       "commit": "6e33872",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -20222,11 +20222,11 @@
      "rows": [
       21
      ],
-     "commit": "0b8c5c1",
+     "commit": "bfa1112",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "0b8c5c1",
+       "commit": "bfa1112",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -20397,18 +20397,18 @@
      ]
     },
     {
-     "label": "round 4, first pass, before: main (c6137a5), interleaved with the next rows",
+     "label": "round 4, first pass, before: main (799665b), interleaved with the next rows",
      "rows": [
       22,
       24,
       26,
       28
      ],
-     "commit": "c6137a5",
+     "commit": "799665b",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -20578,7 +20578,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -20748,7 +20748,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -20918,7 +20918,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -21096,11 +21096,11 @@
       27,
       29
      ],
-     "commit": "def46c1, 0873d30",
+     "commit": "7121d03, 3f0e517",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "def46c1",
+       "commit": "7121d03",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -21270,7 +21270,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "def46c1",
+       "commit": "7121d03",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -21440,7 +21440,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "def46c1",
+       "commit": "7121d03",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -21610,7 +21610,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "0873d30+dirty",
+       "commit": "3f0e517+dirty",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -21781,18 +21781,18 @@
      ]
     },
     {
-     "label": "round 4, second pass, before: main (c6137a5), interleaved with the next rows",
+     "label": "round 4, second pass, before: main (799665b), interleaved with the next rows",
      "rows": [
       30,
       32,
       34,
       36
      ],
-     "commit": "c6137a5",
+     "commit": "799665b",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -21962,7 +21962,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -22132,7 +22132,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -22302,7 +22302,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -22480,11 +22480,11 @@
       35,
       37
      ],
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -22654,7 +22654,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -22824,7 +22824,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -22994,7 +22994,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -23165,18 +23165,18 @@
      ]
     },
     {
-     "label": "the first round-4 policy (a2fd274), then the second pass, interleaved",
+     "label": "the first round-4 policy (ba5bbaf), then the second pass, interleaved",
      "rows": [
       38,
       39,
       40,
       41
      ],
-     "commit": "a2fd274, 264e496",
+     "commit": "ba5bbaf, bd91a9c",
      "values": [
       {
        "bench": "hyperpane-motion 1",
-       "commit": "a2fd274",
+       "commit": "ba5bbaf",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -23346,7 +23346,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -23516,7 +23516,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "a2fd274",
+       "commit": "ba5bbaf",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -23686,7 +23686,7 @@
       },
       {
        "bench": "hyperpane-motion 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "1366x768_layers": [
         {
          "node": "Easing",
@@ -23863,7 +23863,7 @@
    "note": "hyperpane-motion --bench-window: a real window on the frame clock",
    "latest": {
     "bench": "hyperpane-motion window 1",
-    "commit": "c31931b",
+    "commit": "d71a75e",
     "window": "1366x768",
     "scale": 1,
     "refresh_hz": 144.0,
@@ -23949,7 +23949,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "e045256",
+     "commit": "b1de129",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -23967,7 +23967,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "0ba3b25+dirty",
+     "commit": "16e7ad2+dirty",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -23987,7 +23987,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "b50ec71",
+     "commit": "24ab504",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24007,7 +24007,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "80f9748",
+     "commit": "7716fdb",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24027,7 +24027,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "b50ec71",
+     "commit": "24ab504",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24047,7 +24047,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "80f9748",
+     "commit": "7716fdb",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24067,7 +24067,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "b50ec71",
+     "commit": "24ab504",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24087,7 +24087,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "80f9748",
+     "commit": "7716fdb",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24107,7 +24107,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "b50ec71",
+     "commit": "24ab504",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24127,7 +24127,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "80f9748",
+     "commit": "7716fdb",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24147,7 +24147,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "eb406b9",
+     "commit": "6e33872",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24167,7 +24167,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "0b8c5c1",
+     "commit": "bfa1112",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24189,7 +24189,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24211,7 +24211,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "def46c1",
+     "commit": "7121d03",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24233,7 +24233,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24255,7 +24255,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "def46c1",
+     "commit": "7121d03",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24277,7 +24277,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24299,7 +24299,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "0873d30+dirty",
+     "commit": "3f0e517+dirty",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24321,7 +24321,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24343,7 +24343,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "0873d30+dirty",
+     "commit": "3f0e517+dirty",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24365,7 +24365,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24387,7 +24387,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24409,7 +24409,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24431,7 +24431,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24453,7 +24453,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24475,7 +24475,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24497,7 +24497,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24519,7 +24519,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24541,7 +24541,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24563,7 +24563,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24585,7 +24585,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "a2fd274",
+     "commit": "ba5bbaf",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24607,7 +24607,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24629,7 +24629,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "a2fd274",
+     "commit": "ba5bbaf",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24651,7 +24651,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24673,7 +24673,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "a2fd274",
+     "commit": "ba5bbaf",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24695,7 +24695,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24717,7 +24717,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24739,7 +24739,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24761,7 +24761,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24783,7 +24783,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24805,7 +24805,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24827,7 +24827,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24849,7 +24849,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24871,7 +24871,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24893,7 +24893,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24915,7 +24915,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24937,7 +24937,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c1e48cb",
+     "commit": "6c69a92",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24959,7 +24959,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "19692e4",
+     "commit": "91fb92a",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -24981,7 +24981,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c1e48cb",
+     "commit": "6c69a92",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25003,7 +25003,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "19692e4",
+     "commit": "91fb92a",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25025,7 +25025,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c1e48cb",
+     "commit": "6c69a92",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25047,7 +25047,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "19692e4",
+     "commit": "91fb92a",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25069,7 +25069,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c1e48cb",
+     "commit": "6c69a92",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25091,7 +25091,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "19692e4",
+     "commit": "91fb92a",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25113,7 +25113,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25135,7 +25135,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25157,7 +25157,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25179,7 +25179,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25201,7 +25201,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25223,7 +25223,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25245,7 +25245,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25267,7 +25267,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25289,7 +25289,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25311,7 +25311,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25333,7 +25333,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25355,7 +25355,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25377,7 +25377,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25399,7 +25399,7 @@
     },
     {
      "bench": "hyperpane-motion window 1",
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "window": "1366x768",
      "scale": 1,
      "refresh_hz": 144.0,
@@ -25429,7 +25429,7 @@
       1,
       2
      ],
-     "commit": "2ff7b96 .. b081b03",
+     "commit": "bca446e .. db38a9e",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
@@ -25479,16 +25479,16 @@
      ]
     },
     {
-     "label": "at 143 Hz, before bands (e045256) and after (0ba3b25), interleaved: frame rate, interval and render time",
+     "label": "at 143 Hz, before bands (b1de129) and after (16e7ad2), interleaved: frame rate, interval and render time",
      "rows": [
       3,
       4
      ],
-     "commit": "0ba3b25",
+     "commit": "16e7ad2",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "e045256",
+       "commit": "b1de129",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25505,7 +25505,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "0ba3b25+dirty",
+       "commit": "16e7ad2+dirty",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25525,17 +25525,17 @@
      ]
     },
     {
-     "label": "round 3, main (80f9748) on a quiet machine: 139-141 fps (row 4's 112 was taken under 18 % load)",
+     "label": "round 3, main (7716fdb) on a quiet machine: 139-141 fps (row 4's 112 was taken under 18 % load)",
      "rows": [
       6,
       8,
       10
      ],
-     "commit": "80f9748",
+     "commit": "7716fdb",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "80f9748",
+       "commit": "7716fdb",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25554,7 +25554,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "80f9748",
+       "commit": "7716fdb",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25573,7 +25573,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "80f9748",
+       "commit": "7716fdb",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25599,11 +25599,11 @@
       9,
       11
      ],
-     "commit": "b50ec71",
+     "commit": "24ab504",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "b50ec71",
+       "commit": "24ab504",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25622,7 +25622,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "b50ec71",
+       "commit": "24ab504",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25641,7 +25641,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "b50ec71",
+       "commit": "24ab504",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25666,11 +25666,11 @@
       12,
       13
      ],
-     "commit": "80f9748, eb406b9",
+     "commit": "7716fdb, 6e33872",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "80f9748",
+       "commit": "7716fdb",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25689,7 +25689,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "eb406b9",
+       "commit": "6e33872",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25713,11 +25713,11 @@
      "rows": [
       14
      ],
-     "commit": "0b8c5c1",
+     "commit": "bfa1112",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "0b8c5c1",
+       "commit": "bfa1112",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25739,18 +25739,18 @@
      ]
     },
     {
-     "label": "round 4, first pass, before: main (c6137a5), interleaved with the next rows",
+     "label": "round 4, first pass, before: main (799665b), interleaved with the next rows",
      "rows": [
       15,
       17,
       19,
       21
      ],
-     "commit": "c6137a5",
+     "commit": "799665b",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25771,7 +25771,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25792,7 +25792,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25813,7 +25813,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25842,11 +25842,11 @@
       20,
       22
      ],
-     "commit": "def46c1, 0873d30",
+     "commit": "7121d03, 3f0e517",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "def46c1",
+       "commit": "7121d03",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25867,7 +25867,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "def46c1",
+       "commit": "7121d03",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25888,7 +25888,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "0873d30+dirty",
+       "commit": "3f0e517+dirty",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25909,7 +25909,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "0873d30+dirty",
+       "commit": "3f0e517+dirty",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25931,7 +25931,7 @@
      ]
     },
     {
-     "label": "round 4, second pass, before: main (c6137a5), interleaved with the next rows",
+     "label": "round 4, second pass, before: main (799665b), interleaved with the next rows",
      "rows": [
       23,
       25,
@@ -25939,11 +25939,11 @@
       29,
       31
      ],
-     "commit": "c6137a5",
+     "commit": "799665b",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25964,7 +25964,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -25985,7 +25985,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26006,7 +26006,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26027,7 +26027,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26057,11 +26057,11 @@
       30,
       32
      ],
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26082,7 +26082,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26103,7 +26103,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26124,7 +26124,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26145,7 +26145,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26167,7 +26167,7 @@
      ]
     },
     {
-     "label": "the first round-4 policy (a2fd274), then the second pass, interleaved",
+     "label": "the first round-4 policy (ba5bbaf), then the second pass, interleaved",
      "rows": [
       33,
       34,
@@ -26176,11 +26176,11 @@
       37,
       38
      ],
-     "commit": "a2fd274, 264e496",
+     "commit": "ba5bbaf, bd91a9c",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "a2fd274",
+       "commit": "ba5bbaf",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26201,7 +26201,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26222,7 +26222,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "a2fd274",
+       "commit": "ba5bbaf",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26243,7 +26243,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26264,7 +26264,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "a2fd274",
+       "commit": "ba5bbaf",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26285,7 +26285,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26307,7 +26307,7 @@
      ]
     },
     {
-     "label": "round 4, final, before: main (c6137a5), interleaved with the next rows",
+     "label": "round 4, final, before: main (799665b), interleaved with the next rows",
      "rows": [
       39,
       41,
@@ -26315,11 +26315,11 @@
       45,
       47
      ],
-     "commit": "c6137a5",
+     "commit": "799665b",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26340,7 +26340,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26361,7 +26361,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26382,7 +26382,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26403,7 +26403,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26425,7 +26425,7 @@
      ]
     },
     {
-     "label": "round 4, final, after (1a28617): the idle timer set once, not by every frame",
+     "label": "round 4, final, after (a33c9d8): the idle timer set once, not by every frame",
      "rows": [
       40,
       42,
@@ -26433,11 +26433,11 @@
       46,
       48
      ],
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "1a28617",
+       "commit": "a33c9d8",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26458,7 +26458,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "1a28617",
+       "commit": "a33c9d8",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26479,7 +26479,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "1a28617",
+       "commit": "a33c9d8",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26500,7 +26500,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "1a28617",
+       "commit": "a33c9d8",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26521,7 +26521,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "1a28617",
+       "commit": "a33c9d8",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26543,18 +26543,18 @@
      ]
     },
     {
-     "label": "round 5, B1: c1e48cb, interleaved with the next rows (traced)",
+     "label": "round 5, B1: 6c69a92, interleaved with the next rows (traced)",
      "rows": [
       49,
       51,
       53,
       55
      ],
-     "commit": "c1e48cb",
+     "commit": "6c69a92",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c1e48cb",
+       "commit": "6c69a92",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26575,7 +26575,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c1e48cb",
+       "commit": "6c69a92",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26596,7 +26596,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c1e48cb",
+       "commit": "6c69a92",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26617,7 +26617,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c1e48cb",
+       "commit": "6c69a92",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26639,18 +26639,18 @@
      ]
     },
     {
-     "label": "round 5, B1: 19692e4 with HYPERPANE_TRACE=present (out/present-trace/19692e4): the trace costs nothing measurable",
+     "label": "round 5, B1: 91fb92a with HYPERPANE_TRACE=present (out/present-trace/91fb92a): the trace costs nothing measurable",
      "rows": [
       50,
       52,
       54,
       56
      ],
-     "commit": "19692e4",
+     "commit": "91fb92a",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "19692e4",
+       "commit": "91fb92a",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26671,7 +26671,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "19692e4",
+       "commit": "91fb92a",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26692,7 +26692,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "19692e4",
+       "commit": "91fb92a",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26713,7 +26713,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "19692e4",
+       "commit": "91fb92a",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26735,7 +26735,7 @@
      ]
     },
     {
-     "label": "round 5, B1: c31931b traced with each frame's banded render (out/present-trace/c31931b): a frame is lost when its work and the next present reach 6.55 ms",
+     "label": "round 5, B1: d71a75e traced with each frame's banded render (out/present-trace/d71a75e): a frame is lost when its work and the next present reach 6.55 ms",
      "rows": [
       57,
       58,
@@ -26744,11 +26744,11 @@
       61,
       62
      ],
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26769,7 +26769,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26790,7 +26790,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26811,7 +26811,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26832,7 +26832,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26853,7 +26853,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26882,11 +26882,11 @@
       67,
       69
      ],
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26907,7 +26907,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26928,7 +26928,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26949,7 +26949,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -26978,11 +26978,11 @@
       68,
       70
      ],
-     "commit": "c31931b",
+     "commit": "d71a75e",
      "values": [
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -27003,7 +27003,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -27024,7 +27024,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -27045,7 +27045,7 @@
       },
       {
        "bench": "hyperpane-motion window 1",
-       "commit": "c31931b",
+       "commit": "d71a75e",
        "window": "1366x768",
        "scale": 1,
        "refresh_hz": 144.0,
@@ -27139,7 +27139,7 @@
    "note": "hyperpane-ledger --bench: a million rows",
    "latest": {
     "bench": "hyperpane-ledger 1",
-    "commit": "b3a99bc",
+    "commit": "3199af0",
     "rows": 1000,
     "build_ms": 0.58,
     "nodes": 143,
@@ -27334,7 +27334,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 7.21,
      "nodes": 143,
@@ -27353,7 +27353,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "7daecda",
+     "commit": "ed8bfc8",
      "rows": 1000000,
      "build_ms": 7.32,
      "nodes": 143,
@@ -27372,7 +27372,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 6.92,
      "nodes": 143,
@@ -27391,7 +27391,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "7daecda",
+     "commit": "ed8bfc8",
      "rows": 1000000,
      "build_ms": 10.34,
      "nodes": 143,
@@ -27410,7 +27410,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 7.38,
      "nodes": 143,
@@ -27429,7 +27429,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "0873d30+dirty",
+     "commit": "3f0e517+dirty",
      "rows": 1000000,
      "build_ms": 8.52,
      "nodes": 143,
@@ -27448,7 +27448,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 6.81,
      "nodes": 143,
@@ -27467,7 +27467,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "0873d30+dirty",
+     "commit": "3f0e517+dirty",
      "rows": 1000000,
      "build_ms": 7.16,
      "nodes": 143,
@@ -27486,7 +27486,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 6.89,
      "nodes": 143,
@@ -27505,7 +27505,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "rows": 1000000,
      "build_ms": 7.14,
      "nodes": 143,
@@ -27529,7 +27529,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 7.16,
      "nodes": 143,
@@ -27548,7 +27548,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "rows": 1000000,
      "build_ms": 6.89,
      "nodes": 143,
@@ -27572,7 +27572,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 7.07,
      "nodes": 143,
@@ -27591,7 +27591,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "rows": 1000000,
      "build_ms": 6.78,
      "nodes": 143,
@@ -27615,7 +27615,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 6.89,
      "nodes": 143,
@@ -27634,7 +27634,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "rows": 1000000,
      "build_ms": 6.79,
      "nodes": 143,
@@ -27658,7 +27658,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 8.89,
      "nodes": 143,
@@ -27677,7 +27677,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "rows": 1000000,
      "build_ms": 6.83,
      "nodes": 143,
@@ -27701,7 +27701,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "a2fd274",
+     "commit": "ba5bbaf",
      "rows": 1000000,
      "build_ms": 8.12,
      "nodes": 143,
@@ -27720,7 +27720,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "rows": 1000000,
      "build_ms": 6.92,
      "nodes": 143,
@@ -27744,7 +27744,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "a2fd274",
+     "commit": "ba5bbaf",
      "rows": 1000000,
      "build_ms": 7.05,
      "nodes": 143,
@@ -27763,7 +27763,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "rows": 1000000,
      "build_ms": 8.56,
      "nodes": 143,
@@ -27787,7 +27787,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "a2fd274",
+     "commit": "ba5bbaf",
      "rows": 1000000,
      "build_ms": 7.71,
      "nodes": 143,
@@ -27806,7 +27806,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "rows": 1000000,
      "build_ms": 7.27,
      "nodes": 143,
@@ -27830,7 +27830,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 7.3,
      "nodes": 143,
@@ -27849,7 +27849,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "rows": 1000000,
      "build_ms": 9.68,
      "nodes": 143,
@@ -27875,7 +27875,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 6.84,
      "nodes": 143,
@@ -27894,7 +27894,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "rows": 1000000,
      "build_ms": 6.96,
      "nodes": 143,
@@ -27920,7 +27920,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "c6137a5",
+     "commit": "799665b",
      "rows": 1000000,
      "build_ms": 6.89,
      "nodes": 143,
@@ -27939,7 +27939,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "rows": 1000000,
      "build_ms": 7.05,
      "nodes": 143,
@@ -27965,7 +27965,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 7.32,
      "nodes": 143,
@@ -27997,7 +27997,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 7.39,
      "nodes": 143,
@@ -28029,7 +28029,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 8.08,
      "nodes": 143,
@@ -28061,7 +28061,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 6.87,
      "nodes": 143,
@@ -28093,7 +28093,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 7.04,
      "nodes": 143,
@@ -28125,7 +28125,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 7.46,
      "nodes": 143,
@@ -28157,7 +28157,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 6.9,
      "nodes": 143,
@@ -28189,7 +28189,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 6.96,
      "nodes": 143,
@@ -28221,7 +28221,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 6.88,
      "nodes": 143,
@@ -28253,7 +28253,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 6.95,
      "nodes": 143,
@@ -28285,7 +28285,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 6.94,
      "nodes": 143,
@@ -28317,7 +28317,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "rows": 1000000,
      "build_ms": 6.92,
      "nodes": 143,
@@ -28349,7 +28349,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "b3a99bc",
+     "commit": "3199af0",
      "rows": 1000000,
      "build_ms": 7.31,
      "nodes": 143,
@@ -28383,7 +28383,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "b3a99bc",
+     "commit": "3199af0",
      "rows": 1000000,
      "build_ms": 7.23,
      "nodes": 143,
@@ -28418,7 +28418,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "b3a99bc",
+     "commit": "3199af0",
      "rows": 1000,
      "build_ms": 0.64,
      "nodes": 143,
@@ -28451,7 +28451,7 @@
     },
     {
      "bench": "hyperpane-ledger 1",
-     "commit": "b3a99bc",
+     "commit": "3199af0",
      "rows": 1000,
      "build_ms": 0.58,
      "nodes": 143,
@@ -28486,18 +28486,18 @@
    "display_refresh_hz": 144,
    "stories": [
     {
-     "label": "round 4, first pass, before: main (c6137a5), a million rows, interleaved with the next rows",
+     "label": "round 4, first pass, before: main (799665b), a million rows, interleaved with the next rows",
      "rows": [
       8,
       10,
       12,
       14
      ],
-     "commit": "c6137a5",
+     "commit": "799665b",
      "values": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 7.21,
        "nodes": 143,
@@ -28515,7 +28515,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 6.92,
        "nodes": 143,
@@ -28533,7 +28533,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 7.38,
        "nodes": 143,
@@ -28551,7 +28551,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 6.81,
        "nodes": 143,
@@ -28577,11 +28577,11 @@
       13,
       15
      ],
-     "commit": "7daecda, 0873d30",
+     "commit": "ed8bfc8, 3f0e517",
      "values": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "7daecda",
+       "commit": "ed8bfc8",
        "rows": 1000000,
        "build_ms": 7.32,
        "nodes": 143,
@@ -28599,7 +28599,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "7daecda",
+       "commit": "ed8bfc8",
        "rows": 1000000,
        "build_ms": 10.34,
        "nodes": 143,
@@ -28617,7 +28617,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "0873d30+dirty",
+       "commit": "3f0e517+dirty",
        "rows": 1000000,
        "build_ms": 8.52,
        "nodes": 143,
@@ -28635,7 +28635,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "0873d30+dirty",
+       "commit": "3f0e517+dirty",
        "rows": 1000000,
        "build_ms": 7.16,
        "nodes": 143,
@@ -28654,7 +28654,7 @@
      ]
     },
     {
-     "label": "round 4, second pass, before: main (c6137a5), interleaved with the next rows",
+     "label": "round 4, second pass, before: main (799665b), interleaved with the next rows",
      "rows": [
       16,
       18,
@@ -28662,11 +28662,11 @@
       22,
       24
      ],
-     "commit": "c6137a5",
+     "commit": "799665b",
      "values": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 6.89,
        "nodes": 143,
@@ -28684,7 +28684,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 7.16,
        "nodes": 143,
@@ -28702,7 +28702,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 7.07,
        "nodes": 143,
@@ -28720,7 +28720,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 6.89,
        "nodes": 143,
@@ -28738,7 +28738,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 8.89,
        "nodes": 143,
@@ -28765,11 +28765,11 @@
       23,
       25
      ],
-     "commit": "264e496",
+     "commit": "bd91a9c",
      "values": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "rows": 1000000,
        "build_ms": 7.14,
        "nodes": 143,
@@ -28792,7 +28792,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "rows": 1000000,
        "build_ms": 6.89,
        "nodes": 143,
@@ -28815,7 +28815,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "rows": 1000000,
        "build_ms": 6.78,
        "nodes": 143,
@@ -28838,7 +28838,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "rows": 1000000,
        "build_ms": 6.79,
        "nodes": 143,
@@ -28861,7 +28861,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "rows": 1000000,
        "build_ms": 6.83,
        "nodes": 143,
@@ -28885,7 +28885,7 @@
      ]
     },
     {
-     "label": "the first round-4 policy (a2fd274), then the second pass, interleaved",
+     "label": "the first round-4 policy (ba5bbaf), then the second pass, interleaved",
      "rows": [
       26,
       27,
@@ -28894,11 +28894,11 @@
       30,
       31
      ],
-     "commit": "a2fd274, 264e496",
+     "commit": "ba5bbaf, bd91a9c",
      "values": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "a2fd274",
+       "commit": "ba5bbaf",
        "rows": 1000000,
        "build_ms": 8.12,
        "nodes": 143,
@@ -28916,7 +28916,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "rows": 1000000,
        "build_ms": 6.92,
        "nodes": 143,
@@ -28939,7 +28939,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "a2fd274",
+       "commit": "ba5bbaf",
        "rows": 1000000,
        "build_ms": 7.05,
        "nodes": 143,
@@ -28957,7 +28957,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "rows": 1000000,
        "build_ms": 8.56,
        "nodes": 143,
@@ -28980,7 +28980,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "a2fd274",
+       "commit": "ba5bbaf",
        "rows": 1000000,
        "build_ms": 7.71,
        "nodes": 143,
@@ -28998,7 +28998,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "264e496",
+       "commit": "bd91a9c",
        "rows": 1000000,
        "build_ms": 7.27,
        "nodes": 143,
@@ -29022,17 +29022,17 @@
      ]
     },
     {
-     "label": "round 4, final, before: main (c6137a5), interleaved with the next rows",
+     "label": "round 4, final, before: main (799665b), interleaved with the next rows",
      "rows": [
       32,
       34,
       36
      ],
-     "commit": "c6137a5",
+     "commit": "799665b",
      "values": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 7.3,
        "nodes": 143,
@@ -29050,7 +29050,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 6.84,
        "nodes": 143,
@@ -29068,7 +29068,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "c6137a5",
+       "commit": "799665b",
        "rows": 1000000,
        "build_ms": 6.89,
        "nodes": 143,
@@ -29087,17 +29087,17 @@
      ]
     },
     {
-     "label": "round 4, final, after (1a28617): idle_private_mb is the ledger left alone (the raster threads gone idle_after_ms later, the window's idle trimming done)",
+     "label": "round 4, final, after (a33c9d8): idle_private_mb is the ledger left alone (the raster threads gone idle_after_ms later, the window's idle trimming done)",
      "rows": [
       33,
       35,
       37
      ],
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "values": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "1a28617",
+       "commit": "a33c9d8",
        "rows": 1000000,
        "build_ms": 9.68,
        "nodes": 143,
@@ -29122,7 +29122,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "1a28617",
+       "commit": "a33c9d8",
        "rows": 1000000,
        "build_ms": 6.96,
        "nodes": 143,
@@ -29147,7 +29147,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "1a28617",
+       "commit": "a33c9d8",
        "rows": 1000000,
        "build_ms": 7.05,
        "nodes": 143,
@@ -29180,11 +29180,11 @@
       42,
       44
      ],
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "values": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 7.32,
        "nodes": 143,
@@ -29215,7 +29215,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 8.08,
        "nodes": 143,
@@ -29246,7 +29246,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 7.04,
        "nodes": 143,
@@ -29277,7 +29277,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 6.9,
        "nodes": 143,
@@ -29316,11 +29316,11 @@
       43,
       45
      ],
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "values": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 7.39,
        "nodes": 143,
@@ -29351,7 +29351,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 6.87,
        "nodes": 143,
@@ -29382,7 +29382,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 7.46,
        "nodes": 143,
@@ -29413,7 +29413,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 6.96,
        "nodes": 143,
@@ -29452,11 +29452,11 @@
       48,
       49
      ],
-     "commit": "49c43e4",
+     "commit": "9fa7e27",
      "values": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 6.88,
        "nodes": 143,
@@ -29487,7 +29487,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 6.95,
        "nodes": 143,
@@ -29518,7 +29518,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 6.94,
        "nodes": 143,
@@ -29549,7 +29549,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "49c43e4",
+       "commit": "9fa7e27",
        "rows": 1000000,
        "build_ms": 6.92,
        "nodes": 143,
@@ -29588,11 +29588,11 @@
       52,
       53
      ],
-     "commit": "b3a99bc",
+     "commit": "3199af0",
      "values": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "b3a99bc",
+       "commit": "3199af0",
        "rows": 1000000,
        "build_ms": 7.31,
        "nodes": 143,
@@ -29625,7 +29625,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "b3a99bc",
+       "commit": "3199af0",
        "rows": 1000000,
        "build_ms": 7.23,
        "nodes": 143,
@@ -29659,7 +29659,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "b3a99bc",
+       "commit": "3199af0",
        "rows": 1000,
        "build_ms": 0.64,
        "nodes": 143,
@@ -29691,7 +29691,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "b3a99bc",
+       "commit": "3199af0",
        "rows": 1000,
        "build_ms": 0.58,
        "nodes": 143,
@@ -29730,7 +29730,7 @@
      "1000": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "b3a99bc",
+       "commit": "3199af0",
        "rows": 1000,
        "build_ms": 0.64,
        "nodes": 143,
@@ -29763,7 +29763,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "b3a99bc",
+       "commit": "3199af0",
        "rows": 1000,
        "build_ms": 0.58,
        "nodes": 143,
@@ -29874,7 +29874,7 @@
      "1000000": [
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "b3a99bc",
+       "commit": "3199af0",
        "rows": 1000000,
        "build_ms": 7.31,
        "nodes": 143,
@@ -29908,7 +29908,7 @@
       },
       {
        "bench": "hyperpane-ledger 1",
-       "commit": "b3a99bc",
+       "commit": "3199af0",
        "rows": 1000000,
        "build_ms": 7.23,
        "nodes": 143,
@@ -29950,7 +29950,7 @@
    "note": "hyperpane-mail --bench: the mail sample's tree (nodes, build time and memory) and its full repaints, direct and as the window draws them",
    "latest": {
     "bench": "hyperpane-mail 1",
-    "commit": "1a28617",
+    "commit": "a33c9d8",
     "nodes": 41,
     "node_bytes": 248,
     "build_ms": 0.35,
@@ -29967,7 +29967,7 @@
    },
    "first": {
     "bench": "hyperpane-mail 1",
-    "commit": "7daecda",
+    "commit": "ed8bfc8",
     "nodes": 41,
     "node_bytes": 248,
     "build_ms": 0.43,
@@ -29986,7 +29986,7 @@
    "rows": [
     {
      "bench": "hyperpane-mail 1",
-     "commit": "7daecda",
+     "commit": "ed8bfc8",
      "nodes": 41,
      "node_bytes": 248,
      "build_ms": 0.43,
@@ -30004,7 +30004,7 @@
     },
     {
      "bench": "hyperpane-mail 1",
-     "commit": "7daecda",
+     "commit": "ed8bfc8",
      "nodes": 41,
      "node_bytes": 248,
      "build_ms": 0.35,
@@ -30022,7 +30022,7 @@
     },
     {
      "bench": "hyperpane-mail 1",
-     "commit": "7daecda",
+     "commit": "ed8bfc8",
      "nodes": 41,
      "node_bytes": 248,
      "build_ms": 0.4,
@@ -30040,7 +30040,7 @@
     },
     {
      "bench": "hyperpane-mail 1",
-     "commit": "7daecda",
+     "commit": "ed8bfc8",
      "nodes": 41,
      "node_bytes": 248,
      "build_ms": 0.3,
@@ -30058,7 +30058,7 @@
     },
     {
      "bench": "hyperpane-mail 1",
-     "commit": "a2fd274",
+     "commit": "ba5bbaf",
      "nodes": 41,
      "node_bytes": 248,
      "build_ms": 0.44,
@@ -30076,7 +30076,7 @@
     },
     {
      "bench": "hyperpane-mail 1",
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "nodes": 41,
      "node_bytes": 248,
      "build_ms": 0.44,
@@ -30094,7 +30094,7 @@
     },
     {
      "bench": "hyperpane-mail 1",
-     "commit": "a2fd274",
+     "commit": "ba5bbaf",
      "nodes": 41,
      "node_bytes": 248,
      "build_ms": 0.3,
@@ -30112,7 +30112,7 @@
     },
     {
      "bench": "hyperpane-mail 1",
-     "commit": "1a28617",
+     "commit": "a33c9d8",
      "nodes": 41,
      "node_bytes": 248,
      "build_ms": 0.35,
@@ -30139,11 +30139,11 @@
       2,
       3
      ],
-     "commit": "7daecda",
+     "commit": "ed8bfc8",
      "values": [
       {
        "bench": "hyperpane-mail 1",
-       "commit": "7daecda",
+       "commit": "ed8bfc8",
        "nodes": 41,
        "node_bytes": 248,
        "build_ms": 0.43,
@@ -30160,7 +30160,7 @@
       },
       {
        "bench": "hyperpane-mail 1",
-       "commit": "7daecda",
+       "commit": "ed8bfc8",
        "nodes": 41,
        "node_bytes": 248,
        "build_ms": 0.35,
@@ -30177,7 +30177,7 @@
       },
       {
        "bench": "hyperpane-mail 1",
-       "commit": "7daecda",
+       "commit": "ed8bfc8",
        "nodes": 41,
        "node_bytes": 248,
        "build_ms": 0.4,
@@ -30194,7 +30194,7 @@
       },
       {
        "bench": "hyperpane-mail 1",
-       "commit": "7daecda",
+       "commit": "ed8bfc8",
        "nodes": 41,
        "node_bytes": 248,
        "build_ms": 0.3,
@@ -30212,18 +30212,18 @@
      ]
     },
     {
-     "label": "the first round-4 policy (a2fd274), then round 4 final (1a28617: the window's repaint on every thread, 1.06 -> 0.67 ms), interleaved",
+     "label": "the first round-4 policy (ba5bbaf), then round 4 final (a33c9d8: the window's repaint on every thread, 1.06 -> 0.67 ms), interleaved",
      "rows": [
       4,
       5,
       6,
       7
      ],
-     "commit": "a2fd274, 1a28617",
+     "commit": "ba5bbaf, a33c9d8",
      "values": [
       {
        "bench": "hyperpane-mail 1",
-       "commit": "a2fd274",
+       "commit": "ba5bbaf",
        "nodes": 41,
        "node_bytes": 248,
        "build_ms": 0.44,
@@ -30240,7 +30240,7 @@
       },
       {
        "bench": "hyperpane-mail 1",
-       "commit": "1a28617",
+       "commit": "a33c9d8",
        "nodes": 41,
        "node_bytes": 248,
        "build_ms": 0.44,
@@ -30257,7 +30257,7 @@
       },
       {
        "bench": "hyperpane-mail 1",
-       "commit": "a2fd274",
+       "commit": "ba5bbaf",
        "nodes": 41,
        "node_bytes": 248,
        "build_ms": 0.3,
@@ -30274,7 +30274,7 @@
       },
       {
        "bench": "hyperpane-mail 1",
-       "commit": "1a28617",
+       "commit": "a33c9d8",
        "nodes": 41,
        "node_bytes": 248,
        "build_ms": 0.35,
@@ -30797,7 +30797,7 @@
  },
  "keystroke": {
   "source": "out/bench-keys.jsonl",
-  "note": "hyperpane-bench (49c43e4), 60 keys 30 ms apart and 10 keys each after 3 s, alternated; key_clock_ghz_* is the core's clock just before each key",
+  "note": "hyperpane-bench (9fa7e27), 60 keys 30 ms apart and 10 keys each after 3 s, alternated; key_clock_ghz_* is the core's clock just before each key",
   "headline": {
    "quiet_pc_key_to_present_ms": 2.058,
    "quiet_pc_render_ms": 0.678,
@@ -30817,7 +30817,7 @@
      6,
      8
     ],
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "n": 5,
     "medians": {
      "key_to_present_median_ms": 2.058,
@@ -30841,7 +30841,7 @@
      7,
      9
     ],
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "n": 5,
     "medians": {
      "key_to_present_median_ms": 0.57,
@@ -30860,7 +30860,7 @@
   "rows": [
    {
     "bench": "hyperpane-bench 1",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "label": "r5-a2a3-cores-idle",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -30968,7 +30968,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "label": "r5-a2a3-one-core-busy-idle-priority",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -31076,7 +31076,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "label": "r5-a2a3-cores-idle",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -31184,7 +31184,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "label": "r5-a2a3-one-core-busy-idle-priority",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -31292,7 +31292,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "label": "r5-a2a3-cores-idle",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -31400,7 +31400,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "label": "r5-a2a3-one-core-busy-idle-priority",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -31508,7 +31508,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "label": "r5-a2a3-cores-idle",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -31616,7 +31616,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "label": "r5-a2a3-one-core-busy-idle-priority",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -31724,7 +31724,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "label": "r5-a2a3-cores-idle",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -31832,7 +31832,7 @@
    },
    {
     "bench": "hyperpane-bench 1",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "label": "r5-a2a3-one-core-busy-idle-priority",
     "cpu": "Intel(R) Core(TM) i5-8600K CPU @ 3.60GHz",
     "cores": 6,
@@ -31945,9 +31945,9 @@
   "note": "round 5, A1: a slow first frame is other processes' load at that moment",
   "stories": [
    {
-    "label": "main (c6137a5), 40 runs alternated with c1e48cb",
+    "label": "main (799665b), 40 runs alternated with 6c69a92",
     "rows": "0-78",
-    "commit": "c6137a5",
+    "commit": "799665b",
     "n": 40,
     "first_render_median_ms": 4.624,
     "first_render_max_ms": 5.307,
@@ -31957,9 +31957,9 @@
     "load_pct_median": 9.023
    },
    {
-    "label": "c1e48cb (main after round 4), 40 runs alternated with c6137a5",
+    "label": "6c69a92 (main after round 4), 40 runs alternated with 799665b",
     "rows": "1-79",
-    "commit": "c1e48cb",
+    "commit": "6c69a92",
     "n": 40,
     "first_render_median_ms": 4.613,
     "first_render_max_ms": 5.98,
@@ -31969,7 +31969,7 @@
     "load_pct_median": 7.336
    },
    {
-    "label": "c1e48cb, six fresh copies of the exe (a new hash each: the virus scanner's first look)",
+    "label": "6c69a92, six fresh copies of the exe (a new hash each: the virus scanner's first look)",
     "rows": [
      80,
      82,
@@ -31978,7 +31978,7 @@
      88,
      90
     ],
-    "commit": "c1e48cb",
+    "commit": "6c69a92",
     "n": 6,
     "first_render_median_ms": 5.196,
     "first_render_max_ms": 5.369,
@@ -31988,7 +31988,7 @@
     "load_pct_median": 6.989
    },
    {
-    "label": "c1e48cb warm, alternated with the fresh copies",
+    "label": "6c69a92 warm, alternated with the fresh copies",
     "rows": [
      81,
      83,
@@ -31997,7 +31997,7 @@
      89,
      91
     ],
-    "commit": "c1e48cb",
+    "commit": "6c69a92",
     "n": 6,
     "first_render_median_ms": 4.773,
     "first_render_max_ms": 9.484,
@@ -32007,9 +32007,9 @@
     "load_pct_median": 6.722
    },
    {
-    "label": "49c43e4 --first: the first frame alone, 200 runs",
+    "label": "9fa7e27 --first: the first frame alone, 200 runs",
     "rows": "92-291",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "n": 200,
     "first_render_median_ms": 4.569,
     "first_render_max_ms": 7.79,
@@ -32019,9 +32019,9 @@
     "load_pct_median": 20.0
    },
    {
-    "label": "49c43e4 --first, quiet, alternated with the next rows",
+    "label": "9fa7e27 --first, quiet, alternated with the next rows",
     "rows": "292-320",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "n": 15,
     "first_render_median_ms": 4.539,
     "first_render_max_ms": 4.759,
@@ -32031,9 +32031,9 @@
     "load_pct_median": 20
    },
    {
-    "label": "49c43e4 --first with six spinners at normal priority: the workers get no core, the window's thread draws the frame alone",
+    "label": "9fa7e27 --first with six spinners at normal priority: the workers get no core, the window's thread draws the frame alone",
     "rows": "293-321",
-    "commit": "49c43e4",
+    "commit": "9fa7e27",
     "n": 15,
     "first_render_median_ms": 11.693,
     "first_render_max_ms": 11.951,
@@ -32075,13 +32075,13 @@
    "b2-upper-bound": {
     "source": "out/ab/b2-upper-bound.jsonl",
     "sides": {
-     "c31931b": {
+     "d71a75e": {
       "1366x768_frame_median_ms": 3.66,
       "1920x1080_frame_median_ms": 3.8,
       "3840x2160_200pct_frame_median_ms": 8.43,
       "runs": 3
      },
-     "188f49a+dirty": {
+     "3bca5bd+dirty": {
       "1366x768_frame_median_ms": 3.54,
       "1920x1080_frame_median_ms": 3.74,
       "3840x2160_200pct_frame_median_ms": 8.19,
@@ -32307,7 +32307,7 @@
      "adapter": "NVIDIA GeForce GTX 1070 Ti",
      "create_ms": 213.3,
      "budget_mb": 7291,
-     "commit": "d7bb351",
+     "commit": "f165ad3",
      "how": "cargo test --release --features gpu --lib software_adapter -- --nocapture"
     },
     {
@@ -32315,7 +32315,7 @@
      "adapter": "NVIDIA GeForce GTX 1070 Ti",
      "create_ms": 180.2,
      "budget_mb": 7291,
-     "commit": "d7bb351",
+     "commit": "f165ad3",
      "how": "same, second run"
     },
     {
@@ -32323,7 +32323,7 @@
      "adapter": "NVIDIA GeForce GTX 1070 Ti",
      "create_ms": 183.0,
      "budget_mb": 7291,
-     "commit": "d7bb351",
+     "commit": "f165ad3",
      "how": "same, third run"
     },
     {
@@ -32331,7 +32331,7 @@
      "adapter": "Microsoft Basic Render Driver",
      "create_ms": 379.7,
      "budget_mb": 7507,
-     "commit": "d7bb351",
+     "commit": "f165ad3",
      "how": "cargo test --release --features gpu --lib warp -- --nocapture"
     }
    ]
@@ -32340,7 +32340,7 @@
    "source": "out/gpu-selftest.json",
    "note": "hyperpane-motion --gpu-selftest (feature gpu): a real window; the policy promotes panels to Direct2D layers placed by DirectComposition; frame rate and window-thread costs before and after",
    "latest": {
-    "commit": "eb406b9",
+    "commit": "6e33872",
     "load_pct": 7.6,
     "threads": 6,
     "refresh_hz": 144.0,
@@ -32868,7 +32868,7 @@
      "what": "Hyperpane's order form benchmark, default features (access, gpu)",
      "same_screen": true,
      "measured": "2026-11-17T02:28:21",
-     "hyperpane_commit": "1df5853"
+     "hyperpane_commit": "178d2be"
     },
     "floor": {
      "app": "floor",
@@ -32879,7 +32879,7 @@
      "what": "a bare Win32 window that paints two pixels (the floor; no UI toolkit)",
      "same_screen": false,
      "measured": "2026-11-17T02:28:21",
-     "hyperpane_commit": "1df5853"
+     "hyperpane_commit": "178d2be"
     },
     "slint": {
      "app": "slint",
@@ -32890,7 +32890,7 @@
      "what": "InvoiceApp's whole Slint 1.18 app (many screens, PDF, its own deps), not the order form alone",
      "same_screen": false,
      "measured": "2026-11-17T02:28:21",
-     "hyperpane_commit": "1df5853"
+     "hyperpane_commit": "178d2be"
     },
     "gpui": {
      "app": "gpui",
@@ -32901,7 +32901,7 @@
      "what": "InvoiceApp's GPUI prototype (a few screens), not the order form alone",
      "same_screen": false,
      "measured": "2026-11-17T02:28:21",
-     "hyperpane_commit": "1df5853"
+     "hyperpane_commit": "178d2be"
     },
     "hyperpane-factura": {
      "app": "hyperpane-factura",
@@ -32912,7 +32912,7 @@
      "what": "Hyperpane's order form as built in InvoiceApp's tree for the first comparison (before access and gpu)",
      "same_screen": true,
      "measured": "2026-11-17T02:28:21",
-     "hyperpane_commit": "1df5853"
+     "hyperpane_commit": "178d2be"
     }
    },
    "rows": [
@@ -32924,7 +32924,7 @@
      "built": "2026-11-17T01:42:03",
      "what": "Hyperpane's order form benchmark, default features (access, gpu)",
      "measured": "2026-11-17T02:11:32",
-     "hyperpane_commit": "5907408"
+     "hyperpane_commit": "104c474"
     },
     {
      "app": "floor",
@@ -32934,7 +32934,7 @@
      "built": "2026-11-16T12:57:09",
      "what": "a bare Win32 window that paints the same two pixels (the floor)",
      "measured": "2026-11-17T02:11:32",
-     "hyperpane_commit": "5907408"
+     "hyperpane_commit": "104c474"
     },
     {
      "app": "slint",
@@ -32944,7 +32944,7 @@
      "built": "2026-11-16T02:08:29",
      "what": "InvoiceApp's Slint 1.18 app (the whole app, not only the order form)",
      "measured": "2026-11-17T02:11:32",
-     "hyperpane_commit": "5907408"
+     "hyperpane_commit": "104c474"
     },
     {
      "app": "gpui",
@@ -32954,7 +32954,7 @@
      "built": "2026-11-14T17:52:27",
      "what": "InvoiceApp's GPUI prototype",
      "measured": "2026-11-17T02:11:32",
-     "hyperpane_commit": "5907408"
+     "hyperpane_commit": "104c474"
     },
     {
      "app": "hyperpane",
@@ -32965,7 +32965,7 @@
      "what": "Hyperpane's order form benchmark, default features (access, gpu)",
      "same_screen": true,
      "measured": "2026-11-17T02:28:21",
-     "hyperpane_commit": "1df5853"
+     "hyperpane_commit": "178d2be"
     },
     {
      "app": "hyperpane-factura",
@@ -32976,7 +32976,7 @@
      "what": "Hyperpane's order form as built in InvoiceApp's tree for the first comparison (before access and gpu)",
      "same_screen": true,
      "measured": "2026-11-17T02:28:21",
-     "hyperpane_commit": "1df5853"
+     "hyperpane_commit": "178d2be"
     },
     {
      "app": "floor",
@@ -32987,7 +32987,7 @@
      "what": "a bare Win32 window that paints two pixels (the floor; no UI toolkit)",
      "same_screen": false,
      "measured": "2026-11-17T02:28:21",
-     "hyperpane_commit": "1df5853"
+     "hyperpane_commit": "178d2be"
     },
     {
      "app": "slint",
@@ -32998,7 +32998,7 @@
      "what": "InvoiceApp's whole Slint 1.18 app (many screens, PDF, its own deps), not the order form alone",
      "same_screen": false,
      "measured": "2026-11-17T02:28:21",
-     "hyperpane_commit": "1df5853"
+     "hyperpane_commit": "178d2be"
     },
     {
      "app": "gpui",
@@ -33009,14 +33009,14 @@
      "what": "InvoiceApp's GPUI prototype (a few screens), not the order form alone",
      "same_screen": false,
      "measured": "2026-11-17T02:28:21",
-     "hyperpane_commit": "1df5853"
+     "hyperpane_commit": "178d2be"
     }
    ]
   },
   "startup_compare": {
    "source": "out/startup-compare.jsonl",
    "note": "scripts/compare.ps1: first paint seen from outside (two pixels), memory after 2.5 s, programs alternated; load_pct is the CPU load just before each run",
-   "hyperpane_commit": "ddb7483",
+   "hyperpane_commit": "59d592f",
    "display_refresh_hz": 143,
    "medians": {
     "floor": {
@@ -33065,7 +33065,7 @@
      "ws_mb": 8.58,
      "load_pct": 20,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:12:41"
     },
     {
@@ -33077,7 +33077,7 @@
      "ws_mb": 26.96,
      "load_pct": 39,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:12:46"
     },
     {
@@ -33089,7 +33089,7 @@
      "ws_mb": 16.95,
      "load_pct": 39,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:12:51"
     },
     {
@@ -33101,7 +33101,7 @@
      "ws_mb": 18.32,
      "load_pct": 8,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:12:56"
     },
     {
@@ -33113,7 +33113,7 @@
      "ws_mb": 8.59,
      "load_pct": 16,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:00"
     },
     {
@@ -33125,7 +33125,7 @@
      "ws_mb": 26.95,
      "load_pct": 1,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:05"
     },
     {
@@ -33137,7 +33137,7 @@
      "ws_mb": 17.02,
      "load_pct": 11,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:10"
     },
     {
@@ -33149,7 +33149,7 @@
      "ws_mb": 18.34,
      "load_pct": 13,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:15"
     },
     {
@@ -33161,7 +33161,7 @@
      "ws_mb": 8.58,
      "load_pct": 20,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:19"
     },
     {
@@ -33173,7 +33173,7 @@
      "ws_mb": 26.96,
      "load_pct": 15,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:24"
     },
     {
@@ -33185,7 +33185,7 @@
      "ws_mb": 16.97,
      "load_pct": 12,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:29"
     },
     {
@@ -33197,7 +33197,7 @@
      "ws_mb": 18.45,
      "load_pct": 12,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:34"
     },
     {
@@ -33209,7 +33209,7 @@
      "ws_mb": 8.59,
      "load_pct": 11,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:39"
     },
     {
@@ -33221,7 +33221,7 @@
      "ws_mb": 26.99,
      "load_pct": 11,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:43"
     },
     {
@@ -33233,7 +33233,7 @@
      "ws_mb": 16.97,
      "load_pct": 6,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:48"
     },
     {
@@ -33245,7 +33245,7 @@
      "ws_mb": 18.43,
      "load_pct": 8,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:53"
     },
     {
@@ -33257,7 +33257,7 @@
      "ws_mb": 8.59,
      "load_pct": 8,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:13:58"
     },
     {
@@ -33269,7 +33269,7 @@
      "ws_mb": 26.95,
      "load_pct": 16,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:02"
     },
     {
@@ -33281,7 +33281,7 @@
      "ws_mb": 17.11,
      "load_pct": 6,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:07"
     },
     {
@@ -33293,7 +33293,7 @@
      "ws_mb": 18.25,
      "load_pct": 1,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:12"
     },
     {
@@ -33305,7 +33305,7 @@
      "ws_mb": 8.58,
      "load_pct": 10,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:17"
     },
     {
@@ -33317,7 +33317,7 @@
      "ws_mb": 26.94,
      "load_pct": 18,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:22"
     },
     {
@@ -33329,7 +33329,7 @@
      "ws_mb": 16.96,
      "load_pct": 7,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:27"
     },
     {
@@ -33341,7 +33341,7 @@
      "ws_mb": 18.39,
      "load_pct": 27,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:31"
     },
     {
@@ -33353,7 +33353,7 @@
      "ws_mb": 8.58,
      "load_pct": 9,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:36"
     },
     {
@@ -33365,7 +33365,7 @@
      "ws_mb": 26.94,
      "load_pct": 20,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:41"
     },
     {
@@ -33377,7 +33377,7 @@
      "ws_mb": 16.95,
      "load_pct": 10,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:46"
     },
     {
@@ -33389,7 +33389,7 @@
      "ws_mb": 18.29,
      "load_pct": 7,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:50"
     },
     {
@@ -33401,7 +33401,7 @@
      "ws_mb": 8.59,
      "load_pct": 10,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:14:55"
     },
     {
@@ -33413,7 +33413,7 @@
      "ws_mb": 26.96,
      "load_pct": 6,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:00"
     },
     {
@@ -33425,7 +33425,7 @@
      "ws_mb": 16.95,
      "load_pct": 10,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:05"
     },
     {
@@ -33437,7 +33437,7 @@
      "ws_mb": 18.55,
      "load_pct": 15,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:10"
     },
     {
@@ -33449,7 +33449,7 @@
      "ws_mb": 8.6,
      "load_pct": 11,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:14"
     },
     {
@@ -33461,7 +33461,7 @@
      "ws_mb": 26.97,
      "load_pct": 23,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:19"
     },
     {
@@ -33473,7 +33473,7 @@
      "ws_mb": 17,
      "load_pct": 17,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:24"
     },
     {
@@ -33485,7 +33485,7 @@
      "ws_mb": 18.36,
      "load_pct": 14,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:29"
     },
     {
@@ -33497,7 +33497,7 @@
      "ws_mb": 8.59,
      "load_pct": 15,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:33"
     },
     {
@@ -33509,7 +33509,7 @@
      "ws_mb": 27.02,
      "load_pct": 18,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:38"
     },
     {
@@ -33521,7 +33521,7 @@
      "ws_mb": 16.95,
      "load_pct": 16,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:43"
     },
     {
@@ -33533,7 +33533,7 @@
      "ws_mb": 18.33,
      "load_pct": 10,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:48"
     },
     {
@@ -33545,7 +33545,7 @@
      "ws_mb": 8.6,
      "load_pct": 14,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:53"
     },
     {
@@ -33557,7 +33557,7 @@
      "ws_mb": 26.98,
      "load_pct": 7,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:15:57"
     },
     {
@@ -33569,7 +33569,7 @@
      "ws_mb": 17.04,
      "load_pct": 5,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:16:02"
     },
     {
@@ -33581,7 +33581,7 @@
      "ws_mb": 18.37,
      "load_pct": 14,
      "refresh_hz": 143,
-     "hyperpane_commit": "075fc4d+dirty",
+     "hyperpane_commit": "7106599+dirty",
      "measured": "2026-11-17T17:16:07"
     },
     {
@@ -33593,7 +33593,7 @@
      "ws_mb": 8.6,
      "load_pct": 20,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:19:48"
     },
     {
@@ -33605,7 +33605,7 @@
      "ws_mb": 26.96,
      "load_pct": 7,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:19:53"
     },
     {
@@ -33617,7 +33617,7 @@
      "ws_mb": 15.44,
      "load_pct": 11,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:19:58"
     },
     {
@@ -33629,7 +33629,7 @@
      "ws_mb": 16.73,
      "load_pct": 25,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:03"
     },
     {
@@ -33641,7 +33641,7 @@
      "ws_mb": 54.57,
      "load_pct": 12,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:08"
     },
     {
@@ -33653,7 +33653,7 @@
      "ws_mb": 8.59,
      "load_pct": 11,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:13"
     },
     {
@@ -33665,7 +33665,7 @@
      "ws_mb": 27.02,
      "load_pct": 5,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:18"
     },
     {
@@ -33677,7 +33677,7 @@
      "ws_mb": 15.46,
      "load_pct": 14,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:23"
     },
     {
@@ -33689,7 +33689,7 @@
      "ws_mb": 16.66,
      "load_pct": 9,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:27"
     },
     {
@@ -33701,7 +33701,7 @@
      "ws_mb": 54.24,
      "load_pct": 16,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:32"
     },
     {
@@ -33713,7 +33713,7 @@
      "ws_mb": 8.59,
      "load_pct": 3,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:37"
     },
     {
@@ -33725,7 +33725,7 @@
      "ws_mb": 27.02,
      "load_pct": 5,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:42"
     },
     {
@@ -33737,7 +33737,7 @@
      "ws_mb": 15.54,
      "load_pct": 11,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:47"
     },
     {
@@ -33749,7 +33749,7 @@
      "ws_mb": 16.7,
      "load_pct": 16,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:52"
     },
     {
@@ -33761,7 +33761,7 @@
      "ws_mb": 54,
      "load_pct": 20,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:20:57"
     },
     {
@@ -33773,7 +33773,7 @@
      "ws_mb": 8.6,
      "load_pct": 11,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:01"
     },
     {
@@ -33785,7 +33785,7 @@
      "ws_mb": 26.95,
      "load_pct": 8,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:06"
     },
     {
@@ -33797,7 +33797,7 @@
      "ws_mb": 15.48,
      "load_pct": 21,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:11"
     },
     {
@@ -33809,7 +33809,7 @@
      "ws_mb": 16.68,
      "load_pct": 5,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:16"
     },
     {
@@ -33821,7 +33821,7 @@
      "ws_mb": 54.27,
      "load_pct": 3,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:21"
     },
     {
@@ -33833,7 +33833,7 @@
      "ws_mb": 8.58,
      "load_pct": 6,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:26"
     },
     {
@@ -33845,7 +33845,7 @@
      "ws_mb": 26.99,
      "load_pct": 16,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:30"
     },
     {
@@ -33857,7 +33857,7 @@
      "ws_mb": 15.54,
      "load_pct": 9,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:35"
     },
     {
@@ -33869,7 +33869,7 @@
      "ws_mb": 16.61,
      "load_pct": 15,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:40"
     },
     {
@@ -33881,7 +33881,7 @@
      "ws_mb": 54.62,
      "load_pct": 22,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:45"
     },
     {
@@ -33893,7 +33893,7 @@
      "ws_mb": 8.6,
      "load_pct": 17,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:50"
     },
     {
@@ -33905,7 +33905,7 @@
      "ws_mb": 26.96,
      "load_pct": 18,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:55"
     },
     {
@@ -33917,7 +33917,7 @@
      "ws_mb": 15.48,
      "load_pct": 11,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:21:59"
     },
     {
@@ -33929,7 +33929,7 @@
      "ws_mb": 16.62,
      "load_pct": 12,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:04"
     },
     {
@@ -33941,7 +33941,7 @@
      "ws_mb": 54.28,
      "load_pct": 6,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:09"
     },
     {
@@ -33953,7 +33953,7 @@
      "ws_mb": 8.59,
      "load_pct": 10,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:14"
     },
     {
@@ -33965,7 +33965,7 @@
      "ws_mb": 26.98,
      "load_pct": 5,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:19"
     },
     {
@@ -33977,7 +33977,7 @@
      "ws_mb": 15.52,
      "load_pct": 9,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:24"
     },
     {
@@ -33989,7 +33989,7 @@
      "ws_mb": 16.66,
      "load_pct": 9,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:29"
     },
     {
@@ -34001,7 +34001,7 @@
      "ws_mb": 54.55,
      "load_pct": 7,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:34"
     },
     {
@@ -34013,7 +34013,7 @@
      "ws_mb": 8.58,
      "load_pct": 11,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:38"
     },
     {
@@ -34025,7 +34025,7 @@
      "ws_mb": 26.95,
      "load_pct": 4,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:43"
     },
     {
@@ -34037,7 +34037,7 @@
      "ws_mb": 15.47,
      "load_pct": 22,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:48"
     },
     {
@@ -34049,7 +34049,7 @@
      "ws_mb": 16.64,
      "load_pct": 14,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:53"
     },
     {
@@ -34061,7 +34061,7 @@
      "ws_mb": 54.16,
      "load_pct": 8,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:22:58"
     },
     {
@@ -34073,7 +34073,7 @@
      "ws_mb": 8.58,
      "load_pct": 6,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:03"
     },
     {
@@ -34085,7 +34085,7 @@
      "ws_mb": 27.03,
      "load_pct": 9,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:08"
     },
     {
@@ -34097,7 +34097,7 @@
      "ws_mb": 15.52,
      "load_pct": 9,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:12"
     },
     {
@@ -34109,7 +34109,7 @@
      "ws_mb": 16.63,
      "load_pct": 8,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:17"
     },
     {
@@ -34121,7 +34121,7 @@
      "ws_mb": 54.48,
      "load_pct": 2,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:22"
     },
     {
@@ -34133,7 +34133,7 @@
      "ws_mb": 8.59,
      "load_pct": 7,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:27"
     },
     {
@@ -34145,7 +34145,7 @@
      "ws_mb": 26.99,
      "load_pct": 10,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:32"
     },
     {
@@ -34157,7 +34157,7 @@
      "ws_mb": 15.48,
      "load_pct": 12,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:37"
     },
     {
@@ -34169,7 +34169,7 @@
      "ws_mb": 16.66,
      "load_pct": 14,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:41"
     },
     {
@@ -34181,7 +34181,7 @@
      "ws_mb": 54.62,
      "load_pct": 16,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:47"
     },
     {
@@ -34193,7 +34193,7 @@
      "ws_mb": 8.59,
      "load_pct": 12,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:51"
     },
     {
@@ -34205,7 +34205,7 @@
      "ws_mb": 27.04,
      "load_pct": 10,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:23:56"
     },
     {
@@ -34217,7 +34217,7 @@
      "ws_mb": 15.48,
      "load_pct": 13,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:24:01"
     },
     {
@@ -34229,7 +34229,7 @@
      "ws_mb": 16.7,
      "load_pct": 6,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:24:06"
     },
     {
@@ -34241,7 +34241,7 @@
      "ws_mb": 54.55,
      "load_pct": 14,
      "refresh_hz": 143,
-     "hyperpane_commit": "ddb7483",
+     "hyperpane_commit": "59d592f",
      "measured": "2026-11-18T08:24:11"
     }
    ],
@@ -34288,7 +34288,7 @@
  "font_fallback": {
   "source": "out/text-costs.jsonl",
   "note": "hyperpane-text-costs: seven scripts drawn offscreen in a fresh process; first use maps Windows' fonts and rasterises; medians of the runs. The font files were in Windows' file cache (runs back to back): the first use after a reboot reads them from disk and costs more (62 ms was seen once, docs/roadmap.md)",
-  "commit": "b081b03",
+  "commit": "db38a9e",
   "runs": 7,
   "latin_first_ms": 1.19,
   "fallback_first_ms": 4.76,
@@ -34298,7 +34298,7 @@
  "pdf": {
   "source": "out/pdf.jsonl",
   "note": "chart-pdf (feature pdf): one page with a chart, a photo and text as vector PDF through krilla, and the same page as a 2x picture; medians of the runs",
-  "commit": "b081b03",
+  "commit": "db38a9e",
   "runs": 7,
   "pdf_ms": 8.46,
   "pdf_bytes": 46758,

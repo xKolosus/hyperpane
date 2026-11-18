@@ -94,7 +94,7 @@ form sat at 7.9 MB after a first frame on six threads; with it at 7.4.
 Measured alternated with main (`out/bench-memory.jsonl` rows 66-79, `out/ledger.jsonl`
 32-37, `out/motion.jsonl` 30-37, `out/motion-window.jsonl` 39-48; medians):
 
-| | main (c6137a5) | round 4 (1a28617) |
+| | main (799665b) | round 4 (a33c9d8) |
 |---|---|---|
 | Order form, private memory idle | 8.9 MB | **7.4 MB** (7.5 with a field focused, its caret blinking) |
 | Order form, private memory at the first frame | 10.5 MB | 10.3 MB |
@@ -108,7 +108,7 @@ Measured alternated with main (`out/bench-memory.jsonl` rows 66-79, `out/ledger.
 | Motion lab window: frames a second / render median / p95 | 143.1 / 3.18 / 3.93 ms | 143.2 / 3.13 / 3.84 ms |
 
 A first version of the policy (one thread per 2 ms of work, the first large frame on the
-window's thread; `a2fd274`) reached the same idle figure by not using threads, and paid in
+window's thread; `ba5bbaf`) reached the same idle figure by not using threads, and paid in
 time: the form's first frame rendered in 10.3 ms, a ledger scroll step 1.36 ms and a Page
 Down 2.10, a panel alone at 1080p 1.40 ms, the mail sample's repaint 1.08 ms against 0.67
 (the same files, the rows between; `HYPERPANE_SLICE_MS=2` brings it back to compare).
@@ -164,7 +164,7 @@ more than a warm one with the cores awake (0.3 of it on one thread too: cold cac
 buffers given back); under the 1 ms at which keeping a worker longer was to be tried, and
 idle memory (7.4 MB) stays as it is.
 
-**A slow first frame is the machine.** 40 runs of each of main (c6137a5) and c1e48cb had
+**A slow first frame is the machine.** 40 runs of each of main (799665b) and 6c69a92 had
 none over 8 ms (medians 4.62 and 4.61), nor 200 runs of the first frame alone (`--first`,
 `out/bench-first-frame.jsonl`). The three over 1.5 times the median ran under 42-78 % load
 from other processes, their last thread late (3.4 ms at worst). Six spinners at normal
@@ -176,7 +176,7 @@ pixels in place into the window's channel order and keeps no straight copy besid
 other order is made by a swap when wanted, Direct2D uploads it as it is, the PDF writer reads
 `Image::straight_rgba`. The order form's photo uses it: idle 7.36 → 6.91 MB, first frame
 10.32 → 9.86 MB, first render 4.84 → 4.27 ms (the premultiplying moved to building the tree,
-4.45 → 4.82 ms), against c1e48cb alternated (`out/bench-memory.jsonl` rows 85-94).
+4.45 → 4.82 ms), against 6c69a92 alternated (`out/bench-memory.jsonl` rows 85-94).
 
 **The motion window's lost frames are its dearest frames.** It loses 3-7 frames in 860 at
 143 Hz. A trace of every frame (`HYPERPANE_TRACE=present`, 14 runs, 11,886 frames) puts the

@@ -35,9 +35,9 @@ Hyperpane is not on crates.io; depend on it by git commit, as InvoiceApp does:
 
 ```toml
 [dependencies]
-hyperpane = { git = "file:///D:/code/hyperpane", rev = "ccfcf1d" }
+hyperpane = { git = "file:///D:/code/hyperpane", rev = "6413125" }
 # With PDF output:
-# hyperpane = { git = "file:///D:/code/hyperpane", rev = "ccfcf1d", features = ["pdf"] }
+# hyperpane = { git = "file:///D:/code/hyperpane", rev = "6413125", features = ["pdf"] }
 ```
 
 Only committed states reach your app; bump `rev` to take a new one. On this PC the toolchain

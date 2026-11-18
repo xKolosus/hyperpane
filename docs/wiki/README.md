@@ -17,7 +17,7 @@ attribution.
 | .exe | 0.12 MB | 19 MB | 15.3 MB | **3.5 MB** |
 | Key to pixels on screen | — | ≈5 ms per frame | — | **0.6 ms (cores awake), 2.0 ms (quiet PC)** |
 
-Sources: `out/summary.json` at ddb7483 (2026-11-18, round 5): `competitors.startup_compare`
+Sources: `out/summary.json` at 59d592f (2026-11-18, round 5): `competitors.startup_compare`
 for the first paint from outside and memory (11 rounds, the programs alternated; GPUI is
 InvoiceApp's prototype of the same order form, not the same screen; the hand figures in
 [`first-measurements.md`](../first-measurements.md) were 558 ms for Slint and 582 ms and

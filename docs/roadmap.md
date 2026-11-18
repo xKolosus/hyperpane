@@ -9,7 +9,7 @@ also be taken on the ASUS F555L (Intel HD 5500) before a decision rests on it.
 ## What we start from (measured)
 
 `scripts/bench.ps1`, median of 7 runs of `hyperpane-bench` (the sample screen, 24 lines), at
-ddb7483 on 2026-11-18 (`out/bench.jsonl.summary.json`, `startup` in `out/summary.json`);
+59d592f on 2026-11-18 (`out/bench.jsonl.summary.json`, `startup` in `out/summary.json`);
 the keystroke with the cores awake is from `keystroke` there (`out/bench-keys.jsonl`):
 
 | | Dev PC |
@@ -252,7 +252,7 @@ What it teaches:
 
 ## Gaps found by the test harness
 
-- **Font fallback: done (6947cd4).** Missing characters come from Windows' own fonts, mapped
+- **Font fallback: done (5a29439).** Missing characters come from Windows' own fonts, mapped
   on first need (+0.58 MB private, 62 ms once).
 - **A stray control character deleted the selection** (`TextEdit::insert`). Fixed, with a test.
 - **Partial repaints left pixels behind**: borders stroked across a node's edge and focus

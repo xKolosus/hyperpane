@@ -31,7 +31,7 @@ flowchart LR
   renderer so Windows needs no Vulkan.
 - **Licence:** Apache-2.0.
 - **Cost:** a GPU device and its driver from the first frame: InvoiceApp's GPUI prototype paints
-  in 742 ms seen from outside and holds 100 MB on this PC (`scripts/compare.ps1`, ddb7483,
+  in 742 ms seen from outside and holds 100 MB on this PC (`scripts/compare.ps1`, 59d592f,
   11 rounds; 582 ms and about 104 MB by hand earlier). Our probe shows why: a D3D11 device alone is +201 ms and +54 MB here.
 
 ### Slint
@@ -100,7 +100,7 @@ flowchart LR
 | Text | OS text system, GPU atlas | Its own or Skia's | rustybuzz + our CPU glyph cache |
 | PDF from the same drawing | No | No | Yes (`Canvas` → krilla) |
 | Platforms | macOS, Linux, Windows | Desktop, mobile, web, embedded | Windows (others planned) |
-| First paint, this PC, from outside (`scripts/compare.ps1`, ddb7483; a bare window: 352 ms) | 742 ms (InvoiceApp's prototype; 582 by hand) | 417 ms (558 by hand) | **367 ms; 99 ms in-process** |
+| First paint, this PC, from outside (`scripts/compare.ps1`, 59d592f; a bare window: 352 ms) | 742 ms (InvoiceApp's prototype; 582 by hand) | 417 ms (558 by hand) | **367 ms; 99 ms in-process** |
 | Private memory | 100 MB | 10.3 MB | **6.9 MB** |
 | .exe | 15.3 MB (the prototype) | 19 MB | **3.5 MB** (2.0 without screen readers and GPU layers) |
 | Licence | Apache-2.0 | GPLv3 / royalty-free with conditions / paid | parts permissive; own licence to choose |

@@ -1,4 +1,4 @@
-{"backend":"d3d11+direct2d","adapter":"NVIDIA GeForce GTX 1070 Ti","create_ms":213.3,"budget_mb":7291,"commit":"d7bb351","how":"cargo test --release --features gpu --lib software_adapter -- --nocapture"}
-{"backend":"d3d11+direct2d","adapter":"NVIDIA GeForce GTX 1070 Ti","create_ms":180.2,"budget_mb":7291,"commit":"d7bb351","how":"same, second run"}
-{"backend":"d3d11+direct2d","adapter":"NVIDIA GeForce GTX 1070 Ti","create_ms":183.0,"budget_mb":7291,"commit":"d7bb351","how":"same, third run"}
-{"backend":"d3d11+direct2d (WARP, software)","adapter":"Microsoft Basic Render Driver","create_ms":379.7,"budget_mb":7507,"commit":"d7bb351","how":"cargo test --release --features gpu --lib warp -- --nocapture"}
+{"backend":"d3d11+direct2d","adapter":"NVIDIA GeForce GTX 1070 Ti","create_ms":213.3,"budget_mb":7291,"commit":"f165ad3","how":"cargo test --release --features gpu --lib software_adapter -- --nocapture"}
+{"backend":"d3d11+direct2d","adapter":"NVIDIA GeForce GTX 1070 Ti","create_ms":180.2,"budget_mb":7291,"commit":"f165ad3","how":"same, second run"}
+{"backend":"d3d11+direct2d","adapter":"NVIDIA GeForce GTX 1070 Ti","create_ms":183.0,"budget_mb":7291,"commit":"f165ad3","how":"same, third run"}
+{"backend":"d3d11+direct2d (WARP, software)","adapter":"Microsoft Basic Render Driver","create_ms":379.7,"budget_mb":7507,"commit":"f165ad3","how":"cargo test --release --features gpu --lib warp -- --nocapture"}

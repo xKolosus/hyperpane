@@ -3,7 +3,7 @@
 Kept current as widgets land, so branches (InvoiceApp's `stage1-editor`) merge them instead of
 rebuilding them. All additions are additive; nothing existing changed its signature.
 
-## Overlays and dialogs (cd0dbd3)
+## Overlays and dialogs (629c6fb)
 
 - `Ui::overlay(Overlay, Style) -> Id`: a hidden layer whose root is a column; add children
   to it as usual. `Ui::open(id)`, `Ui::close(id)`, `Ui::is_open(id)`, `Ui::top_overlay()`,
@@ -18,7 +18,7 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   arrives through `Ui::take_events()`, which the Win32 window already dispatches; tests
   that call `mouse_down` should collect it.
 
-## Choice (drop-down) (cd0dbd3)
+## Choice (drop-down) (629c6fb)
 
 - `Choice::new(&["21 %", "10 %"], selected, font, size, color)`; colours `hover_fill`,
   `popup_fill`, `popup_border` are public fields.
@@ -28,7 +28,7 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   while closed. Picking an option sends `UiEvent::Changed(choice)`.
 - `Kind::Choice` is a new variant: exhaustive matches on `Kind` need an arm.
 
-## Keyboard shortcuts (8d8a7e6)
+## Keyboard shortcuts (cb7db09)
 
 - `Ui::add_shortcut("Ctrl+S", ShortcutTarget::Click(button))`, `ShortcutTarget::Action(n)`
   sends `UiEvent::Action(n)`; `Ui::remove_shortcut`, `Ui::has_shortcut`, `Shortcut::parse`.
@@ -39,13 +39,13 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   Enter and Space. A `Click` shortcut fires only in the top layer, an `Action` only
   without a modal overlay. Alt+F4 stays with Windows unless bound.
 
-## Dark theme (779ec34)
+## Dark theme (f89e163)
 
 - `Theme::dark(font)`, `Theme::is_dark()`. `Theme`'s fields are unchanged.
 - `Choice::hover_fill`, `popup_fill`, `popup_border` are now `Option<Color>`; `None` follows
   the theme.
 
-## Toggle and swatch (9a9c456)
+## Toggle and swatch (8a3bba0)
 
 - `Toggle::new(on)`, `Ui::toggle`, `toggle_on`, `set_toggle`; click, Space, Enter flip it:
   `Changed`.
@@ -53,12 +53,12 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   `select_swatch`; a group acts like radio buttons (arrows move and pick): `Changed`.
 - New `Kind::Toggle`, `Kind::Swatch`; `Kind::List` gains `thumb`.
 
-## Charts (6e3057d)
+## Charts (bce9dc2)
 
 - `chart::draw_lines(canvas, rect, &LineChart { series: vec![Series { .. }], .. }, &theme)`,
   `chart::draw_sparkline`.
 
-## From InvoiceApp's stage-1 editor (merged 8ad17d3)
+## From InvoiceApp's stage-1 editor (merged 6ea5b9b)
 
 - **Table** (`src/table.rs`): `table::Column::new(title, width, align)`, `Column::style()`,
   `table::header(ui, parent, &cols, row_style, font, size, color)`, and
@@ -85,7 +85,7 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   struct literals need `maximized`.
 - **Fix:** a field focused before its first layout no longer scrolls its text out of view.
 
-## Virtual lists (86ecec3)
+## Virtual lists (135fb1d)
 
 - `Ui::virtual_list(parent, count, row_h, make, bind, style)`: only visible rows have nodes
   (a pool). `make: RowMake = Rc<dyn Fn(&mut Ui, Id)>` builds a pooled row's children once;
@@ -101,7 +101,7 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   1.1 ms.
 - `damage::merge(rects, damage::MAX_RECTS)`: the window's merge, for headless tests.
 
-## Multi-line text (a600398)
+## Multi-line text (6a230a7)
 
 - `Paragraph::new(text, font, size, color)` with `.align()` and `.leading()`;
   `Ui::paragraph(parent, p, style)`; `Ui::set_text` updates it. It wraps to its width; in a
@@ -113,7 +113,7 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   selection across lines; scrolls to its caret with a fixed height, grows with `Auto`.
 - `text::wrap(font, size, text, width) -> Vec<WrappedLine>`, `text::line_of`.
 
-## Window modes (b5e422b)
+## Window modes (a06e32b)
 
 - `platform::run_mode(options, WindowMode, ui, bar, app)`; `run` is `WindowMode::Normal`.
 - `WindowMode::Fullscreen` (borderless over its monitor) and `WindowMode::Kiosk(Kiosk {
@@ -121,7 +121,7 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   system menu ignored unless `allow_close`; display kept on). `Ctx::set_mode` switches while
   running; `Ctx::close` always closes. Windows' Assigned Access is what locks a device down.
 
-## Font fallback (6947cd4)
+## Font fallback (5a29439)
 
 - Automatic: characters a run's font lacks are drawn from the app's fallbacks
   (`text::add_fallback(font)`) or Windows' own fonts by script (Segoe UI, Segoe UI Symbol,
@@ -129,21 +129,21 @@ rebuilding them. All additions are additive; nothing existing changed its signat
   (+0.58 MB private for CJK, 62 ms once). PDF output embeds the fallback fonts too.
 - `Glyph` gains `font`; `text::register_font_face(bytes, index)` for .ttc collections.
 
-## Motion (2ff7b96)
+## Motion (bca446e)
 
 - `Ctx::animate(true)`: `App::frame(ui, t, dt, ctx)` once per display refresh (DwmFlush);
   idle again with `false`. `anim::Ease`, `anim::Tween`, `anim::mix`.
 - `Canvas::fill_path_with` / `stroke_path_with` take `Fill::Solid`, `Fill::Linear`,
   `Fill::Radial`.
 
-## Password fields (merged in 061ee78)
+## Password fields (merged in dc6d503)
 
 - `Field::new(text, …).password()`: draws a dot per character (`Field::mask`, `Option<char>`);
   the field keeps the real text (`field_text`), the caret and clicks map through the dots,
   and Ctrl C / Ctrl X do nothing. InvoiceApp's Ajustes → Correo uses it for the SMTP password
   and the Google client secret.
 
-## Screen readers: AccessKit (c161b4a, b6e5da8, 570473f)
+## Screen readers: AccessKit (133f80f, bd0f620, e47045d)
 
 - On by default (feature `access`; `--no-default-features` builds without it). Narrator,
   NVDA, JAWS and any UI Automation client read the window and act on it; nothing to call.
