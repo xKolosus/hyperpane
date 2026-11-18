@@ -91,7 +91,18 @@ Every block carries `source` (the file) and often `note` (the conditions).
   and raster time) and the phases of a headless repaint; `HYPERPANE_TRACE=jobs` adds every
   pool job with its thread, start, end and the time it waited for a whole path, and the
   thread time spent in paths and bands. That is how the cards' rounded rectangles were found
-  to be the 4K frame's cost.
+  to be the 4K frame's cost. Into a file each line costs about 2 ms (stderr is unbuffered),
+  so a traced run's times are not for quoting. `HYPERPANE_TRACE=present` (a window on the
+  frame clock) keeps the per-frame lines off and writes one CSV at exit: per frame, when
+  the message drain (the last frame's present) began and ended, when `DwmFlush` returned,
+  when the frame was rendered, and its banded render (record, raster, threads that drew,
+  the last one's arrival). `interleave.ps1 -StderrDir DIR` keeps each run's trace.
+- **The core's clock** (`key_clock_ghz_*` in `hyperpane-bench` rows): on the balanced
+  power plan a core idles down to 0.8 GHz between keystrokes 30 ms apart, and a keystroke
+  then takes 2.1 ms to screen instead of 0.6. Compare keystroke rows at the same clock;
+  `interleave.ps1 -BusyB` keeps the cores awake on one side (a spinner at idle priority).
+- **Rare slow first frames** come from other processes' load at that moment (the workers
+  get no core); `hyperpane-bench --first` writes the first frame alone, many runs a minute.
 - **The GPU self-test's checks** (`out/gpu-selftest.json`, `checks[]`) each carry
   `waited_ms` and `frames`: how long the step took to see its condition (a dialog freezing
   a layer: 1 frame; a new device after a loss: the 2 s retry plus creation), not whether a

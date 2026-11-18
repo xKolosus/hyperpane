@@ -171,6 +171,16 @@ from other processes, their last thread late (3.4 ms at worst). Six spinners at 
 priority make it happen every time: 4.5 → 11.7 ms, the frame drawn by the window's thread
 alone because no worker got a core in time, which is what one thread takes, no worse.
 
+**The motion window's lost frames are its dearest frames.** It loses 3-7 frames in 860 at
+143 Hz. A trace of every frame (`HYPERPANE_TRACE=present`, 14 runs, 11,886 frames) puts the
+line exactly: a frame is lost when its own work and the next present reach 6.55 ms (all 52
+lost frames), and kept below 6.44 ms (all 11,834 others), since `DwmFlush` returns about
+0.45 ms after the vblank. The message pump (0.39 ms, the present included) and the workers'
+arrival are not the cause. The long frames rasterise in 4.5-7 ms instead of 2.1, at the
+same moments of the animation in every run, or record in 5-15 ms on the window's thread now
+and then. So they are lost to the lab's own cost at its peaks, which is where the speed
+work goes.
+
 **Where the GPU stands after this:** with per-primitive Direct2D issue, a GPU layer costs
 the window's thread more than the banded CPU path does. Measured at 144 Hz: the whole lab
 on the CPU, 3.6 ms a frame and 137 frames a second; three panels as Direct2D layers,
