@@ -4,7 +4,9 @@
 //! one JSON line to `out/ledger.jsonl`: building the screen, nodes, memory, a full repaint,
 //! scrolling (wheel steps and Page Down: layout + repainting the damage), jumping to the
 //! end, filtering and sorting; then the memory once left alone (`idle_private_mb`: the
-//! raster threads gone, `idle_after_ms` later, and the idle trimming a window does); a wheel
+//! raster threads gone, `idle_after_ms` later, and the idle trimming a window does) and where
+//! it is (`idle_heaps_*`, `idle_private_outside_heaps_mb`, the allocations of 256 KB or
+//! more); a wheel
 //! step after a pause, `--pauses N` times (default 10, 0 to skip: 3 s still and the raster
 //! threads gone, `wheel_after_pause_*`, with when its last thread came in against a warm
 //! step's, `wheel_last_thread_in_median_ms`); and,
@@ -43,6 +45,57 @@ fn private_mb() -> f64 {
     c.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
     unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c as *mut _ as *mut PROCESS_MEMORY_COUNTERS, c.cb) };
     c.PrivateUsage as f64 / 1048576.0
+}
+
+/// Where the idle private bytes are (MB): what the heaps have committed, how much of it is
+/// live blocks (blocks taken straight from the system included), the private pages outside
+/// the heaps (stacks, DLL data), and the private allocations of 256 KB or more, largest
+/// first (a walk of the heaps and of the address space, as `hyperpane-bench --heap` does).
+fn memory_map() -> (f64, f64, f64, Vec<f64>) {
+    use windows_sys::Win32::System::Memory::{GetProcessHeaps, HeapLock, HeapUnlock, HeapWalk, VirtualQuery, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_PRIVATE, PROCESS_HEAP_ENTRY};
+    const PROCESS_HEAP_REGION: u16 = 1;
+    const PROCESS_HEAP_ENTRY_BUSY: u16 = 4;
+    const MB: f64 = 1048576.0;
+    let mut heaps = [std::ptr::null_mut(); 64];
+    let n = (unsafe { GetProcessHeaps(64, heaps.as_mut_ptr()) } as usize).min(64);
+    let (mut committed, mut busy) = (0u64, 0u64);
+    for &h in &heaps[..n] {
+        unsafe {
+            HeapLock(h);
+            let mut e: PROCESS_HEAP_ENTRY = std::mem::zeroed();
+            let mut region_end = 0usize;
+            while HeapWalk(h, &mut e) != 0 {
+                if e.wFlags & PROCESS_HEAP_REGION != 0 {
+                    committed += e.Anonymous.Region.dwCommittedSize as u64;
+                    region_end = e.Anonymous.Region.lpLastBlock as usize;
+                } else if e.wFlags & PROCESS_HEAP_ENTRY_BUSY != 0 {
+                    busy += e.cbData as u64 + e.cbOverhead as u64;
+                    if e.lpData as usize > region_end {
+                        committed += e.cbData as u64;
+                    }
+                }
+            }
+            HeapUnlock(h);
+        }
+    }
+    let (mut total, mut at) = (0u64, 0usize);
+    let mut allocs: Vec<(usize, u64)> = Vec::new();
+    unsafe {
+        let mut m: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
+        while VirtualQuery(at as *const _, &mut m, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) != 0 {
+            if m.State == MEM_COMMIT && m.Type == MEM_PRIVATE {
+                total += m.RegionSize as u64;
+                match allocs.last_mut() {
+                    Some(a) if a.0 == m.AllocationBase as usize => a.1 += m.RegionSize as u64,
+                    _ => allocs.push((m.AllocationBase as usize, m.RegionSize as u64)),
+                }
+            }
+            at = m.BaseAddress as usize + m.RegionSize;
+        }
+    }
+    let mut big: Vec<f64> = allocs.iter().filter(|a| a.1 >= 256 * 1024).map(|a| a.1 as f64 / MB).collect();
+    big.sort_by(|a, b| b.total_cmp(a));
+    (committed as f64 / MB, busy as f64 / MB, (total as f64 - committed as f64) / MB, big)
 }
 
 fn median(mut v: Vec<f64>) -> f64 {
@@ -129,6 +182,11 @@ fn bench(n: u32, pauses: usize) {
     ui.shrink();
     hyperpane::skia::trim_caller_thread();
     let mem_idle = private_mb();
+    let (heaps_committed, heaps_busy, outside, big) = memory_map();
+    let map_fields = format!(
+        "\"idle_heaps_committed_mb\":{heaps_committed:.2},\"idle_heaps_busy_mb\":{heaps_busy:.2},\"idle_private_outside_heaps_mb\":{outside:.2},\"idle_private_allocs_over_256kb_mb\":[{}],",
+        big.iter().map(|m| format!("{m:.2}")).collect::<Vec<_>>().join(",")
+    );
     // A wheel step after a pause, `pauses` times: 3 s still and the raster threads gone
     // (as after the user reads a page), so the step starts its workers afresh.
     let (mut paused, mut paused_in, mut paused_drew) = (Vec::new(), Vec::new(), Vec::new());
@@ -158,7 +216,7 @@ fn bench(n: u32, pauses: usize) {
     };
     let commit = env!("HYPERPANE_COMMIT");
     let line = format!(
-        "{{\"bench\":\"hyperpane-ledger 1\",\"commit\":\"{commit}\",\"rows\":{n},\"build_ms\":{build_ms:.2},\"nodes\":{nodes},\"private_mb_after_build\":{:.1},\"private_mb_grown\":{:.1},\"full_repaint_ms\":{full_ms:.2},\"wheel_frame_median_ms\":{:.3},\"wheel_frame_max_ms\":{:.3},\"page_down_frame_median_ms\":{:.3},\"end_jump_ms\":{end_ms:.2},\"filter_keystroke_median_ms\":{:.2},\"filter_shown\":{shown},\"sort_by_amount_ms\":{sort_ms:.1},\"idle_private_mb\":{mem_idle:.2},\"idle_after_ms\":{idle_after_ms:.0},\"threads_peak\":{},\"workers_spawned\":{},{pause_fields}{}}}",
+        "{{\"bench\":\"hyperpane-ledger 1\",\"commit\":\"{commit}\",\"rows\":{n},\"build_ms\":{build_ms:.2},\"nodes\":{nodes},\"private_mb_after_build\":{:.1},\"private_mb_grown\":{:.1},\"full_repaint_ms\":{full_ms:.2},\"wheel_frame_median_ms\":{:.3},\"wheel_frame_max_ms\":{:.3},\"page_down_frame_median_ms\":{:.3},\"end_jump_ms\":{end_ms:.2},\"filter_keystroke_median_ms\":{:.2},\"filter_shown\":{shown},\"sort_by_amount_ms\":{sort_ms:.1},\"idle_private_mb\":{mem_idle:.2},\"idle_after_ms\":{idle_after_ms:.0},\"threads_peak\":{},\"workers_spawned\":{},{map_fields}{pause_fields}{}}}",
         mem_scrolled, mem_scrolled - mem0, median(wheel.clone()), wheel.iter().cloned().fold(0.0, f64::max), median(pages), median(filter_ms), hyperpane::pool::peak_threads(), hyperpane::pool::spawned(), load.fields()
     );
     let _ = std::fs::create_dir_all("out");
