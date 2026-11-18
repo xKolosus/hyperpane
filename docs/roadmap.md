@@ -8,18 +8,22 @@ also be taken on the ASUS F555L (Intel HD 5500) before a decision rests on it.
 
 ## What we start from (measured)
 
-`scripts/bench.ps1`, median of 7 runs of `hyperpane-bench` (the sample screen, 24 lines):
+`scripts/bench.ps1`, median of 7 runs of `hyperpane-bench` (the sample screen, 24 lines), at
+ddb7483 on 2026-11-18 (`out/bench.jsonl.summary.json`, `startup` in `out/summary.json`);
+the keystroke with the cores awake is from `keystroke` there (`out/bench-keys.jsonl`):
 
 | | Dev PC |
 |---|---|
-| First frame on screen, from process creation | 86 ms |
-| Private memory / working set, idle | 7.4 MB / 16.0 MB (2026-11-17, 1a28617: `out/bench.jsonl.summary.json`; 7.0 / 14.2 when this table was first taken) |
-| .exe | 2.0 MB |
-| Key to screen (posted to our window → presented) | 0.58 ms (p95 0.74) |
-| Rendering a keystroke's damage (about 20,000 px) | 0.15 ms |
-| Full repaint 1366×768 / 1920×1080 / 3840×2160 at 200 % | 2.7 / 3.9 / 12.4 ms |
-| Bar chart 392×210 (first / warm) | 0.68 / 0.36 ms |
-| The same chart stretched over 4K at 200 % | 13.7 ms |
+| First frame on screen, from process creation | 99 ms (94-99 in round 5's medians; 86 when this table was first taken) |
+| First paint seen from outside / a bare window's (`scripts/compare.ps1`) | 367 / 352 ms |
+| Private memory / working set, idle | 6.9 MB / 15.5 MB (7.1 MB with a field focused, its caret blinking; 7.0 / 14.2 when this table was first taken, 7.4 / 16.0 before the sample photo was kept once) |
+| .exe | 3.5 MB (screen readers and GPU layers built in; 2.0 without them) |
+| Key to screen (posted to our window → presented), quiet PC on the balanced power plan | 2.05 ms (p95 3.1): the core at 0.9 GHz when the key comes |
+| The same with the cores awake | 0.57 ms |
+| Rendering a keystroke's damage (about 20,000 px), quiet PC / cores awake | 0.65 / 0.15 ms |
+| Full repaint 1366×768 / 1920×1080 / 3840×2160 at 200 % | 2.4 / 3.1 / 10.6 ms |
+| Bar chart 392×210 (first / warm) | 0.85 / 0.23 ms |
+| The same chart stretched over 4K at 200 % | 5.6 ms |
 
 `probes/gpu-cost` (`run.ps1`), one step per fresh process, median of 5 after a cold round:
 

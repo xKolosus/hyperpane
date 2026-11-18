@@ -3,22 +3,31 @@
 **A light, fast UI toolkit in Rust.** Windows first. The CPU draws by default; the GPU is
 used only for the views that need it.
 
-A Hyperpane window starts as fast as an empty Win32 window, runs in about 7 MB, ships as a
-2 MB exe, and puts a keystroke on screen in under a millisecond. The same drawing code also
-writes PDF. Hyperpane uses only permissively licensed crates and asks apps for no
+A Hyperpane window starts within a few milliseconds of an empty Win32 window, runs in under
+7 MB, ships as a 3.5 MB exe (screen readers and GPU layers included), and puts a keystroke on
+screen in 0.6 ms with the cores awake, 2 ms on a quiet PC whose cores have idled down.
+The same drawing code also writes PDF. Hyperpane uses only permissively licensed crates and asks apps for no
 attribution.
 
-| On the dev PC (i5-8600K) | Bare Win32 window | Slint 1.18 (software) | GPUI | **Hyperpane** |
+| On the dev PC (i5-8600K) | Bare Win32 window | Slint 1.18 (software) | GPUI (InvoiceApp's prototype) | **Hyperpane** |
 |---|---|---|---|---|
-| First frame on screen | ≈110–400 ms (load) | 558 ms | 582 ms | **86 ms in-process, at the floor from outside** |
-| Private memory | 1.5 MB | 10.1 MB | ≈104 MB | **7.4 MB** |
-| .exe | 0.12 MB | 19 MB | — | **2.0 MB** |
-| Key to pixels on screen | — | ≈5 ms per frame | — | **0.58 ms** |
+| First paint, seen from outside (`scripts/compare.ps1`) | 352 ms | 417 ms | 742 ms | **367 ms** |
+| First frame on screen, in-process | — | — | — | **99 ms** |
+| Private memory | 1.56 MB | 10.3 MB | 100 MB | **6.9 MB** |
+| .exe | 0.12 MB | 19 MB | 15.3 MB | **3.5 MB** |
+| Key to pixels on screen | — | ≈5 ms per frame | — | **0.6 ms (cores awake), 2.0 ms (quiet PC)** |
 
-Sources: [`first-measurements.md`](../first-measurements.md) for Slint and GPUI (the same PC,
-same method), [`roadmap.md`](../roadmap.md) and `out/bench.jsonl` for Hyperpane (memory:
-the order form idle, 7.37 MB, median of 7 runs at 1a28617; this table read 7.0 MB when it
-was first taken, and main read 8.7 before round 4, with five raster threads kept asleep). The ASUS
+Sources: `out/summary.json` at ddb7483 (2026-11-18, round 5): `competitors.startup_compare`
+for the first paint from outside and memory (11 rounds, the programs alternated; GPUI is
+InvoiceApp's prototype of the same order form, not the same screen; the hand figures in
+[`first-measurements.md`](../first-measurements.md) were 558 ms for Slint and 582 ms and
+about 104 MB for GPUI), `startup` for the in-process figures (`scripts/bench.ps1`, median
+of 7 runs; the first frame read 94-99 ms in round 5's medians) and `keystroke` for the two
+keystroke figures: on Windows' balanced power plan a core idles down to 0.8 GHz between keys,
+and the same frame then takes four times as long ([CPU and GPU](cpu-and-gpu.md), round 5).
+Memory is the order form left alone (6.92 MB; 7.37 before the sample photo was kept once,
+8.7 before round 4). The exe holds screen-reader support and the GPU layers' code (2.0 MB
+without them). The ASUS
 F555L (Intel HD 5500) numbers are still to be taken.
 
 ## Read on

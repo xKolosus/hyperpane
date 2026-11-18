@@ -11,16 +11,22 @@
 //! - **key to present**: `--keys` keys (default 60) typed into the quantity field, '7' and
 //!   Backspace in turn, each posted to our own window (`PostMessageW`, never the OS input
 //!   queue) and timed until the damaged rectangles of the resulting frame are presented;
-//!   the line amount and the totals change on every key and are checked;
+//!   the line amount and the totals change on every key and are checked; `key_queue_*` is
+//!   the part before the window read the key, `key_clock_ghz_*` the core's clock measured
+//!   just before each key was posted (`clock_ghz`: the power plan's doing);
+//! - **key after a pause**: `--pauses N` (default 10, 0 to skip) single keys, each after
+//!   3 s with nothing typed (the caret blinking, the window trimmed, the raster threads
+//!   gone): `key_after_pause_*` next to the keystroke figures above;
 //! - **full repaints** offscreen (layout + every pixel): 1366×768 and 1920×1080 at 100 %,
 //!   3840×2160 at 200 %;
 //! - **chart**: the bar chart at 392×210 (first draw and warm) and stretched over 4K.
 //!
-//! Flags: `--lines N` (order lines, default 24), `--keys N`, `--out PATH`, `--label TEXT`
+//! Flags: `--lines N` (order lines, default 24), `--keys N`, `--pauses N`, `--out PATH`, `--label TEXT`
 //! (free text stored with the run: the device, say), `--shot PATH` (a PNG of the screen),
 //! `--still` (show the form and wait, measuring nothing: for `scripts/compare.ps1`, which
 //! times first paint from outside and reads memory, then closes the window), `--heap`
-//! (count the heap: see below).
+//! (count the heap: see below), `--first` (the first frame's figures only, then close: many
+//! runs a minute, for a rare slow first frame).
 //! Every row records `load_pct` (other processes' CPU), `threads` (the pool's size),
 //! `threads_peak` and `workers_spawned` (what the frames used and what that cost in
 //! threads), and `refresh_hz`. With `--heap`, `mem_*_heap_mb` is the heap alone at each
@@ -31,6 +37,9 @@
 //! and a `--heap` row's times are not for quoting (the row says `"heap_counted":1`).
 //! `window_repaint_*`: the window's own full repaint (recorded, banded as the thread policy
 //! decides) at its size, against `repaint_1366x768` which draws directly on one thread.
+//! `first_record_ms`, `first_raster_ms`, `first_threads_drew` and `first_last_thread_in_ms`
+//! split the first frame (`skia::last_banded_frame`): recording, rasterising, the threads
+//! that drew and when the last of them started (workers are started by that frame).
 #![windows_subsystem = "windows"]
 
 /// Live heap bytes since `--heap` turned the count on (first thing in `main`): every
@@ -110,6 +119,38 @@ use std::time::Instant;
 const T_IDLE: usize = 100;
 const T_KEY: usize = 101;
 const T_TYPED: usize = 102;
+const T_PAUSE: usize = 103;
+
+/// The calling core's clock now, in GHz: 40,000 dependent adds (one cycle each) timed with
+/// the performance counter, about 10 µs at full speed. Windows' balanced power plan lets
+/// a core idle down between keystrokes; this says at what speed the next frame starts.
+fn clock_ghz() -> f64 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        let t = Instant::now();
+        let mut x: u64 = 0;
+        let mut n: u64 = 5000;
+        // SAFETY: registers only; eight dependent adds per turn, so a turn is eight cycles.
+        unsafe {
+            std::arch::asm!(
+                "2:",
+                "add {x}, 1", "add {x}, 1", "add {x}, 1", "add {x}, 1",
+                "add {x}, 1", "add {x}, 1", "add {x}, 1", "add {x}, 1",
+                "dec {n}",
+                "jnz 2b",
+                x = inout(reg) x,
+                n = inout(reg) n,
+                options(nomem, nostack),
+            );
+        }
+        std::hint::black_box((x, n));
+        40_000.0 / (t.elapsed().as_nanos().max(1) as f64)
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        f64::NAN
+    }
+}
 
 fn memory_mb() -> (f64, f64) {
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
@@ -329,9 +370,34 @@ struct Bench {
     load: screen::Load,
     /// `--still`: show the form and wait, for a start-up timer outside the process.
     still: bool,
+    /// Per key: post to the window reading it, and the clock just before posting.
+    queue_ms: Vec<f64>,
+    clock: Vec<f64>,
+    /// Keys after a pause: how many wanted, and their figures.
+    pauses_wanted: usize,
+    pausing: bool,
+    pause_ms: Vec<f64>,
+    pause_render_ms: Vec<f64>,
+    pause_queue_ms: Vec<f64>,
+    pause_clock: Vec<f64>,
+    pause_workers_live: usize,
+    /// `--first`: write the first frame's row and close.
+    first_only: bool,
 }
 
 impl Bench {
+    /// Posts the next key, '7' and Backspace in turn (the field's text comes back to what
+    /// it was every other key), and starts its clock.
+    fn post_key(&mut self, ctx: &Ctx) {
+        self.sent = Some(Instant::now());
+        if self.keys_sent % 2 == 0 {
+            ctx.post_char('7');
+        } else {
+            ctx.post_key(Key::Backspace);
+        }
+        self.keys_sent += 1;
+    }
+
     fn finish(&mut self, ui: &mut Ui, ctx: &Ctx) {
         let j = &mut self.json;
         j.num("load_pct", self.load.other_pct());
@@ -344,6 +410,16 @@ impl Bench {
         j.num("key_pixels_median", median(&self.pixels));
         j.num("keys", self.key_ms.len() as f64);
         j.num("keys_total_followed", self.followed as f64);
+        j.stats("key_queue", &self.queue_ms);
+        j.num("key_clock_ghz_median", median(&self.clock));
+        j.num("key_clock_ghz_min", self.clock.iter().cloned().fold(f64::NAN, f64::min));
+        if !self.pause_ms.is_empty() {
+            j.stats("key_after_pause_to_present", &self.pause_ms);
+            j.stats("key_after_pause_render", &self.pause_render_ms);
+            j.stats("key_after_pause_queue", &self.pause_queue_ms);
+            j.num("key_after_pause_clock_ghz_median", median(&self.pause_clock));
+            j.num("key_after_pause_workers_live_max", self.pause_workers_live as f64);
+        }
 
         for (w, h, scale, name, n) in [(1366u32, 768u32, 1.0f32, "repaint_1366x768", 21), (1920, 1080, 1.0, "repaint_1920x1080", 21), (3840, 2160, 2.0, "repaint_3840x2160_200pct", 9)] {
             let v: Vec<f64> = (0..n).map(|_| render_offscreen(ui, w, h, scale).0).collect();
@@ -408,6 +484,22 @@ impl Bench {
                 }
             }
         }
+        self.write_row(ctx);
+    }
+
+    /// `--first`: the first frame's figures and the machine's, nothing else, at once (many
+    /// runs in a minute, to catch a rare slow first frame).
+    fn finish_first(&mut self, ctx: &Ctx) {
+        let j = &mut self.json;
+        j.num("load_pct", self.load.other_pct());
+        j.num("threads", hyperpane::pool::threads() as f64);
+        j.num("workers_spawned", hyperpane::pool::spawned() as f64);
+        j.num("refresh_hz", platform::primary_refresh_hz() as f64);
+        j.num("first_only", 1.0);
+        self.write_row(ctx);
+    }
+
+    fn write_row(&mut self, ctx: &Ctx) {
         let line = std::mem::take(&mut self.json).finish();
         if let Some(dir) = self.out.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -456,18 +548,28 @@ impl App for Bench {
                     ctx.set_timer(T_TYPED, 1500);
                     return;
                 }
-                self.sent = Some(Instant::now());
-                if self.keys_sent % 2 == 0 {
-                    ctx.post_char('7');
-                } else {
-                    ctx.post_key(Key::Backspace);
-                }
-                self.keys_sent += 1;
+                self.clock.push(clock_ghz());
+                self.post_key(ctx);
             }
             T_TYPED => {
                 ctx.kill_timer(T_TYPED);
                 self.json.num("idle_caret_private_mb", memory_mb().0);
-                self.finish(ui, ctx);
+                if self.pauses_wanted > 0 {
+                    ctx.set_timer(T_PAUSE, 3000);
+                } else {
+                    self.finish(ui, ctx);
+                }
+            }
+            T_PAUSE => {
+                ctx.kill_timer(T_PAUSE);
+                if self.pause_ms.len() >= self.pauses_wanted {
+                    self.finish(ui, ctx);
+                    return;
+                }
+                self.pause_workers_live = self.pause_workers_live.max(hyperpane::pool::live());
+                self.pause_clock.push(clock_ghz());
+                self.pausing = true;
+                self.post_key(ctx);
             }
             _ => {}
         }
@@ -491,11 +593,20 @@ impl App for Bench {
                 }
             }
             self.json.num("first_frame_threads", hyperpane::pool::last_threads() as f64);
+            let b = hyperpane::skia::last_banded_frame();
+            self.json.num("first_record_ms", b.record_ms as f64);
+            self.json.num("first_raster_ms", b.raster_ms as f64);
+            self.json.num("first_threads_drew", b.threads_drew as f64);
+            self.json.num("first_last_thread_in_ms", b.last_thread_in_ms as f64);
             for (name, t) in platform::startup_marks() {
                 self.json.num(&format!("run_{name}_ms"), t);
             }
             for (name, mb) in platform::startup_memory() {
                 self.json.num(&format!("mem_run_{name}_private_mb"), mb);
+            }
+            if self.first_only {
+                self.finish_first(ctx);
+                return;
             }
             if !self.still {
                 ctx.set_timer(T_IDLE, 1500);
@@ -503,11 +614,22 @@ impl App for Bench {
         }
         let total = ui.nodes[self.ids.total].text().to_string();
         if let Some(t0) = self.sent.take() {
-            self.key_ms.push((frame.presented_at - t0).as_secs_f64() * 1000.0);
-            self.render_ms.push(frame.render_ms);
-            self.pixels.push(frame.pixels as f64);
-            if total != self.last_total {
-                self.followed += 1;
+            let ms = (frame.presented_at - t0).as_secs_f64() * 1000.0;
+            let queue = frame.input_at.map_or(f64::NAN, |i| i.saturating_duration_since(t0).as_secs_f64() * 1000.0);
+            if std::mem::take(&mut self.pausing) {
+                self.pause_ms.push(ms);
+                self.pause_render_ms.push(frame.render_ms);
+                self.pause_queue_ms.push(queue);
+                // The next pause, or (all done) the rest of the run at once.
+                ctx.set_timer(T_PAUSE, if self.pause_ms.len() >= self.pauses_wanted { 1 } else { 3000 });
+            } else {
+                self.key_ms.push(ms);
+                self.render_ms.push(frame.render_ms);
+                self.queue_ms.push(queue);
+                self.pixels.push(frame.pixels as f64);
+                if total != self.last_total {
+                    self.followed += 1;
+                }
             }
         }
         self.last_total = total;
@@ -567,7 +689,7 @@ fn main() {
     json.num("node_bytes", std::mem::size_of::<hyperpane::widgets::Node>() as f64);
 
     let bar = platform::TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
-    let app = Bench { ids, data, json, keys_wanted: keys, keys_sent: 0, sent: None, key_ms: Vec::new(), render_ms: Vec::new(), pixels: Vec::new(), followed: 0, last_total: String::new(), first: true, out, shot, load, still: args.iter().any(|a| a == "--still") };
+    let app = Bench { ids, data, json, keys_wanted: keys, keys_sent: 0, sent: None, key_ms: Vec::new(), render_ms: Vec::new(), pixels: Vec::new(), followed: 0, last_total: String::new(), first: true, out, shot, load, still: args.iter().any(|a| a == "--still"), queue_ms: Vec::new(), clock: Vec::new(), pauses_wanted: arg(&args, "--pauses").unwrap_or(10), pausing: false, pause_ms: Vec::new(), pause_render_ms: Vec::new(), pause_queue_ms: Vec::new(), pause_clock: Vec::new(), pause_workers_live: 0, first_only: args.iter().any(|a| a == "--first") };
     let code = platform::run(Options { title: "Hyperpane bench".into(), width: 1366.0, height: 768.0, min_width: 800.0, min_height: 500.0, maximized: false }, ui, bar, Box::new(app));
     std::process::exit(code);
 }

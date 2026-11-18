@@ -8,6 +8,8 @@
 #   slint          InvoiceApp's last Slint 1.18 build, software renderer (--bench)
 #   hyperpane      hyperpane-bench --still: the order form, 24 lines
 #   hyperpane-500  the same with 500 lines
+#   gpui           InvoiceApp's GPUI prototype (D:\code\invoiceapp-gpui, when built): a prototype of
+#                  the same order form, not the same screen; it shows the two pixels at x 96
 # Appends one JSON line per run to out/startup-compare.jsonl, with Hyperpane's commit, the
 # machine's CPU load just before the run (load_pct) and the display's refresh rate.
 # Usage (repository root): powershell -ExecutionPolicy Bypass -File scripts\compare.ps1 [-Runs 11] [-NoBuild]
@@ -39,7 +41,9 @@ if (-not $NoBuild) {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 $hp = Join-Path $root 'target\release\examples\hyperpane-bench.exe'
-$floor = Join-Path $root '..\invoiceapp\target\release\floor-probe.exe'
+# Beside the checkout, or in D:\code when run from a worktree under .claude\worktrees.
+$floor = @((Join-Path $root '..\invoiceapp\target\release\floor-probe.exe'), 'D:\code\invoiceapp\target\release\floor-probe.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $floor) { $floor = Join-Path $root '..\invoiceapp\target\release\floor-probe.exe' }
 $slint = @((Join-Path $root '..\invoiceapp\target\release\invoiceapp-slint.exe'), 'D:\tools\downloads\invoiceapp-slint-11a8b08\invoiceapp-slint.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
 $commit = (git rev-parse --short HEAD).Trim()
 if (git status --porcelain --untracked-files=no -- . ':(exclude)out') { $commit += '+dirty' }
@@ -49,6 +53,9 @@ $configs = @(@{N='floor'; E=$floor; A=@(); X=96})
 if ($slint) { $configs += @{N='slint'; E=$slint; A=@('--bench'); X=96} }
 $configs += @{N='hyperpane'; E=$hp; A=@('--still', '--out', "`"$null_out`""); X=600}
 $configs += @{N='hyperpane-500'; E=$hp; A=@('--still', '--lines', '500', '--out', "`"$null_out`""); X=600}
+$gpui = Join-Path $root '..\invoiceapp-gpui\target\release\invoiceapp-gpui.exe'
+if (-not (Test-Path $gpui)) { $gpui = 'D:\code\invoiceapp-gpui\target\release\invoiceapp-gpui.exe' }
+if (Test-Path $gpui) { $configs += @{N='gpui'; E=$gpui; A=@(); X=96} }
 foreach ($b in $configs) { if (-not (Test-Path $b.E)) { throw "missing: $($b.E)" } }
 $env:SLINT_BACKEND = 'winit-software'
 $out = Join-Path $root 'out\startup-compare.jsonl'

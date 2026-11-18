@@ -810,6 +810,41 @@ pub fn system_settings() -> SystemSettings {
     s
 }
 
+/// `HYPERPANE_TRACE=present`: per frame of the clock, when draining the messages (the last
+/// frame's present) began and ended, when `DwmFlush` returned, when the frame was rendered,
+/// and the compositor's counters then (refreshes, frames composed, frames it missed), and the
+/// frame's banded render (recording, rasterising, threads, the last one's arrival). Written
+/// to stderr at exit as CSV, milliseconds from the first frame.
+#[derive(Default)]
+struct PresentTrace {
+    origin: Option<Instant>,
+    rows: Vec<(f64, f64, f64, f64, u64, u64, u64)>,
+    /// The frame's banded render, when it had one (`skia::last_banded_frame`, read after
+    /// the frame: the same figures twice means no banded render this frame).
+    banded: Vec<crate::skia::BandedFrame>,
+}
+
+impl PresentTrace {
+    fn push(&mut self, drain: Instant, drained: Instant, flushed: Instant, rendered: Instant) {
+        let o = *self.origin.get_or_insert(drain);
+        let ms = |t: Instant| t.saturating_duration_since(o).as_secs_f64() * 1000.0;
+        let mut info: DWM_TIMING_INFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<DWM_TIMING_INFO>() as u32;
+        unsafe { DwmGetCompositionTimingInfo(std::ptr::null_mut(), &mut info) };
+        self.rows.push((ms(drain), ms(drained), ms(flushed), ms(rendered), info.cRefresh, info.cFrame, info.cFramesMissed));
+        self.banded.push(crate::skia::last_banded_frame());
+    }
+
+    fn write(&self) {
+        use std::io::Write as _;
+        let mut s = String::from("drain_ms,drained_ms,flushed_ms,rendered_ms,dwm_refresh,dwm_frame,dwm_frames_missed,record_ms,raster_ms,threads,threads_drew,last_thread_in_ms\n");
+        for (r, b) in self.rows.iter().zip(&self.banded) {
+            s.push_str(&format!("{:.3},{:.3},{:.3},{:.3},{},{},{},{:.3},{:.3},{},{},{:.3}\n", r.0, r.1, r.2, r.3, r.4, r.5, r.6, b.record_ms, b.raster_ms, b.threads, b.threads_drew, b.last_thread_in_ms));
+        }
+        let _ = std::io::stderr().write_all(s.as_bytes());
+    }
+}
+
 /// The refresh rate, in Hz, of the display the window is on: the current mode of its
 /// monitor (`EnumDisplaySettings`, what the window's frames are shown at), else the
 /// compositor's rate (`DwmGetCompositionTimingInfo`, what `DwmFlush` paces by), else 60.
@@ -1334,9 +1369,14 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
         SetTimer(hwnd, BLINK, GetCaretBlinkTime(), None);
         let mut msg: MSG = std::mem::zeroed();
         let mut clock: Option<(Instant, Instant)> = None;
+        // `HYPERPANE_TRACE=present`: each clock frame's times, kept in memory and written
+        // once at exit (a write per frame would cost more than the frame).
+        let mut present_trace: Option<PresentTrace> = std::env::var("HYPERPANE_TRACE").is_ok_and(|v| v == "present").then(PresentTrace::default);
         'run: loop {
             if ANIMATE.with(|a| a.get()) {
-                // Drain what is queued, wait for the compositor's next frame, animate.
+                // Drain what is queued (the last frame's WM_PAINT: its present), wait for the
+                // compositor's next frame, animate.
+                let t_drain = Instant::now();
                 while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
                     if msg.message == WM_QUIT {
                         break 'run;
@@ -1344,6 +1384,7 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
+                let t_drained = Instant::now();
                 if DwmFlush() < 0 {
                     std::thread::sleep(std::time::Duration::from_millis(16));
                 }
@@ -1351,6 +1392,9 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
                 let (start, last) = *clock.get_or_insert((now, now));
                 (*ptr).frame((now - start).as_secs_f64(), (now - last).as_secs_f64());
                 clock = Some((start, now));
+                if let Some(tr) = present_trace.as_mut() {
+                    tr.push(t_drain, t_drained, now, Instant::now());
+                }
             } else {
                 clock = None;
                 if GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) <= 0 {
@@ -1359,6 +1403,9 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+        }
+        if let Some(tr) = present_trace {
+            tr.write();
         }
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         drop(Box::from_raw(ptr));

@@ -26,11 +26,12 @@ pub fn thumbnail(src: &Image, max_w: u32, max_h: u32) -> Image {
     let s = (max_w as f32 / src.width as f32).min(max_h as f32 / src.height as f32).min(1.0);
     let (w, h) = (((src.width as f32 * s).round() as u32).max(1), ((src.height as f32 * s).round() as u32).max(1));
     let mut acc = vec![[0u32; 5]; (w * h) as usize];
+    let rgba = src.straight_rgba();
     for y in 0..src.height {
         let ty = (y * h / src.height) as usize;
         for x in 0..src.width {
             let tx = (x * w / src.width) as usize;
-            let p = &src.rgba[((y * src.width + x) * 4) as usize..][..4];
+            let p = &rgba[((y * src.width + x) * 4) as usize..][..4];
             let a = &mut acc[ty * w as usize + tx];
             for k in 0..4 {
                 a[k] += p[k] as u32;

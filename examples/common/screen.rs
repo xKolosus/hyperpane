@@ -273,10 +273,12 @@ pub fn chart_data() -> BarChart {
     }
 }
 
-/// The sample photo, decoded and reduced to the size it is shown at.
+/// The sample photo, decoded and reduced to the size it is shown at, kept once:
+/// premultiplied for drawing (`Image::premultiplied`), not straight beside it as well.
 pub fn thumb() -> Rc<Image> {
     let photo = hyperpane::image::decode_png(include_bytes!("../../assets/obra.png")).expect("sample photo");
-    Rc::new(hyperpane::image::thumbnail(&photo, 600, 260))
+    let t = hyperpane::image::thumbnail(&photo, 600, 260);
+    Rc::new(Image::premultiplied(t.width, t.height, t.rgba))
 }
 
 pub fn button(label: &str, font: Font, size: f32, ink: Color, hover: Color) -> Button {

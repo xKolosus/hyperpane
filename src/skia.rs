@@ -576,6 +576,20 @@ pub(crate) fn image_pixmap(image: &Image, swap: bool) -> Option<Arc<sk::Pixmap>>
         if *s == swap {
             return Some(pm.clone());
         }
+        if image.rgba.is_empty() {
+            // Kept once (`Image::premultiplied`), wanted in the other channel order: the
+            // same pixels with red and blue exchanged, in its place.
+            let mut other = (**pm).clone();
+            for p in other.data_mut().chunks_exact_mut(4) {
+                p.swap(0, 2);
+            }
+            let other = Arc::new(other);
+            cache.cpu = Some((swap, other.clone()));
+            return Some(other);
+        }
+    }
+    if image.rgba.len() < (image.width * image.height * 4) as usize {
+        return None;
     }
     let mut pm = sk::Pixmap::new(image.width, image.height)?;
     for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(image.rgba.chunks_exact(4)) {
@@ -586,6 +600,52 @@ pub(crate) fn image_pixmap(image: &Image, swap: bool) -> Option<Arc<sk::Pixmap>>
     let pm = Arc::new(pm);
     cache.cpu = Some((swap, pm.clone()));
     Some(pm)
+}
+
+/// [`Image::premultiplied`]'s backend: `rgba` premultiplied in place (the same arithmetic as
+/// [`image_pixmap`]) into the window's channel order. The pixels back when they do not fit.
+pub(crate) fn premultiplied_backend(width: u32, height: u32, mut rgba: Vec<u8>) -> Result<Box<dyn std::any::Any>, Vec<u8>> {
+    let Some(size) = sk::IntSize::from_wh(width, height) else { return Err(rgba) };
+    if rgba.len() != (width as usize) * (height as usize) * 4 {
+        return Err(rgba);
+    }
+    for p in rgba.chunks_exact_mut(4) {
+        let a = p[3] as u32;
+        let (r, g, b) = ((p[0] as u32 * a / 255) as u8, (p[1] as u32 * a / 255) as u8, (p[2] as u32 * a / 255) as u8);
+        p[0] = b;
+        p[1] = g;
+        p[2] = r;
+    }
+    let pm = sk::Pixmap::from_vec(rgba, size).expect("sized above");
+    Ok(Box::new(ImageBackend { cpu: Some((true, Arc::new(pm))), gpu: None }))
+}
+
+/// The straight RGBA pixels of an image kept premultiplied (`Image::straight_rgba`).
+pub(crate) fn straight_from_backend(image: &Image) -> Option<Vec<u8>> {
+    let slot = image.backend.borrow();
+    let (swap, pm) = slot.as_ref()?.downcast_ref::<ImageBackend>()?.cpu.as_ref()?;
+    Some(
+        pm.data()
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let a = p[3] as u32;
+                let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a / 2) / a).min(255) as u8 };
+                let (r, b) = if *swap { (p[2], p[0]) } else { (p[0], p[2]) };
+                [un(r), un(p[1]), un(b), p[3]]
+            })
+            .collect(),
+    )
+}
+
+/// [`Image::with_gpu_slot`]: the `gpu` half of the image's [`ImageBackend`], made when the
+/// image has none yet (a value of another type in `Image::backend` is replaced).
+pub(crate) fn with_gpu_slot<R>(image: &Image, f: impl FnOnce(&mut Option<Box<dyn std::any::Any>>) -> R) -> R {
+    let mut slot = image.backend.borrow_mut();
+    if !slot.as_ref().is_some_and(|b| b.is::<ImageBackend>()) {
+        *slot = Some(Box::new(ImageBackend::default()));
+    }
+    let cache = slot.as_mut().and_then(|b| b.downcast_mut::<ImageBackend>()).expect("just made");
+    f(&mut cache.gpu)
 }
 
 /// Drops every cached picture (memory, or after a theme change the keys do not cover).
@@ -1477,6 +1537,44 @@ fn learn_cost(ui: &Ui, area: u64, raster_ns: f64) {
     ui.raster_cost.set(if now >= old { now } else { 0.5 * old + 0.5 * now });
 }
 
+/// `HYPERPANE_TRACE` set to anything but `present` (the window's frame-clock trace, which
+/// must not pay for a line per frame): a line per banded frame on stderr.
+fn frame_trace() -> bool {
+    std::env::var("HYPERPANE_TRACE").map_or_else(|e| matches!(e, std::env::VarError::NotUnicode(_)), |v| v != "present")
+}
+
+/// What the last banded frame ([`render_rects`] over [`PARALLEL_MIN_PX`]) cost, for the
+/// benches: always kept (a few stores a frame), read with [`last_banded_frame`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandedFrame {
+    /// Device pixels repainted.
+    pub pixels: u64,
+    /// Threads the frame was given, the caller included.
+    pub threads: usize,
+    /// Threads that drew at least one of its jobs (fewer when a worker arrived after the
+    /// others had taken every job).
+    pub threads_drew: usize,
+    /// Recording the paint commands, on the calling thread.
+    pub record_ms: f32,
+    /// From the recording's end to the last job done.
+    pub raster_ms: f32,
+    /// When the last thread that drew started its first job, from the recording's end: how
+    /// long the frame waited for its threads (workers started afresh arrive late).
+    pub last_thread_in_ms: f32,
+}
+
+static LAST_BANDED: std::sync::Mutex<BandedFrame> = std::sync::Mutex::new(BandedFrame { pixels: 0, threads: 0, threads_drew: 0, record_ms: 0.0, raster_ms: 0.0, last_thread_in_ms: 0.0 });
+static BANDED_FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+thread_local! {
+    /// The banded frame this thread last drew a job of, to count each thread's first job once.
+    static DREW_FRAME: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The last banded frame's figures (all zero before the first one).
+pub fn last_banded_frame() -> BandedFrame {
+    *LAST_BANDED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Paints several device rectangles of a `w`×`h` target, each as [`render_rect`] would, but
 /// large damage is recorded once per rectangle ([`crate::record`]) and rasterised in bands on
 /// as many threads as make it quicker ([`crate::pool`], [`THREAD_SLICE_MS`]): the pixels
@@ -1503,7 +1601,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
         return;
     }
     // `HYPERPANE_TRACE=1`: one line per frame on stderr with where the time went.
-    let trace = std::env::var_os("HYPERPANE_TRACE").is_some();
+    let trace = frame_trace();
     let t_start = Instant::now();
     // Record each rectangle (the app's paint closures run here, once, as before).
     let mut recordings = Vec::with_capacity(rects.len());
@@ -1589,9 +1687,17 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     let out = Arc::new(Target(target.as_mut_ptr(), target.len()));
     let (jobs, paths) = (Arc::new(band_jobs), Arc::new(path_jobs));
     let (recs, ras, tms, jobs_, paths_, jtr, rns) = (recordings.clone(), rasters.clone(), times.clone(), jobs.clone(), paths.clone(), jobs_trace.clone(), raster_ns.clone());
+    // Each thread's first job of this frame: how many drew, and when the last one came in.
+    let frame_no = BANDED_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let arrivals = Arc::new((std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicU64::new(0)));
+    let arr = arrivals.clone();
     crate::pool::on_idle(trim_raster_thread);
     crate::pool::run_on(threads, n_paths + jobs.len(), move |i| {
         let t0 = Instant::now();
+        if DREW_FRAME.with(|d| d.replace(frame_no)) != frame_no {
+            arr.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            arr.1.fetch_max(t0.saturating_duration_since(t_recorded).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+        }
         let glyphs0 = glyph_make_ns();
         let mut waited = 0.0f32;
         let (jobs, paths) = (&jobs_, &paths_);
@@ -1661,6 +1767,17 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     // The time waited for whole paths is thread time too, but not work: a wider frame
     // would wait as much. Close enough for sizing; the trace shows the waiting apart.
     learn_cost(ui, area, raster_ns.load(std::sync::atomic::Ordering::Relaxed) as f64);
+    {
+        let ms = |a: Instant, b: Instant| (b - a).as_secs_f32() * 1000.0;
+        *LAST_BANDED.lock().unwrap_or_else(|e| e.into_inner()) = BandedFrame {
+            pixels: area,
+            threads,
+            threads_drew: arrivals.0.load(std::sync::atomic::Ordering::Relaxed),
+            record_ms: ms(t_start, t_recorded),
+            raster_ms: ms(t_recorded, Instant::now()),
+            last_thread_in_ms: arrivals.1.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1.0e6,
+        };
+    }
     if trace {
         let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
         eprintln!("render_rects: {area} px, {n_ops} ops, {n_paths} whole paths, {n_bands} bands on {threads} of {max_threads} threads (cost {:.1} ns/px): record {:.2} ms, raster {:.2} ms", ui.raster_cost.get(), ms(t_start, t_recorded), ms(t_recorded, Instant::now()));
@@ -1704,7 +1821,7 @@ fn repaint_damage_inner(ui: &mut Ui, pm: &mut sk::Pixmap, scale: f32) -> (usize,
     let px = rects.iter().map(|dev| ((dev.2 - dev.0).max(0) * (dev.3 - dev.1).max(0)) as u64).sum();
     let t1 = Instant::now();
     DAMAGE_SCRATCH.with(|s| render_rects(ui, pm.data_mut(), w, h, &rects, scale, false, &mut s.borrow_mut()));
-    if std::env::var_os("HYPERPANE_TRACE").is_some() {
+    if frame_trace() {
         let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
         eprintln!("repaint_damage: layout+merge {:.2} ms, render {:.2} ms, {} rects", ms(t0, t1), ms(t1, Instant::now()), rects.len());
     }
@@ -1725,6 +1842,60 @@ mod tests {
         let mut pm = sk::Pixmap::new(w, h).unwrap();
         pm.fill(sk::Color::from_rgba8(20, 30, 40, 255));
         pm
+    }
+
+    /// What an outside GPU backend stores with an image stays beside the CPU's copy: the
+    /// image kept once still draws after it, and the stored value is still there.
+    #[test]
+    fn a_gpu_slot_keeps_the_cpu_copy_of_an_image_kept_once() {
+        let (w, h) = (8u32, 8u32);
+        let rgba: Vec<u8> = (0..w * h).flat_map(|i| [(i * 9 % 256) as u8, 40, 200, 255]).collect();
+        let once = Image::premultiplied(w, h, rgba.clone());
+        let draw = |img: &Image| {
+            let mut pm = canvas_pixmap(16, 16);
+            let mut c = SkiaCanvas::new(pm.as_mut(), Transform::scale(1.0, 1.0), false);
+            c.draw_image(img, Rect::new(2.0, 2.0, w as f32, h as f32));
+            pm
+        };
+        let before = draw(&once);
+        once.with_gpu_slot(|g| *g = Some(Box::new(42u32)));
+        assert_eq!(draw(&once).data(), before.data());
+        assert_eq!(&once.straight_rgba()[..], &rgba[..]);
+        assert_eq!(once.with_gpu_slot(|g| g.as_ref().and_then(|b| b.downcast_ref::<u32>()).copied()), Some(42));
+        // An image with nothing cached yet gets its slot too.
+        let plain = Image::new(w, h, rgba);
+        assert!(plain.with_gpu_slot(|g| g.is_none()));
+    }
+
+    /// An image kept once draws the same pixels as one kept twice, in either channel order,
+    /// gives its straight pixels back exactly where opaque, and holds no straight copy.
+    #[test]
+    fn an_image_kept_premultiplied_draws_the_same_pixels() {
+        let (w, h) = (37u32, 23u32);
+        let rgba: Vec<u8> = (0..w * h).flat_map(|i| {
+            let a = if i % 5 == 0 { 255 } else { (i * 7 % 256) as u8 };
+            [(i * 3 % 256) as u8, (i * 11 % 256) as u8, (i * 17 % 256) as u8, a]
+        }).collect();
+        let twice = Image::new(w, h, rgba.clone());
+        let once = Image::premultiplied(w, h, rgba.clone());
+        assert!(once.rgba.is_empty());
+        for swap in [true, false, true] {
+            let draw = |img: &Image| {
+                let mut pm = canvas_pixmap(80, 60);
+                let mut c = SkiaCanvas::new(pm.as_mut(), Transform::scale(1.5, 1.5), swap);
+                c.draw_image(img, Rect::new(3.0, 2.0, w as f32, h as f32));
+                pm
+            };
+            assert_eq!(draw(&twice).data(), draw(&once).data(), "swap {swap}");
+        }
+        let back = once.straight_rgba();
+        for (p, q) in rgba.chunks_exact(4).zip(back.chunks_exact(4)) {
+            if p[3] == 255 {
+                assert_eq!(p, q);
+            } else {
+                assert_eq!(p[3], q[3]);
+            }
+        }
     }
 
     fn max_diff(a: &sk::Pixmap, b: &sk::Pixmap) -> (u8, usize) {

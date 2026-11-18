@@ -115,7 +115,7 @@ sequenceDiagram
     P->>W: InvalidateRect
     W->>P: WM_PAINT
     P->>W: BitBlt the damaged pixels, GdiFlush
-    Note over K,S: measured 0.58 ms from the posted key to pixels in the window
+    Note over K,S: measured 0.57 ms from the posted key to pixels in the window with the cores awake, 2.05 ms on a quiet PC (round 5)
 ```
 
 ## Text

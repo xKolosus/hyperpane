@@ -15,7 +15,7 @@ need one. Measured on the dev PC (`probes/gpu-cost`, one step per fresh process)
 
 | What the process creates | Time | Private memory |
 |---|---|---|
-| A whole Hyperpane window, first frame on screen | 86 ms | 7.4 MB in total |
+| A whole Hyperpane window, first frame on screen | 99 ms (86 when first measured) | 6.9 MB in total (round 5) |
 | A D3D11 device | +201 ms | +54 MB |
 | D3D11 + a swap chain, or + Direct2D | +210–215 ms | +55 MB |
 | A wgpu device (DX12) | +331 ms | +322 MB |
@@ -38,7 +38,8 @@ flowchart LR
 
 | Work | Dev PC | F555L, estimated (2–2.5× slower) |
 |---|---|---|
-| A keystroke in a form (≈20,000 px) | 0.15 ms render, 0.58 ms to screen | ≈0.4 ms |
+| A keystroke in a form (≈20,000 px), cores at full clock | 0.15 ms render, 0.57 ms to screen | ≈0.4 ms |
+| The same keystroke on a quiet PC (balanced power plan: the core idles down to 0.8 GHz between keys) | 0.68 ms render, 2.06 ms to screen | not measured |
 | Full repaint 1366×768 | 2.7 ms | ≈6 ms |
 | Full repaint 1920×1080 | 3.9 ms | ≈9 ms |
 | Full repaint 3840×2160 at 200 % | 12.4 ms | ≈28 ms |
@@ -128,6 +129,64 @@ itself, 248 bytes (336 before a label's fitted run was boxed), an eighth of spar
 the node list, its shaped glyphs at 20 bytes each, its text and its list of children. On
 main it was 670, and 1,133 against 712 with the tree just built: the node list doubles as
 it grows, and `Ui::shrink` gives the spare room back once the app is still.
+
+### Round 5: what the figures mean (2026-11-18)
+
+**A keystroke has two speeds, and the power plan picks one.** The form's key-to-screen read
+0.6 ms in some runs and 2.1 in others, on the same binary, with the render 0.15 or 0.68 ms:
+four times the work time for the same 20,354 pixels. `hyperpane-bench` now times 40,000
+dependent adds just before posting each key (`key_clock_ghz_*`): in the slow runs the core
+is at **0.8 GHz** when the key arrives, the i5-8600K's lowest clock. Windows' balanced plan
+lets the cores idle down in the 30 ms between the bench's keys, and a 0.6 ms frame is over
+before they climb. One process spinning on one core at idle priority (it takes no time from
+anything; `interleave.ps1 -BusyB`) holds the cores at 4.1 GHz, and the same binary switches
+mode in 10 runs of 10 (`out/bench-keys.jsonl` rows 1-10, alternated, medians): key to screen
+2.06 → 0.57 ms, render 0.68 → 0.15, the wait before the window reads the key 0.23 → 0.06.
+The refresh rate does not decide it (the 60 Hz rows of `out/bench.jsonl`, 19-31, show both
+modes), nor the caret (each key restarts its blink), nor threads (a keystroke is under
+`PARALLEL_MIN_PX` and is drawn on the window's thread); the old rows' fast mode was a busy
+machine (row 60 of `out/bench-memory.jsonl`, 20 % other load: 1.01 ms). So the honest
+keystroke figure has its conditions: **2.1 ms on a quiet PC on the balanced plan, 0.6 ms
+with the cores awake**; both are a third of a 144 Hz frame or less. (No row ever read
+0.2 ms to screen: that was the render.)
+
+**The frame after a pause.** Ten keys, each after 3 s with nothing typed (the caret
+blinking, the window trimmed): 1.81 ms to screen on a quiet PC (the core between 0.8 and
+3.6 GHz when the key came) and 0.62 with the cores awake, against 2.06 and 0.57 for keys
+30 ms apart. A keystroke uses no worker, so the workers having exited costs it nothing.
+A ledger wheel step does: after 3 s still with every worker gone (`hyperpane-ledger
+--bench`, rows 39-50 of `out/ledger.jsonl`, alternated), the step is **1.57 ms with the
+cores awake against 0.88 warm**, its last thread in 0.28 ms after the recording against
+0.08 when woken; on one thread (`HYPERPANE_SLICE_MS=1000`) it is 1.62 against 1.31 warm. On
+a quiet PC the same step is 5.4-6.2 ms on six threads and 5.5-5.7 on one: the clock again,
+which threads kept alive would not change. So the frame after a pause costs about 0.7 ms
+more than a warm one with the cores awake (0.3 of it on one thread too: cold caches and
+buffers given back); under the 1 ms at which keeping a worker longer was to be tried, and
+idle memory (7.4 MB) stays as it is.
+
+**A slow first frame is the machine.** 40 runs of each of main (c6137a5) and c1e48cb had
+none over 8 ms (medians 4.62 and 4.61), nor 200 runs of the first frame alone (`--first`,
+`out/bench-first-frame.jsonl`). The three over 1.5 times the median ran under 42-78 % load
+from other processes, their last thread late (3.4 ms at worst). Six spinners at normal
+priority make it happen every time: 4.5 → 11.7 ms, the frame drawn by the window's thread
+alone because no worker got a core in time, which is what one thread takes, no worse.
+
+**The sample photo is kept once.** `Image::premultiplied` (round 5) premultiplies an image's
+pixels in place into the window's channel order and keeps no straight copy beside them; the
+other order is made by a swap when wanted, Direct2D uploads it as it is, the PDF writer reads
+`Image::straight_rgba`. The order form's photo uses it: idle 7.36 → 6.91 MB, first frame
+10.32 → 9.86 MB, first render 4.84 → 4.27 ms (the premultiplying moved to building the tree,
+4.45 → 4.82 ms), against c1e48cb alternated (`out/bench-memory.jsonl` rows 85-94).
+
+**The motion window's lost frames are its dearest frames.** It loses 3-7 frames in 860 at
+143 Hz. A trace of every frame (`HYPERPANE_TRACE=present`, 14 runs, 11,886 frames) puts the
+line exactly: a frame is lost when its own work and the next present reach 6.55 ms (all 52
+lost frames), and kept below 6.44 ms (all 11,834 others), since `DwmFlush` returns about
+0.45 ms after the vblank. The message pump (0.39 ms, the present included) and the workers'
+arrival are not the cause. The long frames rasterise in 4.5-7 ms instead of 2.1, at the
+same moments of the animation in every run, or record in 5-15 ms on the window's thread now
+and then. So they are lost to the lab's own cost at its peaks, which is where the speed
+work goes.
 
 **Where the GPU stands after this:** with per-primitive Direct2D issue, a GPU layer costs
 the window's thread more than the banded CPU path does. Measured at 144 Hz: the whole lab
