@@ -75,7 +75,7 @@ if bench:
     ref = allb[18:25]
     if len(ref) == 7:
         summary["startup"]["keystroke_reference"] = {
-            "label": "last steady keystroke runs: eb83762 on a quiet PC, 7 runs (medians of the runs); later runs read bimodal (0.2 or 0.68 ms render on the same binary), cause not found",
+            "label": "keystroke runs of eb83762, 7 runs (medians of the runs), kept as history: they were taken with the cores awake (round 5 found the two speeds are the core's clock: see the top-level keystroke block)",
             "commit": "eb83762",
             "source_rows": "out/bench.jsonl rows 18-24",
             "n": len(ref),
@@ -122,8 +122,12 @@ MEMORY_STORIES = [
     {"label": "round 4, final, 500 lines, after (1a28617)", "rows": [77, 79], "commit": "1a28617"},
     {"label": "round 4, final, with --heap (the heap counted: live blocks at each checkpoint, the heaps' committed and live bytes at idle; times not for quoting)", "rows": [80, 81], "commit": "1a28617"},
     {"label": "round 4, final, with --heap at 500 lines", "rows": [82, 83], "commit": "1a28617"},
+    {"label": "round 5, C2, before: c1e48cb (main after round 4), interleaved with the next rows (--pauses 0)", "rows": [84, 86, 88, 90, 92], "commit": "c1e48cb"},
+    {"label": "round 5, C2, after (153201a): the sample photo kept once, premultiplied (Image::premultiplied): idle 7.36 -> 6.91 MB; the premultiplying moved from the first frame to the tree", "rows": [85, 87, 89, 91, 93], "commit": "153201a"},
+    {"label": "round 5, C2, before: c31931b (round 5 before C2), interleaved with the next rows", "rows": [94, 96, 98, 100, 102], "commit": "c31931b"},
+    {"label": "round 5, C2, after (153201a), interleaved with c31931b", "rows": [95, 97, 99, 101, 103], "commit": "153201a"},
 ]
-MEMORY_KEYS = ["nodes", "mem_main_private_mb", "mem_fonts_private_mb", "mem_tree_private_mb", "mem_first_frame_private_mb", "idle_private_mb", "idle_caret_private_mb", "mem_tree_heap_mb", "mem_first_frame_heap_mb", "mem_first_frame_heap_peak_mb", "idle_heap_mb", "idle_heaps_committed_mb", "idle_heaps_busy_mb", "idle_private_outside_heaps_mb", "mem_run_dib_private_mb", "threads", "threads_peak", "workers_spawned", "idle_workers_live", "tree_built_ms", "first_frame_ms", "run_first_render_ms", "first_render_ms", "repaint_1366x768_median_ms", "repaint_1920x1080_median_ms", "repaint_3840x2160_200pct_median_ms", "window_repaint_median_ms", "window_repaint_threads", "key_to_present_median_ms", "key_render_median_ms", "load_pct"]
+MEMORY_KEYS = ["key_clock_ghz_median", "nodes", "mem_main_private_mb", "mem_fonts_private_mb", "mem_tree_private_mb", "mem_first_frame_private_mb", "idle_private_mb", "idle_caret_private_mb", "mem_tree_heap_mb", "mem_first_frame_heap_mb", "mem_first_frame_heap_peak_mb", "idle_heap_mb", "idle_heaps_committed_mb", "idle_heaps_busy_mb", "idle_private_outside_heaps_mb", "mem_run_dib_private_mb", "threads", "threads_peak", "workers_spawned", "idle_workers_live", "tree_built_ms", "first_frame_ms", "run_first_render_ms", "first_render_ms", "repaint_1366x768_median_ms", "repaint_1920x1080_median_ms", "repaint_3840x2160_200pct_median_ms", "window_repaint_median_ms", "window_repaint_threads", "key_to_present_median_ms", "key_render_median_ms", "load_pct"]
 # What a node costs: the difference between the form at 500 lines and at 24, per node added,
 # from rows taken together (each entry: label, rows at 24 lines, rows at 500 lines).
 PER_NODE = [
@@ -188,6 +192,10 @@ STORIES["ledger"] = [
     {"label": "the first round-4 policy (a2fd274), then the second pass, interleaved", "rows": [26, 27, 28, 29, 30, 31], "commit": "a2fd274, 264e496"},
     {"label": "round 4, final, before: main (c6137a5), interleaved with the next rows", "rows": [32, 34, 36], "commit": "c6137a5"},
     {"label": "round 4, final, after (1a28617): idle_private_mb is the ledger left alone (the raster threads gone idle_after_ms later, the window's idle trimming done)", "rows": [33, 35, 37], "commit": "1a28617"},
+    {"label": "round 5, A2: a wheel step after 3 s still with every worker gone (wheel_after_pause_*), on a quiet PC (the cores idle down to 0.8 GHz)", "rows": [38, 40, 42, 44], "commit": "49c43e4"},
+    {"label": "round 5, A2: the same with one core spinning at idle priority (the cores awake), interleaved with the rows above: 1.57 ms after a pause against 0.88 warm", "rows": [39, 41, 43, 45], "commit": "49c43e4"},
+    {"label": "round 5, A2: on one thread (HYPERPANE_SLICE_MS=1000), quiet PC then cores awake, interleaved: 1.62 ms after a pause against 1.31 warm", "rows": [46, 47, 48, 49], "commit": "49c43e4"},
+    {"label": "round 5, C3: where the idle memory is (idle_heaps_*, idle_private_outside_heaps_mb, allocations of 256 KB or more), a million rows then 1,000 rows", "rows": [50, 51, 52, 53], "commit": "b3a99bc"},
 ]
 STORIES["mail"] = [
     {"label": "the mail sample's first rows: the first round-4 policy, its full repaint as the window draws it on one thread", "rows": [0, 1, 2, 3], "commit": "7daecda"},
@@ -217,6 +225,11 @@ STORIES["motion_window"] = [
     {"label": "the first round-4 policy (a2fd274), then the second pass, interleaved", "rows": [33, 34, 35, 36, 37, 38], "commit": "a2fd274, 264e496"},
     {"label": "round 4, final, before: main (c6137a5), interleaved with the next rows", "rows": [39, 41, 43, 45, 47], "commit": "c6137a5"},
     {"label": "round 4, final, after (1a28617): the idle timer set once, not by every frame", "rows": [40, 42, 44, 46, 48], "commit": "1a28617"},
+    {"label": "round 5, B1: c1e48cb, interleaved with the next rows (traced)", "rows": [49, 51, 53, 55], "commit": "c1e48cb"},
+    {"label": "round 5, B1: 19692e4 with HYPERPANE_TRACE=present (out/present-trace/19692e4): the trace costs nothing measurable", "rows": [50, 52, 54, 56], "commit": "19692e4"},
+    {"label": "round 5, B1: c31931b traced with each frame's banded render (out/present-trace/c31931b): a frame is lost when its work and the next present reach 6.55 ms", "rows": [57, 58, 59, 60, 61, 62], "commit": "c31931b"},
+    {"label": "round 5, B1: six raster threads, interleaved with the next rows", "rows": [63, 65, 67, 69], "commit": "c31931b"},
+    {"label": "round 5, B1: five raster threads (HYPERPANE_THREADS=5): 3.0 frames lost a run against 4.75, render +0.15 ms; not adopted", "rows": [64, 66, 68, 70], "commit": "c31931b"},
 ]
 SETUP_KEYS = {"ledger": "rows", "dashboard": "window"}
 demos = {}
@@ -246,13 +259,63 @@ for name, file, note in [
         demos[name] = with_source(d, "out/" + file, note)
 summary["demos"] = demos
 
+# Round 5: the keystroke's two speeds (A3), the key after a pause (A2), and the first frame (A1).
+KEY_KEYS = ["key_to_present_median_ms", "key_to_present_p95_ms", "key_render_median_ms", "key_queue_median_ms", "key_clock_ghz_median", "key_after_pause_to_present_median_ms", "key_after_pause_render_median_ms", "key_after_pause_clock_ghz_median", "idle_private_mb", "load_pct"]
+kr = rows("bench-keys.jsonl")
+if kr:
+    stories = []
+    for label, idx, commit in [
+        ("a quiet PC on the balanced power plan: the core idles down to 0.8 GHz between keys 30 ms apart", [0, 2, 4, 6, 8], "49c43e4"),
+        ("the cores awake: one process spinning on one core at idle priority (interleave.ps1 -BusyB), alternated with the rows above", [1, 3, 5, 7, 9], "49c43e4"),
+    ]:
+        part = [kr[i] for i in idx if i < len(kr)]
+        stories.append({"label": label, "rows": idx, "commit": commit, "n": len(part), "medians": {k: median_of(part, k) for k in KEY_KEYS}})
+    q, a = stories[0]["medians"], stories[1]["medians"]
+    summary["keystroke"] = with_source({
+        "headline": {
+            "quiet_pc_key_to_present_ms": q["key_to_present_median_ms"], "quiet_pc_render_ms": q["key_render_median_ms"], "quiet_pc_clock_ghz": q["key_clock_ghz_median"],
+            "cores_awake_key_to_present_ms": a["key_to_present_median_ms"], "cores_awake_render_ms": a["key_render_median_ms"], "cores_awake_clock_ghz": a["key_clock_ghz_median"],
+            "say": "a keystroke in the order form reaches the screen in about 2.1 ms on a quiet PC (the core at 0.8 GHz when the key comes) and 0.6 ms with the cores awake",
+        },
+        "stories": stories, "rows": [with_hz(r) for r in kr],
+    }, "out/bench-keys.jsonl", "hyperpane-bench (49c43e4), 60 keys 30 ms apart and 10 keys each after 3 s, alternated; key_clock_ghz_* is the core's clock just before each key")
+ff = rows("bench-first-frame.jsonl")
+if ff:
+    def ff_story(label, idx, commit):
+        part = [ff[i] for i in idx if i < len(ff)]
+        v = [r["first_render_ms"] for r in part]
+        return {"label": label, "rows": f"{idx[0]}-{idx[-1]}" if len(idx) > 12 else idx, "commit": commit, "n": len(part), "first_render_median_ms": median_of(part, "first_render_ms"),
+                "first_render_max_ms": max(v) if v else None, "over_8_ms": sum(1 for x in v if x > 8.0),
+                "first_last_thread_in_median_ms": median_of(part, "first_last_thread_in_ms"), "first_threads_drew_median": median_of(part, "first_threads_drew"), "load_pct_median": median_of(part, "load_pct")}
+    summary["first_frame"] = with_source({"stories": [
+        ff_story("main (c6137a5), 40 runs alternated with c1e48cb", list(range(0, 80, 2)), "c6137a5"),
+        ff_story("c1e48cb (main after round 4), 40 runs alternated with c6137a5", list(range(1, 80, 2)), "c1e48cb"),
+        ff_story("c1e48cb, six fresh copies of the exe (a new hash each: the virus scanner's first look)", list(range(80, 92, 2)), "c1e48cb"),
+        ff_story("c1e48cb warm, alternated with the fresh copies", list(range(81, 92, 2)), "c1e48cb"),
+        ff_story("49c43e4 --first: the first frame alone, 200 runs", list(range(92, 292)), "49c43e4"),
+        ff_story("49c43e4 --first, quiet, alternated with the next rows", list(range(292, 322, 2)), "49c43e4"),
+        ff_story("49c43e4 --first with six spinners at normal priority: the workers get no core, the window's thread draws the frame alone", list(range(293, 322, 2)), "49c43e4"),
+    ]}, "out/bench-first-frame.jsonl", "round 5, A1: a slow first frame is other processes' load at that moment")
+
 # A/B pairs (out/ab/README.md).
-ab_keys = ["first_frame_ms", "first_render_ms", "run_first_render_ms", "idle_private_mb", "exe_mb", "key_to_present_median_ms", "key_render_median_ms", "repaint_1366x768_median_ms"]
+ab_keys = ["first_frame_ms", "first_render_ms", "run_first_render_ms", "idle_private_mb", "exe_mb", "key_to_present_median_ms", "key_render_median_ms", "repaint_1366x768_median_ms", "mem_first_frame_private_mb", "first_raster_ms", "1366x768_frame_median_ms", "1920x1080_frame_median_ms", "3840x2160_200pct_frame_median_ms"]
 ab = {}
 for f in sorted(os.listdir(os.path.join(OUT, "ab"))) if os.path.isdir(os.path.join(OUT, "ab")) else []:
     if f.endswith(".jsonl"):
         rs = rows(os.path.join("ab", f))
-        ab[f[:-6]] = with_source({k: median_of(rs, k) for k in ab_keys} | {"runs": len(rs)}, "out/ab/" + f)
+        # A file holding both sides of a pair (round 5 on) is split by label, else by commit.
+        sides = {}
+        if f.startswith(("b2-", "c1-")):
+            for key in ("label", "commit"):
+                if len({r.get(key) for r in rs}) > 1:
+                    for r in rs:
+                        sides.setdefault(str(r.get(key)), []).append(r)
+                    break
+        med = lambda part: {k: v for k in ab_keys if (v := median_of(part, k)) is not None} | {"runs": len(part)}
+        if sides:
+            ab[f[:-6]] = with_source({"sides": {k: med(v) for k, v in sides.items()}}, "out/ab/" + f)
+        else:
+            ab[f[:-6]] = with_source({k: median_of(rs, k) for k in ab_keys[:8]} | {"runs": len(rs)}, "out/ab/" + f)
 summary["ab"] = with_source({"pairs": ab}, "out/ab/README.md", "compare within a pair only")
 
 # The GPU: what a device costs before it draws (probes/gpu-cost) and the device manager.
