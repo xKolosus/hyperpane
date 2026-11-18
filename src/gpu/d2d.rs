@@ -452,6 +452,9 @@ impl Canvas for D2dCanvas<'_> {
         if image.width == 0 || image.height == 0 {
             return;
         }
+        // An image kept once (`Image::premultiplied`) has only its premultiplied BGRA copy,
+        // which is what Direct2D wants.
+        let kept = if image.rgba.is_empty() { crate::skia::image_pixmap(image, true) } else { None };
         // The bitmap is kept with the image, per device: uploaded once, not per draw.
         let mut slot = image.backend.borrow_mut();
         let cache = slot.get_or_insert_with(|| Box::new(ImageBackend::default())).downcast_mut::<ImageBackend>();
@@ -459,10 +462,16 @@ impl Canvas for D2dCanvas<'_> {
         let fresh = cache.gpu.as_ref().and_then(|g| g.downcast_ref::<(usize, ID2D1Bitmap1)>()).is_some_and(|(d, _)| *d == self.device);
         if !fresh {
             // Premultiplied BGRA, as Direct2D wants.
-            let px: Vec<u8> = image.rgba.chunks_exact(4).flat_map(|s| {
-                let a = s[3] as u32;
-                [(s[2] as u32 * a / 255) as u8, (s[1] as u32 * a / 255) as u8, (s[0] as u32 * a / 255) as u8, s[3]]
-            }).collect();
+            let px: Vec<u8> = match &kept {
+                Some(pm) => pm.data().to_vec(),
+                None => image.rgba.chunks_exact(4).flat_map(|s| {
+                    let a = s[3] as u32;
+                    [(s[2] as u32 * a / 255) as u8, (s[1] as u32 * a / 255) as u8, (s[0] as u32 * a / 255) as u8, s[3]]
+                }).collect(),
+            };
+            if px.len() < (image.width * image.height * 4) as usize {
+                return;
+            }
             let props = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: D2D1_BITMAP_OPTIONS_NONE, colorContext: std::mem::ManuallyDrop::new(None) };
             let Ok(bm) = (unsafe { self.dc.CreateBitmap(D2D_SIZE_U { width: image.width, height: image.height }, Some(px.as_ptr() as *const _), image.width * 4, &props) }) else { return };
             cache.gpu = Some(Box::new((self.device, bm)));

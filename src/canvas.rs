@@ -245,6 +245,28 @@ impl Image {
     pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Image {
         Image { width, height, rgba, png: None, backend: RefCell::new(None) }
     }
+
+    /// An image kept once: `rgba` (straight RGBA, `width * height * 4` bytes) is
+    /// premultiplied in place into the copy the CPU renderer draws from, in the window's
+    /// channel order, and the image's own `rgba` is left empty. [`Image::new`] keeps both,
+    /// the straight pixels and (from the first draw) the premultiplied ones. For an image
+    /// that is only drawn; [`Image::straight_rgba`] gives the straight pixels back (the PDF
+    /// writer and the GPU canvas use it).
+    pub fn premultiplied(width: u32, height: u32, rgba: Vec<u8>) -> Image {
+        match crate::skia::premultiplied_backend(width, height, rgba) {
+            Ok(b) => Image { width, height, rgba: Vec::new(), png: None, backend: RefCell::new(Some(b)) },
+            Err(rgba) => Image::new(width, height, rgba),
+        }
+    }
+
+    /// The straight RGBA pixels: `rgba`, or for an image made by [`Image::premultiplied`]
+    /// the premultiplied copy turned back (exact where opaque).
+    pub fn straight_rgba(&self) -> std::borrow::Cow<'_, [u8]> {
+        if !self.rgba.is_empty() || self.width == 0 || self.height == 0 {
+            return std::borrow::Cow::Borrowed(&self.rgba);
+        }
+        std::borrow::Cow::Owned(crate::skia::straight_from_backend(self).unwrap_or_default())
+    }
 }
 
 /// Everything a widget may do to draw. Coordinates are logical pixels in the current

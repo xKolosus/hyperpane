@@ -143,7 +143,7 @@ impl Canvas for PdfCanvas<'_, '_> {
     fn draw_image(&mut self, image: &Image, dest: Rect) {
         let img = match &image.png {
             Some(png) => krilla::image::Image::from_png(png.clone().into(), true).ok(),
-            None => Some(krilla::image::Image::from_rgba8(image.rgba.clone(), image.width, image.height)),
+            None => Some(krilla::image::Image::from_rgba8(image.straight_rgba().into_owned(), image.width, image.height)),
         };
         let (Some(img), Some(size)) = (img, Size::from_wh(dest.w, dest.h)) else { return };
         self.surface.push_transform(&krilla::geom::Transform::from_translate(dest.x, dest.y));

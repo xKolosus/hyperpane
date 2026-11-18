@@ -576,6 +576,20 @@ pub(crate) fn image_pixmap(image: &Image, swap: bool) -> Option<Arc<sk::Pixmap>>
         if *s == swap {
             return Some(pm.clone());
         }
+        if image.rgba.is_empty() {
+            // Kept once (`Image::premultiplied`), wanted in the other channel order: the
+            // same pixels with red and blue exchanged, in its place.
+            let mut other = (**pm).clone();
+            for p in other.data_mut().chunks_exact_mut(4) {
+                p.swap(0, 2);
+            }
+            let other = Arc::new(other);
+            cache.cpu = Some((swap, other.clone()));
+            return Some(other);
+        }
+    }
+    if image.rgba.len() < (image.width * image.height * 4) as usize {
+        return None;
     }
     let mut pm = sk::Pixmap::new(image.width, image.height)?;
     for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(image.rgba.chunks_exact(4)) {
@@ -586,6 +600,41 @@ pub(crate) fn image_pixmap(image: &Image, swap: bool) -> Option<Arc<sk::Pixmap>>
     let pm = Arc::new(pm);
     cache.cpu = Some((swap, pm.clone()));
     Some(pm)
+}
+
+/// [`Image::premultiplied`]'s backend: `rgba` premultiplied in place (the same arithmetic as
+/// [`image_pixmap`]) into the window's channel order. The pixels back when they do not fit.
+pub(crate) fn premultiplied_backend(width: u32, height: u32, mut rgba: Vec<u8>) -> Result<Box<dyn std::any::Any>, Vec<u8>> {
+    let Some(size) = sk::IntSize::from_wh(width, height) else { return Err(rgba) };
+    if rgba.len() != (width as usize) * (height as usize) * 4 {
+        return Err(rgba);
+    }
+    for p in rgba.chunks_exact_mut(4) {
+        let a = p[3] as u32;
+        let (r, g, b) = ((p[0] as u32 * a / 255) as u8, (p[1] as u32 * a / 255) as u8, (p[2] as u32 * a / 255) as u8);
+        p[0] = b;
+        p[1] = g;
+        p[2] = r;
+    }
+    let pm = sk::Pixmap::from_vec(rgba, size).expect("sized above");
+    Ok(Box::new(ImageBackend { cpu: Some((true, Arc::new(pm))), gpu: None }))
+}
+
+/// The straight RGBA pixels of an image kept premultiplied (`Image::straight_rgba`).
+pub(crate) fn straight_from_backend(image: &Image) -> Option<Vec<u8>> {
+    let slot = image.backend.borrow();
+    let (swap, pm) = slot.as_ref()?.downcast_ref::<ImageBackend>()?.cpu.as_ref()?;
+    Some(
+        pm.data()
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let a = p[3] as u32;
+                let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a / 2) / a).min(255) as u8 };
+                let (r, b) = if *swap { (p[2], p[0]) } else { (p[0], p[2]) };
+                [un(r), un(p[1]), un(b), p[3]]
+            })
+            .collect(),
+    )
 }
 
 /// Drops every cached picture (memory, or after a theme change the keys do not cover).
@@ -1782,6 +1831,37 @@ mod tests {
         let mut pm = sk::Pixmap::new(w, h).unwrap();
         pm.fill(sk::Color::from_rgba8(20, 30, 40, 255));
         pm
+    }
+
+    /// An image kept once draws the same pixels as one kept twice, in either channel order,
+    /// gives its straight pixels back exactly where opaque, and holds no straight copy.
+    #[test]
+    fn an_image_kept_premultiplied_draws_the_same_pixels() {
+        let (w, h) = (37u32, 23u32);
+        let rgba: Vec<u8> = (0..w * h).flat_map(|i| {
+            let a = if i % 5 == 0 { 255 } else { (i * 7 % 256) as u8 };
+            [(i * 3 % 256) as u8, (i * 11 % 256) as u8, (i * 17 % 256) as u8, a]
+        }).collect();
+        let twice = Image::new(w, h, rgba.clone());
+        let once = Image::premultiplied(w, h, rgba.clone());
+        assert!(once.rgba.is_empty());
+        for swap in [true, false, true] {
+            let draw = |img: &Image| {
+                let mut pm = canvas_pixmap(80, 60);
+                let mut c = SkiaCanvas::new(pm.as_mut(), Transform::scale(1.5, 1.5), swap);
+                c.draw_image(img, Rect::new(3.0, 2.0, w as f32, h as f32));
+                pm
+            };
+            assert_eq!(draw(&twice).data(), draw(&once).data(), "swap {swap}");
+        }
+        let back = once.straight_rgba();
+        for (p, q) in rgba.chunks_exact(4).zip(back.chunks_exact(4)) {
+            if p[3] == 255 {
+                assert_eq!(p, q);
+            } else {
+                assert_eq!(p[3], q[3]);
+            }
+        }
     }
 
     fn max_diff(a: &sk::Pixmap, b: &sk::Pixmap) -> (u8, usize) {
