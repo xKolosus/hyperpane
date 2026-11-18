@@ -1477,6 +1477,38 @@ fn learn_cost(ui: &Ui, area: u64, raster_ns: f64) {
     ui.raster_cost.set(if now >= old { now } else { 0.5 * old + 0.5 * now });
 }
 
+/// What the last banded frame ([`render_rects`] over [`PARALLEL_MIN_PX`]) cost, for the
+/// benches: always kept (a few stores a frame), read with [`last_banded_frame`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BandedFrame {
+    /// Device pixels repainted.
+    pub pixels: u64,
+    /// Threads the frame was given, the caller included.
+    pub threads: usize,
+    /// Threads that drew at least one of its jobs (fewer when a worker arrived after the
+    /// others had taken every job).
+    pub threads_drew: usize,
+    /// Recording the paint commands, on the calling thread.
+    pub record_ms: f32,
+    /// From the recording's end to the last job done.
+    pub raster_ms: f32,
+    /// When the last thread that drew started its first job, from the recording's end: how
+    /// long the frame waited for its threads (workers started afresh arrive late).
+    pub last_thread_in_ms: f32,
+}
+
+static LAST_BANDED: std::sync::Mutex<BandedFrame> = std::sync::Mutex::new(BandedFrame { pixels: 0, threads: 0, threads_drew: 0, record_ms: 0.0, raster_ms: 0.0, last_thread_in_ms: 0.0 });
+static BANDED_FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+thread_local! {
+    /// The banded frame this thread last drew a job of, to count each thread's first job once.
+    static DREW_FRAME: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The last banded frame's figures (all zero before the first one).
+pub fn last_banded_frame() -> BandedFrame {
+    *LAST_BANDED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Paints several device rectangles of a `w`×`h` target, each as [`render_rect`] would, but
 /// large damage is recorded once per rectangle ([`crate::record`]) and rasterised in bands on
 /// as many threads as make it quicker ([`crate::pool`], [`THREAD_SLICE_MS`]): the pixels
@@ -1589,9 +1621,17 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     let out = Arc::new(Target(target.as_mut_ptr(), target.len()));
     let (jobs, paths) = (Arc::new(band_jobs), Arc::new(path_jobs));
     let (recs, ras, tms, jobs_, paths_, jtr, rns) = (recordings.clone(), rasters.clone(), times.clone(), jobs.clone(), paths.clone(), jobs_trace.clone(), raster_ns.clone());
+    // Each thread's first job of this frame: how many drew, and when the last one came in.
+    let frame_no = BANDED_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let arrivals = Arc::new((std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicU64::new(0)));
+    let arr = arrivals.clone();
     crate::pool::on_idle(trim_raster_thread);
     crate::pool::run_on(threads, n_paths + jobs.len(), move |i| {
         let t0 = Instant::now();
+        if DREW_FRAME.with(|d| d.replace(frame_no)) != frame_no {
+            arr.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            arr.1.fetch_max(t0.saturating_duration_since(t_recorded).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+        }
         let glyphs0 = glyph_make_ns();
         let mut waited = 0.0f32;
         let (jobs, paths) = (&jobs_, &paths_);
@@ -1661,6 +1701,17 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     // The time waited for whole paths is thread time too, but not work: a wider frame
     // would wait as much. Close enough for sizing; the trace shows the waiting apart.
     learn_cost(ui, area, raster_ns.load(std::sync::atomic::Ordering::Relaxed) as f64);
+    {
+        let ms = |a: Instant, b: Instant| (b - a).as_secs_f32() * 1000.0;
+        *LAST_BANDED.lock().unwrap_or_else(|e| e.into_inner()) = BandedFrame {
+            pixels: area,
+            threads,
+            threads_drew: arrivals.0.load(std::sync::atomic::Ordering::Relaxed),
+            record_ms: ms(t_start, t_recorded),
+            raster_ms: ms(t_recorded, Instant::now()),
+            last_thread_in_ms: arrivals.1.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1.0e6,
+        };
+    }
     if trace {
         let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
         eprintln!("render_rects: {area} px, {n_ops} ops, {n_paths} whole paths, {n_bands} bands on {threads} of {max_threads} threads (cost {:.1} ns/px): record {:.2} ms, raster {:.2} ms", ui.raster_cost.get(), ms(t_start, t_recorded), ms(t_recorded, Instant::now()));

@@ -4,7 +4,10 @@
 //! one JSON line to `out/ledger.jsonl`: building the screen, nodes, memory, a full repaint,
 //! scrolling (wheel steps and Page Down: layout + repainting the damage), jumping to the
 //! end, filtering and sorting; then the memory once left alone (`idle_private_mb`: the
-//! raster threads gone, `idle_after_ms` later, and the idle trimming a window does); and,
+//! raster threads gone, `idle_after_ms` later, and the idle trimming a window does); a wheel
+//! step after a pause, `--pauses N` times (default 10, 0 to skip: 3 s still and the raster
+//! threads gone, `wheel_after_pause_*`, with when its last thread came in against a warm
+//! step's, `wheel_last_thread_in_median_ms`); and,
 //! like every bench row, the machine's other load, the raster threads and the display's
 //! refresh rate.
 #![windows_subsystem = "windows"]
@@ -62,7 +65,7 @@ fn frame(ui: &mut Ui, pm: &mut tiny_skia::Pixmap) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
 
-fn bench(n: u32) {
+fn bench(n: u32, pauses: usize) {
     let load = screen::Load::start();
     let mem0 = private_mb();
     let t = Instant::now();
@@ -73,9 +76,12 @@ fn bench(n: u32) {
     ui.layout();
     ui.take_damage();
     let r = ui.nodes[ids.list].rect;
+    let mut wheel_in = Vec::new();
     let wheel: Vec<f64> = (0..60).map(|_| {
         ui.wheel(r.x + 50.0, r.y + 50.0, -1.0);
-        frame(&mut ui, &mut pm)
+        let ms = frame(&mut ui, &mut pm);
+        wheel_in.push(hyperpane::skia::last_banded_frame().last_thread_in_ms as f64);
+        ms
     }).collect();
     ui.focus(Some(ids.list), true);
     let pages: Vec<f64> = (0..30).map(|_| {
@@ -123,9 +129,36 @@ fn bench(n: u32) {
     ui.shrink();
     hyperpane::skia::trim_caller_thread();
     let mem_idle = private_mb();
+    // A wheel step after a pause, `pauses` times: 3 s still and the raster threads gone
+    // (as after the user reads a page), so the step starts its workers afresh.
+    let (mut paused, mut paused_in, mut paused_drew) = (Vec::new(), Vec::new(), Vec::new());
+    for _ in 0..pauses {
+        let t = Instant::now();
+        while (t.elapsed().as_secs_f64() < 3.0 || hyperpane::pool::live() > 0) && t.elapsed().as_secs() < 15 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        ui.wheel(r.x + 50.0, r.y + 50.0, -1.0);
+        paused.push(frame(&mut ui, &mut pm));
+        let b = hyperpane::skia::last_banded_frame();
+        paused_in.push(b.last_thread_in_ms as f64);
+        paused_drew.push(b.threads_drew as f64);
+    }
+    let pause_fields = if paused.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\"wheel_after_pause_median_ms\":{:.3},\"wheel_after_pause_max_ms\":{:.3},\"wheel_after_pause_n\":{},\"wheel_after_pause_last_thread_in_median_ms\":{:.3},\"wheel_after_pause_threads_drew_median\":{},\"wheel_last_thread_in_median_ms\":{:.3},",
+            median(paused.clone()),
+            paused.iter().cloned().fold(0.0, f64::max),
+            paused.len(),
+            median(paused_in),
+            median(paused_drew),
+            median(wheel_in)
+        )
+    };
     let commit = env!("HYPERPANE_COMMIT");
     let line = format!(
-        "{{\"bench\":\"hyperpane-ledger 1\",\"commit\":\"{commit}\",\"rows\":{n},\"build_ms\":{build_ms:.2},\"nodes\":{nodes},\"private_mb_after_build\":{:.1},\"private_mb_grown\":{:.1},\"full_repaint_ms\":{full_ms:.2},\"wheel_frame_median_ms\":{:.3},\"wheel_frame_max_ms\":{:.3},\"page_down_frame_median_ms\":{:.3},\"end_jump_ms\":{end_ms:.2},\"filter_keystroke_median_ms\":{:.2},\"filter_shown\":{shown},\"sort_by_amount_ms\":{sort_ms:.1},\"idle_private_mb\":{mem_idle:.2},\"idle_after_ms\":{idle_after_ms:.0},\"threads_peak\":{},\"workers_spawned\":{},{}}}",
+        "{{\"bench\":\"hyperpane-ledger 1\",\"commit\":\"{commit}\",\"rows\":{n},\"build_ms\":{build_ms:.2},\"nodes\":{nodes},\"private_mb_after_build\":{:.1},\"private_mb_grown\":{:.1},\"full_repaint_ms\":{full_ms:.2},\"wheel_frame_median_ms\":{:.3},\"wheel_frame_max_ms\":{:.3},\"page_down_frame_median_ms\":{:.3},\"end_jump_ms\":{end_ms:.2},\"filter_keystroke_median_ms\":{:.2},\"filter_shown\":{shown},\"sort_by_amount_ms\":{sort_ms:.1},\"idle_private_mb\":{mem_idle:.2},\"idle_after_ms\":{idle_after_ms:.0},\"threads_peak\":{},\"workers_spawned\":{},{pause_fields}{}}}",
         mem_scrolled, mem_scrolled - mem0, median(wheel.clone()), wheel.iter().cloned().fold(0.0, f64::max), median(pages), median(filter_ms), hyperpane::pool::peak_threads(), hyperpane::pool::spawned(), load.fields()
     );
     let _ = std::fs::create_dir_all("out");
@@ -139,7 +172,8 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let n: u32 = args.iter().position(|a| a == "--rows").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(100_000);
     if args.iter().any(|a| a == "--bench") {
-        bench(n);
+        let pauses = args.iter().position(|a| a == "--pauses").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(10);
+        bench(n, pauses);
         return;
     }
     let dark = args.iter().any(|a| a == "--dark");

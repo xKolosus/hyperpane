@@ -10,6 +10,9 @@
 # Environment for one side only: -EnvA @{HYPERPANE_THREADS="1"} (-EnvB likewise).
 # -StderrDir DIR keeps each run's stderr (a trace: HYPERPANE_TRACE) in DIR\NNN-label.txt,
 # numbered in the order run, so a slow row can be matched with its trace.
+# -BusyA / -BusyB keep one core spinning at idle priority (another process) during that
+# side's runs: on a balanced power plan the cores then stay at full clock between frames,
+# which is how the keystroke's two speeds were told apart (docs/wiki/cpu-and-gpu.md).
 param(
     [Parameter(Mandatory = $true)][string]$A,
     [Parameter(Mandatory = $true)][string]$B,
@@ -22,7 +25,9 @@ param(
     [hashtable]$EnvA = @{},
     [hashtable]$EnvB = @{},
     [int]$PauseMs = 500,
-    [string]$StderrDir = ""
+    [string]$StderrDir = "",
+    [switch]$BusyA,
+    [switch]$BusyB
 )
 $ErrorActionPreference = "Stop"
 # Everything relative to the repository root, whatever the shell's directory: the demos
@@ -44,12 +49,18 @@ function Load-Pct {
     (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
 }
 
-function Run-One([string]$exe, [string]$label, [hashtable]$extra) {
+function Run-One([string]$exe, [string]$label, [hashtable]$extra, [bool]$busy) {
     $list = @($RunArgs)
     if (-not $NoLabel) { $list += @("--label", $label) }
     $saved = @{}
     foreach ($k in $extra.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $extra[$k]) }
+    $spin = $null
     try {
+        if ($busy) {
+            $spin = Start-Process -FilePath "powershell" -ArgumentList "-NoProfile", "-Command", "while (`$true) { }" -WindowStyle Hidden -PassThru
+            $spin.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::Idle
+            Start-Sleep -Milliseconds 500
+        }
         $load = Load-Pct
         Write-Host ("  {0,-6} load {1,3}%  {2}" -f $label, $load, (Split-Path -Leaf $exe))
         $t = Get-Date
@@ -67,6 +78,7 @@ function Run-One([string]$exe, [string]$label, [hashtable]$extra) {
         Write-Host ("         {0:n1} s, exit {1}" -f ((Get-Date) - $t).TotalSeconds, $p.ExitCode)
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+        if ($spin) { Stop-Process -Id $spin.Id -Force -ErrorAction SilentlyContinue }
     }
     Start-Sleep -Milliseconds $PauseMs
 }
@@ -80,6 +92,6 @@ $B = (Resolve-Path $B).Path
 for ($i = 1; $i -le $Pairs; $i++) {
     Write-Host "pair $i of $Pairs"
     Wait-Quiet
-    Run-One $A $LabelA $EnvA
-    Run-One $B $LabelB $EnvB
+    Run-One $A $LabelA $EnvA $BusyA.IsPresent
+    Run-One $B $LabelB $EnvB $BusyB.IsPresent
 }
