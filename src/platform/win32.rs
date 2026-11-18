@@ -812,12 +812,16 @@ pub fn system_settings() -> SystemSettings {
 
 /// `HYPERPANE_TRACE=present`: per frame of the clock, when draining the messages (the last
 /// frame's present) began and ended, when `DwmFlush` returned, when the frame was rendered,
-/// and the compositor's counters then (refreshes, frames composed, frames it missed). Written
+/// and the compositor's counters then (refreshes, frames composed, frames it missed), and the
+/// frame's banded render (recording, rasterising, threads, the last one's arrival). Written
 /// to stderr at exit as CSV, milliseconds from the first frame.
 #[derive(Default)]
 struct PresentTrace {
     origin: Option<Instant>,
     rows: Vec<(f64, f64, f64, f64, u64, u64, u64)>,
+    /// The frame's banded render, when it had one (`skia::last_banded_frame`, read after
+    /// the frame: the same figures twice means no banded render this frame).
+    banded: Vec<crate::skia::BandedFrame>,
 }
 
 impl PresentTrace {
@@ -828,13 +832,14 @@ impl PresentTrace {
         info.cbSize = std::mem::size_of::<DWM_TIMING_INFO>() as u32;
         unsafe { DwmGetCompositionTimingInfo(std::ptr::null_mut(), &mut info) };
         self.rows.push((ms(drain), ms(drained), ms(flushed), ms(rendered), info.cRefresh, info.cFrame, info.cFramesMissed));
+        self.banded.push(crate::skia::last_banded_frame());
     }
 
     fn write(&self) {
         use std::io::Write as _;
-        let mut s = String::from("drain_ms,drained_ms,flushed_ms,rendered_ms,dwm_refresh,dwm_frame,dwm_frames_missed\n");
-        for r in &self.rows {
-            s.push_str(&format!("{:.3},{:.3},{:.3},{:.3},{},{},{}\n", r.0, r.1, r.2, r.3, r.4, r.5, r.6));
+        let mut s = String::from("drain_ms,drained_ms,flushed_ms,rendered_ms,dwm_refresh,dwm_frame,dwm_frames_missed,record_ms,raster_ms,threads,threads_drew,last_thread_in_ms\n");
+        for (r, b) in self.rows.iter().zip(&self.banded) {
+            s.push_str(&format!("{:.3},{:.3},{:.3},{:.3},{},{},{},{:.3},{:.3},{},{},{:.3}\n", r.0, r.1, r.2, r.3, r.4, r.5, r.6, b.record_ms, b.raster_ms, b.threads, b.threads_drew, b.last_thread_in_ms));
         }
         let _ = std::io::stderr().write_all(s.as_bytes());
     }
