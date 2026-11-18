@@ -3,6 +3,7 @@ name = "hyperpane"
 description = "A light retained UI toolkit: drawn on the CPU (tiny-skia) with room for GPU layers, rustybuzz text, a small widget set, the same Canvas for screen and PDF. Win32 first."
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [features]

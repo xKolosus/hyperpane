@@ -55,3 +55,13 @@ powershell -File probes\gpu-cost\run.ps1      # what a GPU device or Media Found
   `--bench 10` writes per-frame costs to `out/dashboard.jsonl`.
 
 What comes next and what it costs: `docs/roadmap.md`.
+
+## Licence
+
+Hyperpane is licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT), at your option. The grant applies from when the repository is
+published with these files.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion
+in Hyperpane by you, as defined in the Apache-2.0 license, shall be dual licensed as above,
+without any additional terms or conditions.

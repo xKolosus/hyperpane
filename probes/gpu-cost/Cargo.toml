@@ -3,6 +3,7 @@ name = "gpu-cost"
 description = "Measures what a GPU device, Direct2D, a swap chain and Media Foundation cost a process at start-up: time and private memory. Not a Hyperpane dependency."
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
 publish = false
 
 # Its own workspace: never part of Hyperpane's build.
