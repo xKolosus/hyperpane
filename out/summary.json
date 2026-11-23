@@ -8,7 +8,7 @@
   "display": "one monitor at 100 %"
  },
  "pending": [
-  "ASUS F555L (Intel HD 5500), the low end: not measured yet"
+  "A 2015 laptop with Intel HD 5500 graphics, the low end: not measured yet"
  ],
  "startup": {
   "source": "out/bench.jsonl.summary.json",

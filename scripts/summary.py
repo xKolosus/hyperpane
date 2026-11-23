@@ -57,7 +57,7 @@ def with_hz(r, at_144=False):
 summary = {
     "generated": datetime.datetime.now().isoformat(timespec="seconds"),
     "machine": {"name": "dev PC", "cpu": "Intel Core i5-8600K (6 cores)", "gpu": "NVIDIA GeForce GTX 1070 Ti", "os": "Windows 10 Pro 19045", "display": "one monitor at 100 %"},
-    "pending": ["ASUS F555L (Intel HD 5500), the low end: not measured yet"],
+    "pending": ["A 2015 laptop with Intel HD 5500 graphics, the low end: not measured yet"],
 }
 
 # Start-up, memory, size, keystrokes and repaints: the order form (hyperpane-bench).
