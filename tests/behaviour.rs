@@ -1127,6 +1127,32 @@ fn an_overlay_can_be_removed_and_its_nodes_reused() {
     assert!(!ui.take_damage().is_empty(), "the window repaints where it was");
 }
 
+/// A confirm dialog sized to its wrapped text: the overlay is as tall as its paragraph at the
+/// width it gets, so the row of buttons under it stays inside (InvoiceApp's confirm dialog lost its
+/// wrapped lines and its last row when the overlay took the unwrapped height).
+#[test]
+fn an_overlay_is_as_tall_as_its_wrapped_text_and_keeps_its_last_row() {
+    use hyperpane::widgets::{Overlay, Paragraph};
+    let f = screen::fonts();
+    let text = "Delete the licence for this client? The invoices made with it stay, but no new ones can be issued until another licence is added.";
+    for (window, width) in [((800.0, 600.0), Len::Px(300.0)), ((260.0, 600.0), Len::Auto)] {
+        let mut ui = Ui::new(screen::theme());
+        ui.size = window;
+        let o = ui.overlay(Overlay::dialog(), Style::new().w(width).pad_all(20.0).gap(12.0));
+        let p = ui.paragraph(o, Paragraph::new(text, f.sans, 14.0, screen::INK), Style::new().w(Len::Fill(1.0)));
+        let row = ui.row(o, Style::new().gap(8.0));
+        let b = ui.button(row, screen::button("Delete", f.sans, 13.0, screen::INK, screen::CHIP), Style::new().size(80.0, 30.0));
+        ui.open(o);
+        ui.layout();
+        let (or, pr, br) = (ui.nodes[o].rect, ui.nodes[p].rect, ui.nodes[b].rect);
+        let line = f.sans.line_height(14.0);
+        assert!(pr.h > 2.5 * line, "{width:?}: the text wraps to at least three lines: {pr:?}");
+        assert!(or.w <= window.0, "{width:?}: within the window: {or:?}");
+        assert!(br.y >= pr.bottom() + 12.0 - 0.5, "{width:?}: the row sits under the whole paragraph: {pr:?} {br:?}");
+        assert!((or.bottom() - (br.bottom() + 20.0)).abs() < 0.5, "{width:?}: the overlay ends one padding under its last row: {or:?} {br:?}");
+    }
+}
+
 
 #[test]
 fn typing_finds_items_in_a_virtual_list_like_a_windows_list() {

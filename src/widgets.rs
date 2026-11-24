@@ -1991,7 +1991,14 @@ impl Ui {
             let (mw, mh) = self.measure(root);
             let st = &self.nodes[root].style;
             let w = if matches!(st.w, Len::Fill(_)) { full.w } else { mw }.min(full.w);
-            let h = if matches!(st.h, Len::Fill(_)) { full.h } else { mh }.min(full.h);
+            // The height at the width it gets: wrapped text (a fixed width, or a window
+            // narrower than the text) is taller than its unwrapped measure, as in `flow`.
+            let h = match st.h {
+                Len::Fill(_) => full.h,
+                Len::Px(_) => mh,
+                Len::Auto => self.height_at(root, w),
+            }
+            .min(full.h);
             let (x, y) = match place {
                 Place::Center => ((full.w - w) / 2.0, (full.h - h) / 2.0),
                 Place::At(x, y) => (x, y),
