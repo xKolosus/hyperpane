@@ -331,8 +331,12 @@ impl Field {
         self.run = shape(self.font, self.size, &self.shown(&self.edit.text.clone()));
         self
     }
+    /// The text as drawn, shaped: kept up to date as the text, caret or pre-edit changes.
+    pub(crate) fn run(&self) -> &TextRun {
+        &self.run
+    }
     /// The text as drawn: itself, or one mask character per character.
-    fn shown(&self, text: &str) -> String {
+    pub(crate) fn shown(&self, text: &str) -> String {
         match self.mask {
             Some(m) => std::iter::repeat_n(m, text.chars().count()).collect(),
             None => text.to_string(),

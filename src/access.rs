@@ -425,10 +425,11 @@ impl Builder<'_> {
                 lines.push((l.run.clone(), content.x, content.y + i as f32 * lh - f.scroll_y, hard));
             }
         } else {
-            let run = match f.mask {
-                Some(m) => crate::text::shape(f.font, f.size, &std::iter::repeat_n(m, f.edit.text.chars().count()).collect::<String>()),
-                None => crate::text::shape(f.font, f.size, &f.edit.text),
-            };
+            // The committed text as drawn. The field keeps it shaped (with the pre-edit while
+            // composing, when it differs). Reshaping it on every tree build made the settings
+            // sample's tree ten times slower (0.96 against 0.09 ms in a debug build).
+            let shown = f.shown(&f.edit.text);
+            let run = if f.run().text == shown { f.run().clone() } else { crate::text::shape(f.font, f.size, &shown) };
             lines.push((run, f.origin(content), content.y + (content.h - lh) / 2.0, false));
         }
         // Each run: its id and the global index of its first character.

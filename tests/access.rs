@@ -182,9 +182,16 @@ fn a_screen_reader_selects_a_virtual_row_by_clicking_it() {
 
 /// What a screen reader costs while it listens: the tree is rebuilt after every update that
 /// repaints something. Prints the median time per screen (`--nocapture` to see it).
+///
+/// The limits come from rows on the dev PC (i5-8600K, Balanced plan, about 1.2 GHz): the
+/// 500-line order form took 1.00 ms in a release build and 2.49 ms in a debug one, so each
+/// build's limit is twice its own figure. The per-node check holds in either build and at
+/// any clock: a fixed cost per node kind (reshaping every field's text on each build made
+/// the settings screen 25 µs a node against the order form's 1.2) shows as a ratio.
 #[test]
 fn building_the_tree_is_cheap_enough_to_do_after_every_update() {
-    let time = |name: &str, ui: &Ui| {
+    let limit_ms = if cfg!(debug_assertions) { 5.0 } else { 2.0 };
+    let time = |name: &str, ui: &Ui| -> f64 {
         let mut t: Vec<f64> = (0..41)
             .map(|_| {
                 let s = std::time::Instant::now();
@@ -195,14 +202,18 @@ fn building_the_tree_is_cheap_enough_to_do_after_every_update() {
         t.sort_by(f64::total_cmp);
         let nodes = tree_update(ui, 1.0, "t").nodes.len();
         println!("{{\"bench\":\"access tree\",\"screen\":\"{name}\",\"nodes\":{nodes},\"median_ms\":{:.3}}}", t[20]);
-        assert!(t[20] < 2.0, "{name}: {:.3} ms", t[20]);
+        assert!(t[20] < limit_ms, "{name}: {:.3} ms (limit {limit_ms} ms in this build)", t[20]);
+        t[20] * 1000.0 / nodes as f64
     };
     let (ui, _) = settings::build(&settings::State::default());
-    time("settings", &laid_out(ui, 900.0, 760.0));
+    let settings_us = time("settings", &laid_out(ui, 900.0, 760.0));
     let (ui, _, _) = screen::build(500);
-    time("order form, 500 lines", &laid_out(ui, 1366.0, 768.0));
+    let form_us = time("order form, 500 lines", &laid_out(ui, 1366.0, 768.0));
     let (ui, _, _) = ledger::build(1_000_000, &screen::LIGHT);
     time("ledger, 1,000,000 rows", &laid_out(ui, 1366.0, 768.0));
+    // Fields, switches and choices cost about what the form's rows do, node for node
+    // (2.4 against 1.2 µs in a debug build once fields kept their shaped text).
+    assert!(settings_us < 5.0 * form_us, "settings: {settings_us:.1} µs a node against the order form's {form_us:.1}");
 }
 
 #[test]
