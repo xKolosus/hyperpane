@@ -1,66 +1,177 @@
+<p align="center">
+  <img src="docs/images/banner.svg" alt="Hyperpane: a light, retained UI toolkit in Rust" width="100%">
+</p>
+
 # Hyperpane
 
-A light, retained UI toolkit in Rust. Screens are drawn on the CPU with tiny-skia, partly and
-only where something changed, so an app starts as fast as an empty window and stays at a few
-megabytes. Heavy views (large animated charts and diagrams) can get GPU layers later through
-the same `Canvas` trait, which also draws into PDF (krilla), so a chart looks the same on screen
-and in a document.
+Hyperpane is a light, retained-mode UI toolkit for Rust. You build a tree of widgets once
+and change it as the app runs. Hyperpane lays it out, shapes the text and redraws only what
+changed, on the CPU with tiny-skia. An app therefore starts about as fast as an empty window
+and stays at a few megabytes. Heavy views (large animated charts and diagrams) can move to
+GPU layers through the same `Canvas` trait, which also draws into PDF, so a chart looks the
+same on screen and on paper. Windows (Win32) comes first; everything outside
+`src/platform/` is platform-free. It is the UI core of
+[Hyperpane Engine](https://github.com/xKolosus/hyperpane-engine).
 
-- Platform: Win32 first (`src/platform/`); the rest is platform-free.
-- Text: rustybuzz shaping and ttf-parser outlines, with a glyph cache. Apps register their own
-  fonts; `assets/fonts` holds the OFL fonts used by the tests and examples.
-- Widgets: text, rectangle, button, a single-line text field (selection, clipboard, IME, undo,
-  placeholder), the drop-down choice from main (here also ← → and typing its first character), a
-  scrolling list, rows and columns (clickable rows for tables), a bar chart, images. Nodes can
-  be inserted at a position, moved and removed while the app runs (slots are reused), so
-  tables of editable rows can change; labels are clipped to their box.
-- Keyboard for apps: shortcuts (`Ui::add_shortcut`, from main), and on this branch
-  `App::key`, which sees every key before shortcuts and the focused widget (moving between
-  table cells; AltGr stays typed text, Alt+F4 stays with Windows), `App::text` for typed text
-  while no input has focus, `Key::Insert`, and `Ctx::post_key_with` / `post_text` to script a
-  window from inside the process. `table`: columns, header and moving between cells.
-- Licences of dependencies: BSD-3-Clause, MIT, Apache-2.0 only.
+## Screenshots
 
-**How it works, how it uses the CPU and GPU, and how it compares with GPUI and Slint:
-[`docs/wiki`](docs/wiki/README.md).**
+Every picture below is a golden image from `tests/golden/`. The tests draw it on each run
+and compare it pixel for pixel.
 
-**Building an app with it (set up, layout, widgets, events, drawing, testing, shipping):
-[`docs/guide.md`](docs/guide.md).**
+| | |
+|---|---|
+| ![Live dashboard](tests/golden/dashboard_light.png) | ![Ledger, dark](tests/golden/ledger_dark.png) |
+| The live dashboard: charts redrawn 30 times a second | The ledger, dark theme |
+| ![Settings](tests/golden/settings_light.png) | ![Mail](tests/golden/mail_light.png) |
+| Settings: every control on one page | Mail |
+| ![Order form](tests/golden/screen_1366x768.png) | ![Car](tests/golden/car_sport.png) |
+| The order form at 1366×768 | The car sample |
 
-First measurements against Slint and a bare Win32 window: `docs/first-measurements.md`.
-Used by InvoiceApp: the measured Factura screen (`tools\hyperpane-factura`) and, from the branch
-`stage1-editor`, the document editor (`crates\invoiceapp-ui-hp`, `invoiceapp-slint.exe --ui hyperpane`).
+## Features
 
-## Tests and measurements
+- **Partial repaints.** Damage tracking redraws only the rectangles that changed. Large
+  frames are split across up to eight threads, but only when that is quicker.
+- **Text.** rustybuzz shaping and ttf-parser outlines with a glyph cache. Grayscale or
+  ClearType-style sub-pixel rendering, light hinting, fallback fonts by script (CJK,
+  Devanagari, Greek, Cyrillic, symbols), IME pre-edit and ellipsis.
+- **Widgets.** Text, buttons, single-line fields (selection, clipboard, IME, undo,
+  placeholder), choices with pop-ups, toggles, scrolling lists, tables with cell navigation,
+  charts, images and dialogs. Nodes can be inserted, moved and removed while the app runs.
+- **Layout.** Rows and columns with fixed, fill and fit sizes, padding, gaps, alignment, and
+  text that wraps to the width it gets.
+- **Keyboard first.** Shortcuts, Tab order, focus rings that scroll into view, and an
+  `App::key` hook that sees every key before the focused widget.
+- **Accessibility.** Screen readers (Narrator, NVDA, JAWS) through AccessKit and UI
+  Automation. High-contrast themes and the system text size are followed.
+- **One canvas, three targets.** The same `Canvas` draws to the screen (tiny-skia), to GPU
+  layers (Direct2D, feature `gpu`) and to PDF (krilla, feature `pdf`).
+- **Animation.** Frames paced by the compositor, with easing curves. Only what moved is
+  repainted.
+- **Permissive dependencies only.** BSD-3-Clause, MIT and Apache-2.0.
 
-Release builds with the toolchain in `D:\tools` (`RUSTUP_HOME=D:\tools\rustup`,
-`CARGO_HOME=D:\tools\cargo`):
+## Quick start
+
+Hyperpane is not on crates.io yet. Add it from Git:
+
+```toml
+[dependencies]
+hyperpane = { git = "https://github.com/xKolosus/hyperpane" }
+# With PDF output:
+# hyperpane = { git = "https://github.com/xKolosus/hyperpane", features = ["pdf"] }
+```
+
+Every app has the same shape. Register a font, build the tree once, implement `App` to
+answer events, then run the window. This is abridged from
+[`examples/hello.rs`](examples/hello.rs), a to-do list
+(`cargo run --release --example hyperpane-hello`):
+
+```rust
+use hyperpane::platform::{self, App, Ctx, Options, TitleBar};
+use hyperpane::text::register_font;
+use hyperpane::widgets::{Ui, UiEvent};
+
+impl App for Todo {
+    fn event(&mut self, ui: &mut Ui, ev: UiEvent, _ctx: &Ctx) {
+        match ev {
+            UiEvent::Clicked(id) if id == self.ids.add => self.add_item(ui),
+            UiEvent::Submit(id) if id == self.ids.input => self.add_item(ui),
+            _ => {}
+        }
+    }
+}
+
+fn main() {
+    let font = register_font(include_bytes!("../assets/fonts/figtree/Figtree-Regular.ttf")).expect("font");
+    // `build` makes the rows, columns, field, button and list, and keeps their ids.
+    let (ui, ids) = build(font);
+    // The title bar is ordinary widgets; the window makes them drag, snap and close.
+    let bar = TitleBar { height: ids.bar.height, min: ids.bar.min, max: ids.bar.max, close: ids.bar.close };
+    let app = Todo { ids, font, items: 0 };
+    let opts = Options { title: "To do".into(), width: 520.0, height: 640.0, min_width: 360.0, min_height: 400.0, maximized: false };
+    std::process::exit(platform::run(opts, ui, bar, Box::new(app)));
+}
+```
+
+Two documents go further:
+- **[`docs/guide.md`](docs/guide.md)** covers set-up, layout, widgets, events, dialogs, the
+  keyboard, long lists, your own drawing, charts, animation, testing and shipping.
+- **[`docs/wiki`](docs/wiki/README.md)** explains how it works inside, how it uses the CPU and
+  GPU, and how it compares with GPUI and Slint.
+
+## Layout of the code
+
+| Path | What it is |
+|---|---|
+| `src/widgets.rs` | `Ui`: the tree, layout, input, focus and the widget set |
+| `src/text.rs`, `src/textedit.rs` | Fonts, fallback, shaping, line breaking; field editing |
+| `src/canvas.rs`, `src/skia.rs` | The `Canvas` trait and its CPU backend (tiny-skia, banded and threaded) |
+| `src/damage.rs`, `src/record.rs`, `src/layers.rs` | Damage tracking, recorded paint, the GPU layer policy |
+| `src/gpu/` | The device manager and the Direct2D canvas (feature `gpu`) |
+| `src/pdf.rs` | The krilla backend of `Canvas` (feature `pdf`) |
+| `src/access.rs` | The accessibility tree (AccessKit, UI Automation) |
+| `src/chart.rs`, `src/table.rs`, `src/anim.rs` | Charts, tables and easing |
+| `src/platform/` | Win32: the window, input, IME, clipboard, DPI and the title bar |
+| `examples/` | `hello`, `settings`, `dashboard`, `ledger`, `mail`, `motion`, `car`, `trading`, `monitor`, `bench` |
+| `tests/` | `golden.rs` (pictures), `behaviour.rs` (input through `Ui`), `access.rs`, `gpu.rs`, `guide.rs` |
+| `assets/fonts/` | The OFL fonts the tests and examples use (Figtree, Figtree Tab, Source Serif 4) |
+
+## Building, tests, benchmarks and CI
 
 ```
-cargo test --release                          # unit, behaviour and picture tests
-UPDATE_GOLDEN=1 cargo test --release --test golden   # approve changed pictures (look first)
+cargo build --release
+cargo test --release                                 # unit, behaviour and picture tests
+UPDATE_GOLDEN=1 cargo test --release --test golden   # approve changed pictures (look at them first)
 powershell -File scripts\bench.ps1 -Runs 7 -Label "dev PC"   # medians of hyperpane-bench
-powershell -File probes\gpu-cost\run.ps1      # what a GPU device or Media Foundation costs
+python -I scripts/summary.py                         # every measurement gathered into out/summary.json
 ```
 
-- `tests/golden.rs`: scenes rendered offscreen and compared with `tests/golden/*.png`; a
-  failure writes the actual picture and a diff to `target/golden/`.
-- `tests/behaviour.rs`: editing, selection, clipboard, undo, focus, Tab, buttons, scrolling
-  and damage, through `Ui`'s input methods; never the real mouse or keyboard.
-- `examples/bench.rs` (`hyperpane-bench`): first frame, memory, key to screen, full repaints
-  at 1366×768, 1080p and 4K, chart draw time, as one JSON line in `out/bench.jsonl`.
-- `examples/common/screen.rs`: the order-form sample all three use, light and dark.
-- `examples/common/settings.rs` (`hyperpane-settings`): every control on one page.
-- `examples/common/dashboard.rs` (`hyperpane-dashboard`): live charts 30 times a second;
-  `--bench 10` writes per-frame costs to `out/dashboard.jsonl`.
+- **Picture tests.** `tests/golden.rs` renders scenes offscreen and compares them with
+  `tests/golden/*.png`. A failure writes the actual picture and a diff to `target/golden/`.
+- **Behaviour tests.** `tests/behaviour.rs` drives editing, selection, the clipboard, undo,
+  focus, Tab, buttons, scrolling and damage through `Ui`'s input methods, never the real
+  mouse or keyboard.
+- **Benchmark.** `examples/bench.rs` (`hyperpane-bench`) measures the first frame, memory,
+  key to screen, full repaints and chart draws, and writes one JSON line to `out/bench.jsonl`.
+- **CI.** It runs on every pull request (and by hand from the Actions tab), never on a plain
+  push. Clippy, tests and docs run as separate cached jobs on Windows
+  (`.github/workflows/ci.yml`).
 
-What comes next and what it costs: `docs/roadmap.md`.
+## Performance
+
+Measured on the dev PC:
+- Intel Core i5-8600K (6 cores) and an NVIDIA GeForce GTX 1070 Ti;
+- Windows 10 Pro 19045;
+- a 144 Hz display at 100 % scaling.
+
+The figures are medians of 7 runs of `hyperpane-bench` on the 183-node order form, all taken
+from `out/summary.json`. A low-end laptop (Intel HD 5500 graphics) has not been measured yet.
+
+| What | Measured |
+|---|---|
+| Process start to first frame on screen | 99 ms |
+| Private memory: first frame / idle | 9.7 MB / 6.9 MB |
+| Release executable | 3.5 MB |
+| Key press to frame presented (median / p95) | 2.0 / 3.1 ms |
+| Full repaint at 1366×768 / 1920×1080 / 3840×2160 at 200 % | 2.4 / 3.1 / 10.6 ms |
+| Chart (392×210) redraw | 0.23 ms |
+
+For comparison, on the same PC and by the same method (`docs/first-measurements.md`):
+
+| | First frame | Private memory | Executable |
+|---|---|---|---|
+| Slint, software renderer | 558 ms | 10.1 MB | 19 MB |
+| GPUI | 582 ms | about 104 MB | |
+
+`docs/measurements.md` explains how to read the numbers and how much other load each run had.
 
 ## Licence
 
 Hyperpane is licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
-[MIT license](LICENSE-MIT), at your option. The grant applies from when the repository is
-published with these files.
+[MIT license](LICENSE-MIT), at your option.
+
+The fonts in `assets/fonts/` are under the SIL Open Font License, with their licence files
+beside them. The packages Hyperpane builds on keep their own licences, all permissive
+(BSD-3-Clause, MIT, Apache-2.0).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion
 in Hyperpane by you, as defined in the Apache-2.0 license, shall be dual licensed as above,
