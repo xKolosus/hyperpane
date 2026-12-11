@@ -1233,6 +1233,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 st.apply_mode(m);
             }
         }
+        // The session is ending: the app saves before this returns, since Windows may end the
+        // process at any moment after (App::end_session). With wParam FALSE the shut-down was
+        // cancelled and nothing happens.
+        WM_ENDSESSION if wp != 0 => {
+            let ctx = st.ctx();
+            st.app.end_session(&mut st.ui, &ctx);
+            return 0;
+        }
         WM_DESTROY => {
             SetThreadExecutionState(ES_CONTINUOUS);
             PostQuitMessage(0);
