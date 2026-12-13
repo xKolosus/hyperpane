@@ -680,6 +680,11 @@ pub enum Key {
     Digit(u8),
     /// F1 to F24 (F4 is `Key::F4`).
     F(u8),
+    /// A punctuation key, pressed with Ctrl or Alt, named by what it types unshifted on a US
+    /// layout: `.` `,` `-` `=` `;` `/` `` ` `` `[` `\` `]` `'` (Windows' VK_OEM_PERIOD, COMMA,
+    /// MINUS, PLUS and 1-7). The key is the same physical key on other layouts, whatever it
+    /// types there.
+    Punct(char),
 }
 
 /// A key with modifiers, to bind to a button or an action: `Shortcut::parse("Ctrl+Shift+K")`.
@@ -690,7 +695,10 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
-    /// Parses `Ctrl+S`, `Ctrl+Shift+Z`, `Alt+1`, `F5`, `Ctrl+Enter`, `Esc` (case-insensitive).
+    /// Parses `Ctrl+S`, `Ctrl+Shift+Z`, `Alt+1`, `F5`, `Ctrl+Enter`, `Esc`, `Ctrl+.`,
+    /// `Ctrl+Plus` (case-insensitive). Punctuation by its character or its name (`period`,
+    /// `comma`, `minus`, `plus` or `equals`, `semicolon`, `slash`, `backquote`, `bracketleft`,
+    /// `backslash`, `bracketright`, `quote`); `+` itself only as `Plus`, since `+` joins the parts.
     pub fn parse(s: &str) -> Option<Shortcut> {
         let mut mods = Mods::default();
         let mut key = None;
@@ -729,6 +737,17 @@ impl Shortcut {
             "z" => Key::Z,
             p if p.len() == 1 && p.as_bytes()[0].is_ascii_alphabetic() => Key::Letter(p.as_bytes()[0].to_ascii_uppercase() as char),
             p if p.len() == 1 && p.as_bytes()[0].is_ascii_digit() => Key::Digit(p.as_bytes()[0] - b'0'),
+            "." | "period" | "dot" => Key::Punct('.'),
+            "," | "comma" => Key::Punct(','),
+            "-" | "minus" => Key::Punct('-'),
+            "=" | "plus" | "equals" | "equal" => Key::Punct('='),
+            ";" | "semicolon" => Key::Punct(';'),
+            "/" | "slash" => Key::Punct('/'),
+            "`" | "backquote" | "grave" => Key::Punct('`'),
+            "[" | "bracketleft" => Key::Punct('['),
+            "\\" | "backslash" => Key::Punct('\\'),
+            "]" | "bracketright" => Key::Punct(']'),
+            "'" | "quote" | "apostrophe" => Key::Punct('\''),
             p if p.starts_with('f') && p.len() > 1 => match p[1..].parse::<u8>().ok()? {
                 4 => Key::F4,
                 n @ 1..=24 => Key::F(n),
@@ -1722,7 +1741,7 @@ impl Ui {
         match key {
             Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End | Key::Backspace | Key::Delete => true,
             Key::A | Key::C | Key::V | Key::X | Key::Y | Key::Z => m.ctrl,
-            Key::Space | Key::Letter(_) | Key::Digit(_) => !m.ctrl,
+            Key::Space | Key::Letter(_) | Key::Digit(_) | Key::Punct(_) => !m.ctrl,
             Key::Enter | Key::Escape => !m.ctrl && !m.shift,
             _ => false,
         }

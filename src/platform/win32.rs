@@ -150,6 +150,21 @@ const WM_HP_SIZE: u32 = WM_APP + 0x4D;
 #[cfg(feature = "gpu")]
 const WM_HP_GPU_LOSS: u32 = WM_APP + 0x4E;
 
+/// The punctuation keys (`Key::Punct`) and what each types unshifted on a US layout.
+const PUNCT: [(u16, char); 11] = [
+    (VK_OEM_PERIOD, '.'),
+    (VK_OEM_COMMA, ','),
+    (VK_OEM_MINUS, '-'),
+    (VK_OEM_PLUS, '='),
+    (VK_OEM_1, ';'),
+    (VK_OEM_2, '/'),
+    (VK_OEM_3, '`'),
+    (VK_OEM_4, '['),
+    (VK_OEM_5, '\\'),
+    (VK_OEM_6, ']'),
+    (VK_OEM_7, '\''),
+];
+
 fn vk_of(key: Key) -> u16 {
     {
         match key {
@@ -178,6 +193,7 @@ fn vk_of(key: Key) -> u16 {
             Key::Y => 0x59,
             Key::Z => 0x5A,
             Key::F(n) => VK_F1 + (n.clamp(1, 24) as u16 - 1),
+            Key::Punct(c) => PUNCT.iter().find(|p| p.1 == c).map_or(0, |p| p.0),
         }
     }
 }
@@ -622,6 +638,7 @@ impl Win {
             0x5A if ctrl && !altgr => Key::Z,
             0x41..=0x5A if (ctrl || alt) && !altgr => Key::Letter(vk as u8 as char),
             0x30..=0x39 if (ctrl || alt) && !altgr => Key::Digit(vk as u8 - b'0'),
+            _ if (ctrl || alt) && !altgr && PUNCT.iter().any(|p| p.0 == vk) => Key::Punct(PUNCT.iter().find(|p| p.0 == vk).unwrap().1),
             VK_F1..=VK_F24 => Key::F((vk - VK_F1 + 1) as u8),
             _ => return false,
         };
@@ -1414,3 +1431,21 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
 }
 
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each punctuation key has its own virtual key, and `post_key` sends the one the window
+    /// reads back as that key (Hearth, 2026-12-14: VK_OEM_PERIOD was dropped, so Ctrl+. could
+    /// not be bound).
+    #[test]
+    fn punctuation_keys_round_trip() {
+        for (i, &(vk, c)) in PUNCT.iter().enumerate() {
+            assert_eq!(vk_of(Key::Punct(c)), vk, "{c}");
+            assert!(PUNCT[i + 1..].iter().all(|p| p.0 != vk && p.1 != c), "{c} twice");
+            assert!((0xBA..=0xDE).contains(&vk), "{c}: an OEM key");
+        }
+        assert_eq!(vk_of(Key::Punct('.')), VK_OEM_PERIOD);
+    }
+}

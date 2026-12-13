@@ -654,6 +654,15 @@ fn shortcuts_parse() {
     assert_eq!(p("F4").key, Key::F4);
     assert_eq!(p("Esc").key, Key::Escape);
     assert!(Shortcut::parse("Ctrl+").is_none() && Shortcut::parse("Ctrl+F25").is_none() && Shortcut::parse("Hyper+Q").is_none());
+    // Punctuation (Hearth, 2026-12-14: Stop on Ctrl+.), by character or name.
+    assert_eq!(p("Ctrl+."), Shortcut { key: Key::Punct('.'), mods: CTRL });
+    assert_eq!(p("Ctrl+Period").key, Key::Punct('.'));
+    assert_eq!(p("Alt+,").key, Key::Punct(','));
+    assert_eq!(p("Ctrl+-").key, Key::Punct('-'));
+    assert_eq!(p("Ctrl+Plus"), p("Ctrl+="));
+    for (s, c) in [(";", ';'), ("/", '/'), ("`", '`'), ("[", '['), ("\\", '\\'), ("]", ']'), ("'", '\''), ("BracketLeft", '['), ("Quote", '\'')] {
+        assert_eq!(p(&format!("Ctrl+{s}")).key, Key::Punct(c), "{s}");
+    }
 }
 
 #[test]
