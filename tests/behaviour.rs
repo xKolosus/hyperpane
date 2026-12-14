@@ -661,7 +661,7 @@ fn shortcuts_parse() {
     assert_eq!(p("Ctrl+-").key, Key::Punct('-'));
     assert_eq!(p("Ctrl+Plus"), p("Ctrl+="));
     for (s, c) in [(";", ';'), ("/", '/'), ("`", '`'), ("[", '['), ("\\", '\\'), ("]", ']'), ("'", '\''), ("BracketLeft", '['), ("Quote", '\'')] {
-        assert_eq!(p(&format!("Ctrl+{s}")).key, Key::Punct(c), "{s}");
+        assert_eq!(Shortcut::parse(&format!("Ctrl+{s}")).unwrap().key, Key::Punct(c), "{s}");
     }
 }
 
