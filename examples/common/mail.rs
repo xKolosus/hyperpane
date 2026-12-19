@@ -106,7 +106,7 @@ pub fn build(p: &Palette) -> (Ui, Ids) {
         ui.set_text(subject, m.subject);
         // The whole first line: the label ends it with "…" where the row is too narrow.
         let first = m.body.split('\n').find(|l| l.len() > 12).unwrap_or("");
-        ui.set_text(preview, &first);
+        ui.set_text(preview, first);
     });
     let list = ui.virtual_list(msgs, MESSAGES.len(), 78.0, make, bind, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
     ui.set_name(list, "Messages");

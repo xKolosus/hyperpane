@@ -303,7 +303,7 @@ pub fn money(cents: i64) -> String {
     let units = (c / 100).to_string();
     let mut grouped = String::new();
     for (i, ch) in units.chars().enumerate() {
-        if i > 0 && (units.len() - i) % 3 == 0 {
+        if i > 0 && (units.len() - i).is_multiple_of(3) {
             grouped.push(',');
         }
         grouped.push(ch);
@@ -487,7 +487,7 @@ pub fn refresh(ui: &mut Ui, ids: &Ids, data: &[Line]) {
     let (name, rate) = TAX_RATES[ui.choice_selected(ids.tax).min(TAX_RATES.len() - 1)];
     let tax = (sum as f64 * rate).round() as i64;
     ui.set_text(ids.subtotal, &format!("Subtotal {}  ·  Tax {name} {}  ·  {} lines", money(sum), money(tax), data.len()));
-    ui.set_text(ids.total, &format!("{}", money(sum + tax)));
+    ui.set_text(ids.total, &money(sum + tax));
     if let Some(l) = data.first() {
         ui.set_text(ids.first_amount, &money(amount(l)));
     }
