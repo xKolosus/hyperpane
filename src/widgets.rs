@@ -557,6 +557,39 @@ pub struct Overlay {
     pub arrows_move_focus: bool,
 }
 
+/// Margin kept between an edge-flipped point-anchored popup and the window edge.
+pub const POPUP_MARGIN: f32 = 4.0;
+
+/// Places a popup of size `(popup_w, popup_h)` anchored at `(px, py)` inside a window
+/// of size `(win_w, win_h)`, keeping `margin` logical pixels from every edge.
+///
+/// Default: top-left at `(px, py)`. If it would overflow the right edge
+/// (`px + popup_w + margin > win_w`), flips horizontally to `px - popup_w`.
+/// If it would overflow the bottom edge (`py + popup_h + margin > win_h`),
+/// flips vertically to `py - popup_h`. Both axes are clamped inside the window bounds.
+pub fn place_popup_point(
+    px: f32,
+    py: f32,
+    popup_w: f32,
+    popup_h: f32,
+    win_w: f32,
+    win_h: f32,
+    margin: f32,
+) -> (f32, f32) {
+    let place_axis = |p: f32, size: f32, win: f32| -> f32 {
+        let m = margin.max(0.0);
+        let avail = win - size;
+        if avail <= 0.0 {
+            return 0.0;
+        }
+        let lo = m.min(avail * 0.5);
+        let hi = (win - size - m).max(lo);
+        let raw = if p + size + m > win { p - size } else { p };
+        raw.clamp(lo, hi)
+    };
+    (place_axis(px, popup_w, win_w), place_axis(py, popup_h, win_h))
+}
+
 impl Overlay {
     /// Centred, modal, with a scrim; Esc closes it.
     pub fn dialog() -> Overlay {
@@ -565,6 +598,11 @@ impl Overlay {
     /// Under `anchor`; Esc or a press outside closes it; arrows move between its items.
     pub fn popup(anchor: Id) -> Overlay {
         Overlay { place: Place::Below(anchor), modal: false, scrim: None, shadow: true, close_on_escape: true, close_on_outside: true, arrows_move_focus: true }
+    }
+    /// Top-left at `(x, y)` (logical pixels), flipping near window edges; Esc or a press
+    /// outside closes it; arrows move between its items; restores focus on close.
+    pub fn popup_at(x: f32, y: f32) -> Overlay {
+        Overlay { place: Place::At(x, y), modal: false, scrim: None, shadow: true, close_on_escape: true, close_on_outside: true, arrows_move_focus: true }
     }
 }
 
@@ -630,7 +668,7 @@ impl Node {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UiEvent {
     Clicked(Id),
     /// A field's text changed (typing, paste, undo).
@@ -641,6 +679,14 @@ pub enum UiEvent {
     Closed(Id),
     /// A shortcut bound to `ShortcutTarget::Action(n)` was pressed.
     Action(u32),
+    /// A context menu was requested via right-click, `Key::Menu`, or `Shift+F10`.
+    ContextMenu {
+        target: Id,
+        x: f32,
+        y: f32,
+        mods: Mods,
+        from_keyboard: bool,
+    },
 }
 
 pub trait Clipboard {
@@ -665,6 +711,8 @@ pub enum Key {
     Escape,
     Space,
     Insert,
+    /// Context-menu key (Windows `VK_APPS`).
+    Menu,
     F4,
     /// Ctrl with A, C, V, X, Y or Z (the editing shortcuts fields handle themselves).
     A,
@@ -729,6 +777,7 @@ impl Shortcut {
             "enter" | "return" => Key::Enter,
             "escape" | "esc" => Key::Escape,
             "space" => Key::Space,
+            "menu" | "apps" => Key::Menu,
             "a" => Key::A,
             "c" => Key::C,
             "v" => Key::V,
@@ -796,6 +845,8 @@ pub struct Ui {
     pub theme: Theme,
     pub hovered: Option<Id>,
     pub pressed: Option<Id>,
+    /// Node where the right mouse button went down.
+    right_pressed: Option<Id>,
     pub focused: Option<Id>,
     /// Focus came from the keyboard: show the ring on buttons.
     pub focus_visible: bool,
@@ -814,6 +865,12 @@ pub struct Ui {
     pub(crate) open: Vec<Layer>,
     /// Option buttons of choice popups: (choice, index).
     pub(crate) choice_items: std::collections::HashMap<Id, (Id, usize)>,
+    /// Overlay roots that are context menus (top-level or 1-level submenu).
+    pub(crate) menus: std::collections::HashMap<Id, crate::menu::MenuOverlayMeta>,
+    /// Menu item buttons of open/built context menus.
+    pub(crate) menu_items: std::collections::HashMap<Id, crate::menu::MenuItemMeta>,
+    /// Active disabled-menu-item tooltip: (item node id, window-space rect).
+    pub(crate) menu_tooltip: Option<(Id, Rect)>,
     /// Events raised while handling input that returns none (a press that closed a popup),
     /// for the platform to collect with [`Ui::take_events`].
     events: Vec<UiEvent>,
@@ -937,7 +994,7 @@ fn ring_reach(kind: &Kind) -> f32 {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, right_pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), menus: Default::default(), menu_items: Default::default(), menu_tooltip: None, events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -982,6 +1039,7 @@ impl Ui {
         if !self.overlays.iter().any(|e| e.0 == id) {
             return;
         }
+        self.remove_menu_submenus(id);
         self.close(id);
         self.overlays.retain(|e| e.0 != id);
         self.free_tree(id);
@@ -1008,7 +1066,7 @@ impl Ui {
             node.visible = false;
             node.rect = Rect::default();
             node.vis = Rect::default();
-            for slot in [&mut self.focused, &mut self.hovered, &mut self.pressed] {
+            for slot in [&mut self.focused, &mut self.hovered, &mut self.pressed, &mut self.right_pressed] {
                 if *slot == Some(n) {
                     *slot = None;
                 }
@@ -1020,6 +1078,11 @@ impl Ui {
                 self.bar_drag = None;
             }
             self.choice_items.remove(&n);
+            self.menus.remove(&n);
+            self.menu_items.remove(&n);
+            if self.menu_tooltip.is_some_and(|(it, _)| it == n) {
+                self.clear_menu_tooltip();
+            }
             self.names.remove(&n);
             self.live.remove(&n);
             self.controls.remove(&n);
@@ -1773,6 +1836,11 @@ impl Ui {
         self.open.last().map(|l| l.root)
     }
 
+    /// Number of currently open overlay layers (dialogs, popups, menus, submenus).
+    pub fn open_count(&self) -> usize {
+        self.open.len()
+    }
+
     /// Shows an overlay above the others and focuses its first focusable node.
     pub fn open(&mut self, id: Id) {
         if self.is_open(id) {
@@ -1796,6 +1864,7 @@ impl Ui {
     pub fn close(&mut self, id: Id) {
         let Some(i) = self.open.iter().position(|l| l.root == id) else { return };
         let l = self.open.remove(i);
+        self.on_overlay_closed(id);
         let r = self.nodes[id].vis;
         if !r.is_empty() {
             self.damage.push(r.inset(-SHADOW, -SHADOW, -SHADOW, -SHADOW));
@@ -1904,8 +1973,23 @@ impl Ui {
         }
     }
 
-    /// A button was activated: an option of a choice popup picks it; anything else is a
-    /// click.
+    /// A button was activated: an option of a choice popup picks it; a menu item closes the
+    /// menu chain (or opens a submenu / ignores disabled items); anything else is a click.
+    pub(crate) fn activate_opt(&mut self, id: Id) -> Option<UiEvent> {
+        if let Some(mi) = self.menu_items.get(&id).cloned() {
+            if mi.disabled_reason.is_some() {
+                return None;
+            }
+            if mi.submenu_items.is_some() {
+                self.open_submenu_for(id);
+                return None;
+            }
+            self.close_menu_chain(mi.menu);
+            return Some(UiEvent::Clicked(id));
+        }
+        Some(self.activate(id))
+    }
+
     fn activate(&mut self, id: Id) -> UiEvent {
         if let Some(&(choice, i)) = self.choice_items.get(&id) {
             let popup = self.layer_of(id);
@@ -2024,7 +2108,7 @@ impl Ui {
             .min(full.h);
             let (x, y) = match place {
                 Place::Center => ((full.w - w) / 2.0, (full.h - h) / 2.0),
-                Place::At(x, y) => (x, y),
+                Place::At(px, py) => place_popup_point(px, py, w, h, full.w, full.h, POPUP_MARGIN),
                 Place::Below(a) => {
                     let ar = self.nodes[a].rect;
                     let below = ar.bottom() + 4.0;
@@ -2043,6 +2127,21 @@ impl Ui {
                 }
             }
         }
+    }
+
+    /// Measures an overlay root using the same rules as `Ui::layout`.
+    pub(crate) fn measure_overlay_size(&self, root: Id) -> (f32, f32) {
+        let full = Rect::new(0.0, 0.0, self.size.0, self.size.1);
+        let (mw, mh) = self.measure(root);
+        let st = &self.nodes[root].style;
+        let w = if matches!(st.w, Len::Fill(_)) { full.w } else { mw }.min(full.w);
+        let h = match st.h {
+            Len::Fill(_) => full.h,
+            Len::Px(_) => mh,
+            Len::Auto => self.height_at(root, w),
+        }
+        .min(full.h);
+        (w, h)
     }
 
     fn measure(&self, id: Id) -> (f32, f32) {
@@ -2348,6 +2447,7 @@ impl Ui {
             }
             self.paint_node(l.root, c, region);
         }
+        self.paint_menu_tooltip(c);
         c.restore();
     }
 
@@ -2368,10 +2468,11 @@ impl Ui {
                 fill = Some(b.hover_fill);
             }
         }
-        // Options in a choice popup show focus as a highlight, like native lists: a ring
-        // would be cut by the list's clip.
-        let option = self.choice_items.contains_key(&id);
-        if option && focused && self.hovered != Some(id) && fill.is_none() {
+        // Options in a choice popup or context menu show focus as a highlight, like native lists:
+        // a ring would be cut by the list's clip or look noisy inside a menu frame.
+        let option = self.choice_items.contains_key(&id) || self.menu_items.contains_key(&id);
+        let active_submenu = self.menu_items.get(&id).is_some_and(|mi| mi.submenu_overlay.is_some_and(|sub| self.is_open(sub)));
+        if (option && focused && self.hovered != Some(id) && fill.is_none()) || (active_submenu && fill.is_none()) {
             if let Kind::Button(b) = &n.kind {
                 fill = Some(b.hover_fill);
             }
@@ -2924,13 +3025,15 @@ impl Ui {
         }
         let target = if bar.is_some() { None } else { self.interactive_at(x, y) };
         if target != self.hovered {
+            let old = self.hovered;
             // Everything with a hover look repaints (buttons, choices, toggles).
-            for id in [self.hovered, target].into_iter().flatten() {
+            for id in [old, target].into_iter().flatten() {
                 if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_)) {
                     self.nodes[id].dirty = true;
                 }
             }
             self.hovered = target;
+            self.update_menu_hover(old, target);
         }
         match target.map(|t| &self.nodes[t].kind) {
             Some(Kind::Field(_)) => Cursor::IBeam,
@@ -2942,6 +3045,7 @@ impl Ui {
         if let Some(h) = self.hovered.take() {
             self.nodes[h].dirty = true;
         }
+        self.clear_menu_tooltip();
         if self.bar_drag.is_none() {
             self.bar_hover = None;
         }
@@ -2957,14 +3061,65 @@ impl Ui {
         }
     }
 
-    pub fn mouse_down(&mut self, x: f32, y: f32, shift: bool, double: bool) {
-        if let Some(l) = self.open.last() {
-            if l.o.close_on_outside && !self.nodes[l.root].vis.contains(x, y) {
-                let root = l.root;
-                self.close(root);
-                self.events.push(UiEvent::Closed(root));
-                return;
+    /// Handles a press outside the top overlay. Returns `(consumed, events)`.
+    /// Clicking outside a submenu+parent context-menu chain closes the whole chain at once;
+    /// clicking inside the parent menu closes only the submenu so the parent click proceeds.
+    fn handle_outside_press(&mut self, x: f32, y: f32) -> (bool, Vec<UiEvent>) {
+        let mut ev = Vec::new();
+        let Some(l) = self.open.last() else {
+            return (false, ev);
+        };
+        if !l.o.close_on_outside || self.nodes[l.root].vis.contains(x, y) {
+            return (false, ev);
+        }
+        let top = l.root;
+        if let Some(parent) = self.menus.get(&top).and_then(|m| m.parent) {
+            if self.is_open(parent) && self.nodes[parent].vis.contains(x, y) {
+                self.close(top);
+                ev.push(UiEvent::Closed(top));
+                return (false, ev);
             }
+        }
+        let root = self.close_menu_chain(top).unwrap_or(top);
+        ev.push(UiEvent::Closed(root));
+        (true, ev)
+    }
+
+    /// Right mouse button pressed at `(x, y)` (logical pixels) with modifiers.
+    /// Closes any open outside-closing popup and records the pressed target node.
+    pub fn right_down(&mut self, x: f32, y: f32, _mods: Mods) -> Vec<UiEvent> {
+        let (consumed, ev) = self.handle_outside_press(x, y);
+        if consumed {
+            self.right_pressed = None;
+            return ev;
+        }
+        self.right_pressed = self.hit(x, y);
+        ev
+    }
+
+    /// Right mouse button released at `(x, y)` (logical pixels) with modifiers.
+    /// Emits `UiEvent::ContextMenu` when released on the same target node that was pressed.
+    pub fn right_up(&mut self, x: f32, y: f32, mods: Mods) -> Vec<UiEvent> {
+        let Some(pressed) = self.right_pressed.take() else {
+            return Vec::new();
+        };
+        if !self.is_shown(pressed) {
+            return Vec::new();
+        }
+        if self.hit(x, y) == Some(pressed) {
+            vec![UiEvent::ContextMenu { target: pressed, x, y, mods, from_keyboard: false }]
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub fn mouse_down(&mut self, x: f32, y: f32, shift: bool, double: bool) {
+        let (consumed, outside_ev) = self.handle_outside_press(x, y);
+        if !outside_ev.is_empty() {
+            self.events.extend(outside_ev);
+        }
+        if consumed {
+            return;
         }
         if let Some(id) = self.bar_at(x, y) {
             let thumb = match self.nodes[id].kind {
@@ -3034,7 +3189,7 @@ impl Ui {
             return None;
         }
         match self.nodes[pressed].kind {
-            Kind::Button(_) => Some(self.activate(pressed)),
+            Kind::Button(_) => self.activate_opt(pressed),
             Kind::Choice(_) => {
                 self.open_choice(pressed);
                 None
@@ -3077,13 +3232,37 @@ impl Ui {
                 ev.push(UiEvent::Closed(root));
                 return ev;
             }
+            if key == Key::Left && self.menus.get(&root).is_some_and(|mm| mm.parent.is_some()) {
+                self.close(root);
+                ev.push(UiEvent::Closed(root));
+                return ev;
+            }
             let in_field = self.focused_field().is_some();
             if o.arrows_move_focus && !in_field && matches!(key, Key::Up | Key::Down) {
                 self.tab(key == Key::Up);
                 return ev;
             }
         }
+        let is_context_key = key == Key::Menu || (key == Key::F(10) && m.shift && !m.ctrl && !m.alt);
+        if is_context_key {
+            let (target, x, y) = match self.focused {
+                Some(f) if self.is_shown(f) => {
+                    let r = self.nodes[f].rect;
+                    (f, r.x, r.bottom())
+                }
+                _ => {
+                    let r = self.nodes[self.root].rect;
+                    (self.root, r.x + r.w * 0.5, r.y + r.h * 0.5)
+                }
+            };
+            ev.push(UiEvent::ContextMenu { target, x, y, mods: m, from_keyboard: true });
+            return ev;
+        }
         let Some(id) = self.focused else { return ev };
+        if key == Key::Right && self.menu_items.get(&id).is_some_and(|mi| mi.submenu_items.is_some() && mi.disabled_reason.is_none()) {
+            self.open_submenu_for(id);
+            return ev;
+        }
         if let Some(v) = self.virt(id) {
             let (count, sel, row_h) = (v.count, v.selected, v.row_h);
             let (view, _) = self.list_extent(id);
@@ -3111,7 +3290,9 @@ impl Ui {
         }
         if matches!(self.nodes[id].kind, Kind::Button(_)) {
             if matches!(key, Key::Enter | Key::Space) {
-                ev.push(self.activate(id));
+                if let Some(e) = self.activate_opt(id) {
+                    ev.push(e);
+                }
             }
             return ev;
         }
@@ -3396,7 +3577,7 @@ fn draw_shadow(c: &mut dyn Canvas, r: Rect, radius: f32) {
     }
 }
 
-fn draw_icon(c: &mut dyn Canvas, r: Rect, icon: Icon, color: Color) {
+pub(crate) fn draw_icon(c: &mut dyn Canvas, r: Rect, icon: Icon, color: Color) {
     let (cx, cy) = ((r.x + r.w / 2.0).round(), (r.y + r.h / 2.0).round());
     let (x, y) = (cx - 5.0 + 0.5, cy - 5.0 + 0.5);
     match icon {

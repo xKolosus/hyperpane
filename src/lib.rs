@@ -24,6 +24,7 @@ pub mod damage;
 pub mod gpu;
 pub mod image;
 pub mod layers;
+pub mod menu;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 pub mod platform;
@@ -38,5 +39,6 @@ pub mod theme;
 pub mod widgets;
 
 pub use canvas::{Canvas, Color, Fill, Rect, Transform};
+pub use menu::{ContextMenuHandle, ContextMenuStyle, MenuEntry, MenuItem};
 pub use theme::{SystemColors, Theme};
-pub use widgets::{Align, Id, Len, Style, Ui, UiEvent};
+pub use widgets::{place_popup_point, Align, Id, Len, Style, Ui, UiEvent};

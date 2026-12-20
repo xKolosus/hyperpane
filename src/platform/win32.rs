@@ -183,6 +183,7 @@ fn vk_of(key: Key) -> u16 {
             Key::Escape => VK_ESCAPE,
             Key::Space => VK_SPACE,
             Key::Insert => VK_INSERT,
+            Key::Menu => VK_APPS,
             Key::F4 => VK_F4,
             Key::Letter(c) => c.to_ascii_uppercase() as u16,
             Key::Digit(d) => 0x30 + d as u16,
@@ -300,6 +301,11 @@ fn lo(l: LPARAM) -> i32 {
 }
 fn hi(l: LPARAM) -> i32 {
     ((l >> 16) & 0xFFFF) as i16 as i32
+}
+
+fn current_mods() -> Mods {
+    let down = |vk: u16| unsafe { GetKeyState(vk as i32) } < 0;
+    Mods { shift: down(VK_SHIFT), ctrl: down(VK_CONTROL), alt: down(VK_MENU) }
 }
 
 impl Win {
@@ -629,6 +635,7 @@ impl Win {
             VK_ESCAPE => Key::Escape,
             VK_SPACE => Key::Space,
             VK_INSERT => Key::Insert,
+            VK_APPS => Key::Menu,
             VK_F4 => Key::F4,
             0x41 if ctrl && !altgr => Key::A,
             0x43 if ctrl && !altgr => Key::C,
@@ -651,9 +658,11 @@ impl Win {
             self.update();
             return true;
         }
-        // Alt keys and F10 come as WM_SYSKEYDOWN: take them only for our shortcuts, so
-        // Alt+F4, Alt+Space and menu access keep working.
-        if (alt || key == Key::F(10)) && !self.ui.has_shortcut(key, mods) {
+        // Alt keys and F10 come as WM_SYSKEYDOWN: take them only for our shortcuts (and
+        // Shift+F10, which opens the context menu), so Alt+F4, Alt+Space and menu access
+        // keep working.
+        let shift_f10 = key == Key::F(10) && mods.shift && !mods.ctrl && !mods.alt;
+        if (alt || (key == Key::F(10) && !shift_f10)) && !self.ui.has_shortcut(key, mods) {
             return false;
         }
         self.ate_syskey = alt;
@@ -1066,6 +1075,28 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             st.update();
             return 0;
         }
+        WM_RBUTTONDOWN => {
+            SetCapture(hwnd);
+            st.input_at = Some(Instant::now());
+            let s = st.scale;
+            let ev = st.ui.right_down(lo(lp) as f32 / s, hi(lp) as f32 / s, current_mods());
+            if !ev.is_empty() {
+                st.dispatch(ev);
+            }
+            st.update();
+            return 0;
+        }
+        WM_RBUTTONUP => {
+            ReleaseCapture();
+            st.input_at = Some(Instant::now());
+            let s = st.scale;
+            let ev = st.ui.right_up(lo(lp) as f32 / s, hi(lp) as f32 / s, current_mods());
+            if !ev.is_empty() {
+                st.dispatch(ev);
+            }
+            st.update();
+            return 0;
+        }
         WM_MOUSEWHEEL => {
             let mut p = POINT { x: lo(lp), y: hi(lp) };
             ScreenToClient(hwnd, &mut p);
@@ -1447,5 +1478,6 @@ mod tests {
             assert!((0xBA..=0xDE).contains(&vk), "{c}: an OEM key");
         }
         assert_eq!(vk_of(Key::Punct('.')), VK_OEM_PERIOD);
+        assert_eq!(vk_of(Key::Menu), VK_APPS);
     }
 }

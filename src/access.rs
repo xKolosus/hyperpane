@@ -18,7 +18,7 @@
 //! | virtual list with [`Ui::set_columns`] | Grid; rows Row; their children GridCell | rows: "header: cell" pairs | row and column count and index; the headers ColumnHeader |
 //! | paint | Image, only when named | name | |
 //! | row, column | flattened into the parent, unless clickable or named (then Button or Group) | | |
-//! | open overlay | Dialog (modal), ListBox (a choice's popup) or Group | its first text | |
+//! | open overlay | Dialog (modal), Menu (context menu), ListBox (a choice's popup) or Group | its first text | |
 //!
 //! "The label beside it": the first text in the nearest earlier sibling, before any other
 //! control (a form row: label then control; a column: caption then field). Set a name with
@@ -153,9 +153,12 @@ impl Builder<'_> {
 
     fn layer(&mut self, root: Id, modal: bool) -> Vec<NodeId> {
         let ui = self.ui;
+        let is_menu = ui.menus.contains_key(&root);
         let popup = has_choice_items(ui, root);
         let role = if modal {
             Role::Dialog
+        } else if is_menu {
+            Role::Menu
         } else if popup {
             Role::ListBox
         } else {
@@ -165,7 +168,7 @@ impl Builder<'_> {
         if modal {
             node.set_modal();
         }
-        if let Some(name) = ui.name(root).map(str::to_string).or_else(|| if popup { None } else { first_text(ui, root) }) {
+        if let Some(name) = ui.name(root).map(str::to_string).or_else(|| if popup || is_menu { None } else { first_text(ui, root) }) {
             node.set_label(name);
         }
         let kids = if popup {
@@ -317,6 +320,27 @@ impl Builder<'_> {
                 self.push(id, node)
             }
             Kind::Button(b) => {
+                if let Some(mi) = ui.menu_items.get(&id) {
+                    let mut node = Node::new(Role::MenuItem);
+                    let label = named.or_else(|| Some(b.label.run.text.clone()).filter(|t| !t.trim().is_empty()));
+                    if let Some(label) = label {
+                        node.set_label(label);
+                    }
+                    if let Some(reason) = &mi.disabled_reason {
+                        node.set_disabled();
+                        if !reason.trim().is_empty() {
+                            node.set_description(reason.clone());
+                        }
+                    } else {
+                        node.add_action(Action::Click);
+                        if mi.submenu_items.is_some() {
+                            node.set_expanded(mi.submenu_overlay.is_some_and(|sub| ui.is_open(sub)));
+                            node.add_action(Action::Expand);
+                            node.add_action(Action::Collapse);
+                        }
+                    }
+                    return self.push(id, node);
+                }
                 let option = ui.choice_items.get(&id).copied();
                 let mut node = Node::new(if option.is_some() { Role::ListBoxOption } else { Role::Button });
                 let label = named.or_else(|| Some(b.label.run.text.clone()).filter(|t| !t.trim().is_empty())).or_else(|| b.icon.map(|i| icon_name(ui, i)));
@@ -607,6 +631,8 @@ pub fn apply(ui: &mut Ui, req: &ActionRequest) -> Vec<UiEvent> {
         Action::Click => {
             if let Some((list, i)) = virtual_row(ui, id) {
                 select(ui, list, i, &mut ev);
+            } else if ui.menu_items.contains_key(&id) {
+                ev.extend(ui.activate_opt(id));
             } else if ui.choice_items.contains_key(&id) {
                 // An option of an open popup: pick it as Enter on it would.
                 ui.focus(Some(id), true);
@@ -634,13 +660,19 @@ pub fn apply(ui: &mut Ui, req: &ActionRequest) -> Vec<UiEvent> {
             }
         }
         Action::Expand => {
-            if matches!(ui.nodes[id].kind, Kind::Choice(_)) && !ui.open.iter().any(|l| has_choice_items_of(ui, l.root, id)) {
+            if ui.menu_items.get(&id).is_some_and(|mi| mi.submenu_items.is_some() && mi.disabled_reason.is_none()) {
+                ui.open_submenu_for(id);
+            } else if matches!(ui.nodes[id].kind, Kind::Choice(_)) && !ui.open.iter().any(|l| has_choice_items_of(ui, l.root, id)) {
                 ui.focus(Some(id), true);
                 ui.open_choice(id);
             }
         }
         Action::Collapse => {
-            if let Some(root) = ui.open.iter().find(|l| has_choice_items_of(ui, l.root, id)).map(|l| l.root) {
+            if let Some(sub) = ui.menu_items.get(&id).and_then(|mi| mi.submenu_overlay) {
+                if ui.is_open(sub) {
+                    ui.close(sub);
+                }
+            } else if let Some(root) = ui.open.iter().find(|l| has_choice_items_of(ui, l.root, id)).map(|l| l.root) {
                 ui.close(root);
             }
         }
@@ -769,6 +801,12 @@ pub fn dump(ui: &Ui, title: &str) -> String {
         }
         if n.invalid().is_some() {
             out.push_str(" invalid");
+        }
+        if n.is_disabled() {
+            out.push_str(" disabled");
+        }
+        if let Some(d) = n.description() {
+            let _ = write!(out, " desc={d:?}");
         }
         if n.is_modal() {
             out.push_str(" modal");
