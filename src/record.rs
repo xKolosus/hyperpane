@@ -122,6 +122,10 @@ impl Recorder {
 }
 
 impl Canvas for Recorder {
+    fn pixel_grid(&self) -> Option<Transform> {
+        crate::canvas::upright(&self.ctm)
+    }
+
     fn as_dyn(&mut self) -> &mut dyn Canvas {
         self
     }

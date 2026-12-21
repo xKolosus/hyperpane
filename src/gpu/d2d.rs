@@ -327,6 +327,10 @@ impl D2dCanvas<'_> {
 }
 
 impl Canvas for D2dCanvas<'_> {
+    fn pixel_grid(&self) -> Option<Transform> {
+        crate::canvas::upright(&self.ctm)
+    }
+
     fn as_dyn(&mut self) -> &mut dyn Canvas {
         self
     }

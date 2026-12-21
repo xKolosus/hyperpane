@@ -8,7 +8,7 @@
 //! collects what changed (or was marked dirty) as damaged regions; the window repaints only
 //! those, clipped to the region.
 
-use crate::canvas::{Canvas, Color, Rect};
+use crate::canvas::{crisp_rect, crisp_width, Canvas, Color, Rect};
 use crate::text::{line_of, shape, wrap, Font, TextRun, WrappedLine};
 use std::cell::{Ref, RefCell};
 use crate::textedit::TextEdit;
@@ -2489,8 +2489,10 @@ impl Ui {
                 border = Some((1.5, self.theme.accent));
             }
         }
+        // The box on whole pixels: one between two would smear each side of its border over both.
+        let edge = crisp_rect(c, r);
         if let Some(f) = fill {
-            c.fill_round_rect(r, s.radius, f);
+            c.fill_round_rect(edge, s.radius, f);
         }
         // High contrast: every control outlined, so none relies on a fill colour alone.
         // (Not toggles and swatches, which draw their own shapes, nor title-bar icon buttons.)
@@ -2503,7 +2505,7 @@ impl Ui {
             border = Some((1.0, self.theme.ink));
         }
         if let Some((w, col)) = border {
-            c.stroke_round_rect(r, s.radius, col, w);
+            c.stroke_round_rect(edge, s.radius, col, crisp_width(c, w));
         }
         let content = r.inset(s.pad[0], s.pad[1], s.pad[2], s.pad[3]);
         match &n.kind {
@@ -2595,9 +2597,9 @@ impl Ui {
             }
             Kind::Choice(ch) => {
                 if self.hovered == Some(id) {
-                    c.fill_round_rect(r, s.radius, ch.hover_fill.unwrap_or(self.theme.grid));
+                    c.fill_round_rect(edge, s.radius, ch.hover_fill.unwrap_or(self.theme.grid));
                     if let Some((w, col)) = border {
-                        c.stroke_round_rect(r, s.radius, col, w);
+                        c.stroke_round_rect(edge, s.radius, col, crisp_width(c, w));
                     }
                 }
                 let lh = ch.font.line_height(ch.size);

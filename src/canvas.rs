@@ -199,6 +199,32 @@ impl Path {
             .close();
         p
     }
+    /// What a border `width` wide inside `r` covers: the rounded rectangle, and the inner one the other way round, so
+    /// that a winding fill leaves it out.
+    pub fn round_ring(r: Rect, radius: f32, width: f32) -> Path {
+        let mut p = Path::round_rect(r, radius);
+        let i = r.inset(width, width, width, width);
+        if i.w <= 0.0 || i.h <= 0.0 {
+            return p;
+        }
+        let rad = (radius.min(r.w / 2.0).min(r.h / 2.0) - width).max(0.0);
+        let k = rad * 0.5523;
+        let (l, t, rt, b) = (i.x, i.y, i.right(), i.bottom());
+        p.move_to(l + rad, t);
+        if rad > 0.0 {
+            p.cubic_to(l + rad - k, t, l, t + rad - k, l, t + rad)
+                .line_to(l, b - rad)
+                .cubic_to(l, b - rad + k, l + rad - k, b, l + rad, b)
+                .line_to(rt - rad, b)
+                .cubic_to(rt - rad + k, b, rt, b - rad + k, rt, b - rad)
+                .line_to(rt, t + rad)
+                .cubic_to(rt, t + rad - k, rt - rad + k, t, rt - rad, t);
+        } else {
+            p.line_to(l, b).line_to(rt, b).line_to(rt, t);
+        }
+        p.close();
+        p
+    }
     /// Control-point bounds (enough for culling and clip decisions).
     pub fn bounds(&self) -> Rect {
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
@@ -352,10 +378,15 @@ pub trait Canvas {
             self.fill_path(&Path::round_rect(r, radius), color)
         }
     }
-    /// A border drawn inside `r`.
+    /// A border drawn inside `r`. Filled, not stroked: tiny-skia strokes a 1 px outline segment by segment, so the pixel
+    /// where it starts and ends came out twice as strong, and the corners stood a pixel off the sides.
     fn stroke_round_rect(&mut self, r: Rect, radius: f32, color: Color, width: f32) {
-        let h = width / 2.0;
-        self.stroke_path(&Path::round_rect(r.inset(h, h, h, h), (radius - h).max(0.0)), color, width);
+        self.fill_path(&Path::round_ring(r, radius, width), color);
+    }
+    /// The transform to device pixels, on a canvas that draws pixels and whose axes run along them; `None` for the
+    /// others (PDF, a rotated canvas). See [`crisp_rect`].
+    fn pixel_grid(&self) -> Option<Transform> {
+        None
     }
     /// Fills with a gradient (backends without gradients use the first stop's colour).
     fn fill_path_with(&mut self, path: &Path, fill: &Fill) {
@@ -369,6 +400,31 @@ pub trait Canvas {
         let mut p = Path::new();
         p.move_to(x0, y0).line_to(x1, y1);
         self.stroke_path(&p, color, width);
+    }
+}
+
+/// `t` when a rectangle under it is still upright, for [`Canvas::pixel_grid`].
+pub(crate) fn upright(t: &Transform) -> Option<Transform> {
+    (t.is_axis_aligned() && t.sx > 0.0 && t.sy > 0.0).then_some(*t)
+}
+
+/// `r` with its edges moved to whole device pixels, by the rounding that clips use, so a partial repaint cuts where the
+/// shape ends. A rectangle thinner than 4 device pixels stays as it is: rounding could double it or lose it.
+pub fn crisp_rect(c: &dyn Canvas, r: Rect) -> Rect {
+    let Some(t) = c.pixel_grid() else { return r };
+    let d = t.map_rect(&r);
+    if d.w < 4.0 || d.h < 4.0 {
+        return r;
+    }
+    let (x0, y0, x1, y1) = (d.x.round(), d.y.round(), d.right().round(), d.bottom().round());
+    Rect::new((x0 - t.tx) / t.sx, (y0 - t.ty) / t.sy, (x1 - x0) / t.sx, (y1 - y0) / t.sy)
+}
+
+/// A border's width in whole device pixels, one at least.
+pub fn crisp_width(c: &dyn Canvas, w: f32) -> f32 {
+    match c.pixel_grid() {
+        Some(t) if w > 0.0 => (w * t.sx).round().max(1.0) / t.sx,
+        _ => w,
     }
 }
 

@@ -1210,6 +1210,10 @@ impl SkiaCanvas<'_> {
 }
 
 impl Canvas for SkiaCanvas<'_> {
+    fn pixel_grid(&self) -> Option<Transform> {
+        crate::canvas::upright(&self.ctm)
+    }
+
     fn as_dyn(&mut self) -> &mut dyn Canvas {
         self
     }
