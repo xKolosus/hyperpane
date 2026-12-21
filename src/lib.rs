@@ -30,6 +30,7 @@ pub mod pdf;
 pub mod platform;
 pub mod pool;
 mod record;
+pub mod select;
 pub mod skia;
 mod stroke;
 pub mod table;

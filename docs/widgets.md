@@ -448,6 +448,20 @@ quoted in the commits. Rows taken 02:10–02:37, while other sessions compiled, 
 - The car dashboard's gauge faces: 7.0 to 1.8 ms a frame at 1366x768, 15.8 to 5.3 ms at
   1920x1080. The same plumbing will hold GPU layers.
 
+## Selecting text outside fields
+
+- `Ui::select_area(list)` and `Ui::set_selectable(paragraph)`: a drag selects across every paragraph inside, a double
+  click takes the word, a triple click the line, Shift+click extends, Ctrl+C copies. A focused field with a selection of
+  its own keeps Ctrl+C; one without does not get in the way. A press on a field clears the selection, one on a button
+  does not (a "Copy" in a menu can still use `Ui::selected_text`).
+- Text a `custom` node draws takes part through `Ui::set_selectable_text` and the trait `select::SelectText`: its text,
+  the byte at a point and the rectangles of a range. `Ui::set_copied_as` says how a text is copied among others: what
+  goes before it ("- ") and between it and the next.
+- `UiEvent::Selection` comes when the button goes down and up. While `Ui::selecting_text`, run the frame clock and call
+  `Ui::scroll_selection(dt)` in `App::frame`: the list scrolls while the pointer is held past its edge.
+- The selection belongs to nodes. An app that rebuilds them keeps `Ui::text_selection` in its own terms and puts it back
+  with `Ui::select_text`, which also works in the middle of a drag.
+
 ## Next on main
 
 GPU layers for the heaviest panels. The editable grid stays on

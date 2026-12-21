@@ -1044,16 +1044,20 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let s = st.scale;
             let (x, y) = (lo(lp) as f32 / s, hi(lp) as f32 / s);
             // The button came up where this window was not told (Alt+Tab, a dialog): the drag ends there.
-            if wp & 0x0001 == 0 && st.ui.dragging().is_some() {
+            if wp & 0x0001 == 0 && (st.ui.dragging().is_some() || st.ui.selecting_text()) {
                 if let Some(e) = st.ui.mouse_up(x, y) {
                     st.dispatch(vec![e]);
                 }
             }
-            let dragging = st.ui.dragging().is_some();
+            let dragging = st.ui.dragging().is_some() || st.ui.selecting_text();
             st.cursor = st.ui.mouse_move(x, y);
             if dragging {
                 // Windows sends no WM_SETCURSOR while the mouse is captured.
-                let id = if st.cursor == Cursor::ResizeV { IDC_SIZENS } else { IDC_SIZEWE };
+                let id = match st.cursor {
+                    Cursor::IBeam => IDC_IBEAM,
+                    Cursor::ResizeV => IDC_SIZENS,
+                    _ => IDC_SIZEWE,
+                };
                 SetCursor(LoadCursorW(std::ptr::null_mut(), id));
                 // On the frame clock the next frame lays out and draws: a mouse sends up to a thousand moves a
                 // second, and a layout for each took longer than the frames did.

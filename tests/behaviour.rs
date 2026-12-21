@@ -1320,3 +1320,137 @@ fn a_splitters_thick_line_is_repainted_when_it_comes_and_goes() {
     let (_, after) = render_offscreen(&mut ui, 300, 200, 1.0);
     assert_eq!(calm.data(), after.data());
 }
+
+/// A list of three paragraphs, the second drawn by the app, and a field below it.
+fn reading() -> (Ui, Id, [Id; 3], Id) {
+    struct Own(hyperpane::text::TextRun);
+    impl hyperpane::select::SelectText for Own {
+        fn text(&self) -> &str {
+            &self.0.text
+        }
+        fn byte_at(&self, r: Rect, x: f32, _y: f32) -> usize {
+            self.0.byte_at(x - r.x)
+        }
+        fn rects(&self, r: Rect, from: usize, to: usize) -> Vec<Rect> {
+            vec![Rect::new(r.x + self.0.x_of(from), r.y, self.0.x_of(to) - self.0.x_of(from), r.h)]
+        }
+    }
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)));
+    let list = ui.list(col, Style::new().w(Len::Fill(1.0)).h(Len::Px(120.0)).gap(10.0));
+    let para = |ui: &mut Ui, t: &str| {
+        let id = ui.paragraph(list, hyperpane::widgets::Paragraph::new(t, f.sans, 14.0, screen::INK), Style::new().w(Len::Fill(1.0)));
+        ui.set_selectable(id);
+        id
+    };
+    let a = para(&mut ui, "First words here");
+    let run = hyperpane::text::shape(f.sans, 14.0, "drawn by the app");
+    let shown = run.clone();
+    let b = ui.custom(list, std::rc::Rc::new(move |c, r| c.draw_text(&shown, r.x, r.y + 14.0, screen::INK)), Style::new().w(Len::Fill(1.0)).h(Len::Px(20.0)));
+    ui.set_selectable_text(b, std::rc::Rc::new(Own(run)));
+    ui.set_copied_as(b, "- ", "\n");
+    let c = para(&mut ui, "line one\nline two");
+    ui.column(list, Style::new().h(Len::Px(400.0)).w(Len::Px(10.0)));
+    ui.select_area(list);
+    let field = ui.field(col, Field::new("typed", f.sans, 14.0, screen::INK), Style::new().w(Len::Px(200.0)).h(Len::Px(30.0)));
+    ui.size = (400.0, 300.0);
+    ui.layout();
+    ui.take_damage();
+    (ui, list, [a, b, c], field)
+}
+
+fn copied(ui: &mut Ui) -> Option<String> {
+    let mut clip = Clip::default();
+    ui.key(Key::C, CTRL, &mut clip);
+    clip.0
+}
+
+#[test]
+fn a_drag_selects_across_paragraphs_and_ctrl_c_copies_it() {
+    let (mut ui, list, [a, b, c], field) = reading();
+    let (ra, rb, rc) = (ui.nodes[a].rect, ui.nodes[b].rect, ui.nodes[c].rect);
+    assert_eq!(copied(&mut ui), None, "nothing selected, nothing copied");
+    assert_eq!(ui.mouse_move(ra.x + 5.0, ra.y + 5.0), hyperpane::widgets::Cursor::IBeam);
+    ui.mouse_down(ra.x + 0.5, ra.y + 5.0, false, false);
+    assert!(ui.selecting_text());
+    assert_eq!(ui.take_events(), [UiEvent::Selection(list)]);
+    ui.mouse_move(390.0, ra.y + 5.0);
+    assert_eq!(ui.selected_text().as_deref(), Some("First words here"));
+    ui.layout();
+    assert!(!ui.take_damage().is_empty(), "it is repainted");
+    ui.mouse_move(390.0, rc.y + 4.0);
+    assert_eq!(ui.mouse_up(390.0, rc.y + 4.0), Some(UiEvent::Selection(list)));
+    assert!(!ui.selecting_text());
+    assert_eq!(copied(&mut ui).as_deref(), Some("First words here\n\n- drawn by the app\n\nline one"));
+    // Backwards, from the middle of the app's own text up past the top.
+    ui.mouse_down(rb.x + 360.0, rb.y + 5.0, false, false);
+    ui.mouse_move(0.0, -50.0);
+    ui.mouse_up(0.0, -50.0);
+    assert_eq!(copied(&mut ui).as_deref(), Some("First words here\n\n- drawn by the app"));
+    // A field with a selection keeps Ctrl+C; a press on a field clears the other selection.
+    let at = center(&ui, field);
+    ui.focus(Some(field), true);
+    ui.key(Key::A, CTRL, &mut Clip::default());
+    assert_eq!(copied(&mut ui).as_deref(), Some("typed"));
+    ui.mouse_down(at.0, at.1, false, false);
+    ui.mouse_up(at.0, at.1);
+    assert_eq!((ui.selected_text(), copied(&mut ui)), (None, None));
+}
+
+#[test]
+fn double_and_triple_clicks_take_the_word_and_the_line_and_shift_extends() {
+    let (mut ui, _, [a, _, c], _) = reading();
+    let (ra, rc) = (ui.nodes[a].rect, ui.nodes[c].rect);
+    ui.mouse_down(rc.x + 5.0, rc.y + 4.0, false, true);
+    ui.mouse_up(rc.x + 5.0, rc.y + 4.0);
+    assert_eq!(ui.selected_text().as_deref(), Some("line"));
+    ui.mouse_down(rc.x + 5.0, rc.y + 4.0, false, false);
+    ui.mouse_up(rc.x + 5.0, rc.y + 4.0);
+    assert_eq!(ui.selected_text().as_deref(), Some("line one"), "the line, not the whole paragraph");
+    // Words, dragged back over the first: both stay whole.
+    ui.mouse_down(ra.x + 50.0, ra.y + 5.0, false, true);
+    ui.mouse_move(ra.x + 3.0, ra.y + 5.0);
+    ui.mouse_up(ra.x + 3.0, ra.y + 5.0);
+    assert_eq!(ui.selected_text().as_deref(), Some("First words"));
+    // A plain click clears it, Shift+click selects from there.
+    std::thread::sleep(std::time::Duration::from_millis(520));
+    ui.mouse_down(ra.x + 0.5, ra.y + 5.0, false, false);
+    ui.mouse_up(ra.x + 0.5, ra.y + 5.0);
+    assert_eq!(ui.selected_text(), None);
+    ui.mouse_down(360.0, rc.bottom() - 3.0, true, false);
+    ui.mouse_up(360.0, rc.bottom() - 3.0);
+    assert!(ui.selected_text().unwrap().ends_with("line one\nline two"));
+}
+
+#[test]
+fn a_selection_held_past_the_edge_scrolls_and_is_put_back_after_a_rebuild() {
+    use hyperpane::select::TextPos;
+    let (mut ui, list, [a, _, c], _) = reading();
+    let ra = ui.nodes[a].rect;
+    assert!(!ui.scroll_selection(0.016), "nothing held");
+    ui.mouse_down(ra.x + 0.5, ra.y + 5.0, false, false);
+    ui.mouse_move(200.0, 60.0);
+    assert!(!ui.scroll_selection(0.016), "inside the list");
+    ui.mouse_move(200.0, 220.0);
+    assert!(ui.scroll_selection(0.016));
+    ui.layout();
+    assert!(ui.nodes[a].rect.y < ra.y);
+    // The nodes are built again in the middle of the drag.
+    let (anchor, focus) = ui.text_selection().unwrap();
+    assert_eq!((anchor, focus.node), (TextPos { node: a, byte: 0 }, c));
+    ui.clear(list);
+    assert_eq!((ui.text_selection(), ui.selected_text()), (None, None));
+    let f = screen::fonts();
+    let new = ui.paragraph(list, hyperpane::widgets::Paragraph::new("First words here", f.sans, 14.0, screen::INK), Style::new().w(Len::Fill(1.0)));
+    ui.set_selectable(new);
+    ui.layout();
+    ui.select_text(list, TextPos { node: new, byte: 0 }, TextPos { node: new, byte: 5 });
+    assert_eq!(ui.selected_text().as_deref(), Some("First"));
+    assert!(ui.selecting_text(), "still held");
+    ui.mouse_move(390.0, ui.nodes[new].rect.y + 5.0);
+    ui.mouse_up(390.0, ui.nodes[new].rect.y + 5.0);
+    assert_eq!(ui.selected_text().as_deref(), Some("First words here"));
+    ui.remove(new);
+    assert_eq!(ui.selected_text(), None);
+}

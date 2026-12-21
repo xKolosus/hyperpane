@@ -417,6 +417,35 @@ impl Paragraph {
     pub fn height_at(&self, width: f32) -> f32 {
         self.wrapped(width).len() as f32 * self.line_h()
     }
+    /// Where a line begins in a paragraph drawn in `r`.
+    fn line_x(&self, r: Rect, line: &WrappedLine) -> f32 {
+        match self.align {
+            Align::Start => r.x,
+            Align::Center => r.x + (r.w - line.run.width) / 2.0,
+            Align::End => r.right() - line.run.width,
+        }
+    }
+    /// The byte nearest to a point, for a paragraph drawn in `r`.
+    pub(crate) fn select_byte_at(&self, r: Rect, x: f32, y: f32) -> usize {
+        let lines = self.wrapped(r.w);
+        let i = (((y - r.y) / self.line_h()).floor().max(0.0) as usize).min(lines.len().saturating_sub(1));
+        lines.get(i).map_or(0, |l| l.start + l.run.byte_at(x - self.line_x(r, l)))
+    }
+    /// What the bytes `from..to` cover, a rectangle a line.
+    pub(crate) fn select_rects(&self, r: Rect, from: usize, to: usize) -> Vec<Rect> {
+        let lh = self.line_h();
+        let part = |(i, l): (usize, &WrappedLine)| {
+            let (a, b) = (from.max(l.start), to.min(l.end));
+            // An empty line inside the selection still shows.
+            let empty = l.start == l.end && from <= l.start && to > l.end;
+            if a >= b && !empty {
+                return None;
+            }
+            let (x0, x1) = (l.run.x_of(a - l.start), l.run.x_of(b.max(a) - l.start));
+            Some(Rect::new(self.line_x(r, l) + x0, r.y + i as f32 * lh, (x1 - x0).max(4.0), lh))
+        };
+        self.wrapped(r.w).iter().enumerate().filter_map(part).collect()
+    }
 }
 
 /// Builds the children of an empty pooled row of a virtual list, once per row node.
@@ -665,6 +694,11 @@ pub struct Node {
 }
 
 impl Node {
+    /// The rectangle inside the padding.
+    pub(crate) fn content(&self) -> Rect {
+        let p = self.style.pad;
+        self.rect.inset(p[0], p[1], p[2], p[3])
+    }
     /// The text of a text, button or field node.
     pub fn text(&self) -> &str {
         match &self.kind {
@@ -695,6 +729,8 @@ pub enum UiEvent {
     Dragged { id: Id, by: f32 },
     /// The splitter was let go: the time to save the size. Sent only after a `Dragged`.
     DragEnded(Id),
+    /// The button went down on, or was let go of, text in a [`Ui::select_area`]: [`Ui::selecting_text`] says which.
+    Selection(Id),
     /// A context menu was requested via right-click, `Key::Menu`, or `Shift+F10`.
     ContextMenu {
         target: Id,
@@ -887,6 +923,7 @@ pub struct Ui {
     splitters: Vec<Id>,
     /// A splitter being dragged: it, where it was grabbed along its way, and how far it was last reported (`None`: not moved yet).
     split_drag: Option<(Id, f32, Option<f32>)>,
+    pub(crate) select: crate::select::Selecting,
     overlays: Vec<(Id, Overlay)>,
     pub(crate) open: Vec<Layer>,
     /// Option buttons of choice popups: (choice, index).
@@ -1023,7 +1060,7 @@ fn ring_reach(kind: &Kind) -> f32 {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, right_pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, splitters: Vec::new(), split_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), menus: Default::default(), menu_items: Default::default(), menu_tooltip: None, events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, hand_cursor: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, right_pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, splitters: Vec::new(), split_drag: None, select: Default::default(), overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), menus: Default::default(), menu_items: Default::default(), menu_tooltip: None, events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, hand_cursor: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -1115,6 +1152,9 @@ impl Ui {
             self.menu_items.remove(&n);
             if self.menu_tooltip.is_some_and(|(it, _)| it == n) {
                 self.clear_menu_tooltip();
+            }
+            for left in self.select.forget(n) {
+                self.nodes[left].dirty = true;
             }
             self.names.remove(&n);
             self.live.remove(&n);
@@ -2639,13 +2679,9 @@ impl Ui {
                     if top > region.bottom() {
                         break;
                     }
-                    let x = match p.align {
-                        Align::Start => content.x,
-                        Align::Center => content.x + (content.w - l.run.width) / 2.0,
-                        Align::End => content.right() - l.run.width,
-                    };
-                    c.draw_text(&l.run, x, top + pad + p.font.ascent(p.size), p.color);
+                    c.draw_text(&l.run, p.line_x(content, l), top + pad + p.font.ascent(p.size), p.color);
                 }
+                self.paint_selection(id, c);
             }
             Kind::Toggle(t) => {
                 let th = &self.theme;
@@ -2731,6 +2767,7 @@ impl Ui {
                 c.cache_scope(id as u64);
                 p(c, content);
                 c.cache_scope(0);
+                self.paint_selection(id, c);
                 *self.paint_ms.borrow_mut().entry(id).or_insert(0.0) += t.elapsed().as_secs_f32() * 1000.0;
                 c.restore();
             }
@@ -3097,6 +3134,18 @@ impl Ui {
         }
     }
 
+    /// Scrolls list `id` by `by` pixels; whether it moved.
+    pub(crate) fn scroll_by(&mut self, id: Id, by: f32) -> bool {
+        let at = |ui: &Ui| if let Kind::List { scroll, .. } = ui.nodes[id].kind { scroll } else { 0.0 };
+        let was = at(self);
+        self.set_scroll(id, was + by);
+        at(self) != was
+    }
+
+    pub(crate) fn push_event(&mut self, e: UiEvent) {
+        self.events.push(e);
+    }
+
     pub fn mouse_move(&mut self, x: f32, y: f32) -> Cursor {
         if let Some((id, from, last)) = self.split_drag {
             let by = self.along(id, x, y) - from;
@@ -3105,6 +3154,10 @@ impl Ui {
                 self.events.push(UiEvent::Dragged { id, by });
             }
             return self.split_cursor(id);
+        }
+        if self.selecting_text() {
+            self.select_move(x, y);
+            return Cursor::IBeam;
         }
         if let Some((id, grab)) = self.bar_drag {
             let r = self.nodes[id].rect;
@@ -3149,6 +3202,7 @@ impl Ui {
             Some(Kind::Splitter(_)) => split.map_or(Cursor::Arrow, |id| self.split_cursor(id)),
             Some(_) if self.hand_cursor => Cursor::Hand,
             None if self.hand_cursor && bar.is_none() && self.virtual_row_at(x, y).is_some() => Cursor::Hand,
+            None if bar.is_none() && self.on_selectable(x, y) => Cursor::IBeam,
             _ => Cursor::Arrow,
         }
     }
@@ -3278,12 +3332,16 @@ impl Ui {
                 }
                 return;
             }
+            if self.select_down(x, y, shift, double) {
+                return;
+            }
         }
         self.pressed = target;
         let Some(id) = target else { return };
         self.nodes[id].dirty = true;
         match &self.nodes[id].kind {
             Kind::Field(_) => {
+                self.clear_text_selection();
                 self.focus(Some(id), false);
                 let b = self.field_byte_at(id, x, y);
                 if let Some(f) = self.field_mut(id) {
@@ -3304,6 +3362,9 @@ impl Ui {
 
     pub fn mouse_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
         self.selecting = false;
+        if let Some(e) = self.select_up() {
+            return Some(e);
+        }
         if self.split_drag.is_some() {
             return self.end_split(false).pop();
         }
@@ -3345,6 +3406,13 @@ impl Ui {
         if key == Key::Tab && !m.ctrl && !m.alt {
             self.tab(m.shift);
             return ev;
+        }
+        let in_field = self.focused.and_then(|f| self.field_ref(f)).is_some_and(|f| f.edit.selection().0 != f.edit.selection().1);
+        if key == Key::C && m == Mods::CTRL && !in_field {
+            if let Some(text) = self.selected_text() {
+                clip.set(&text);
+                return ev;
+            }
         }
         // A focused field keeps its editing keys; a focused button or choice keeps Enter and
         // Space (as a default button yields to the focused one on Windows).
