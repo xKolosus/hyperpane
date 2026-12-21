@@ -373,6 +373,8 @@ quoted in the commits. Rows taken 02:10–02:37, while other sessions compiled, 
   column). The app gets `Dragged { id, by }` (from where it was grabbed), `DragEnded(id)` to save the size, and
   `Clicked(id)` on a double click or Enter to put the default back. It sets the pane's `style.w` or `style.h` itself, so the
   limits are the app's. Keyboard: Tab to it, arrow keys 8 px, 32 with Shift; Esc undoes a drag.
+  If a resize costs more than a millisecond (wrapped text), note `by`, call `ctx.animate(true)` and set the size in
+  `App::frame`: a mouse sends up to a thousand moves a second, and the window does not paint while moves are waiting.
 - **High contrast:** `hyperpane::SystemColors` (with `high_contrast_black()` and
   `high_contrast_white()` for tests), `Theme::system_contrast(&colors, font)`; the window
   sets `Ui::set_high_contrast(true)`: focus rings show for mouse focus too, every control

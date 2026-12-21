@@ -1055,6 +1055,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 // Windows sends no WM_SETCURSOR while the mouse is captured.
                 let id = if st.cursor == Cursor::ResizeV { IDC_SIZENS } else { IDC_SIZEWE };
                 SetCursor(LoadCursorW(std::ptr::null_mut(), id));
+                // On the frame clock the next frame lays out and draws: a mouse sends up to a thousand moves a
+                // second, and a layout for each took longer than the frames did.
+                if ANIMATE.with(|a| a.get()) {
+                    let events = st.ui.take_events();
+                    st.dispatch(events);
+                    return 0;
+                }
             }
             st.update();
             return 0;
