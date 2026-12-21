@@ -459,6 +459,9 @@ quoted in the commits. Rows taken 02:10–02:37, while other sessions compiled, 
   goes before it ("- ") and between it and the next.
 - `UiEvent::Selection` comes when the button goes down and up. While `Ui::selecting_text`, run the frame clock and call
   `Ui::scroll_selection(dt)` in `App::frame`: the list scrolls while the pointer is held past its edge.
+- A `SelectText` that answers `link_at` has links: the pointer is a hand over them, `UiEvent::LinkHovered` comes when
+  the one under it changes and `UiEvent::LinkClicked` on a click, and `Ui::hovered_link` says where it leads. A drag that
+  begins on a link selects its text and does not click it. Where a link may lead is for the app to check.
 - The selection belongs to nodes. An app that rebuilds them keeps `Ui::text_selection` in its own terms and puts it back
   with `Ui::select_text`, which also works in the middle of a drag.
 

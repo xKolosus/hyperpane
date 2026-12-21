@@ -1334,6 +1334,10 @@ fn reading() -> (Ui, Id, [Id; 3], Id) {
         fn rects(&self, r: Rect, from: usize, to: usize) -> Vec<Rect> {
             vec![Rect::new(r.x + self.0.x_of(from), r.y, self.0.x_of(to) - self.0.x_of(from), r.h)]
         }
+        /// Its first word is a link.
+        fn link_at(&self, r: Rect, x: f32, _y: f32) -> Option<String> {
+            (x - r.x < self.0.x_of(5)).then(|| "https://example.com".to_string())
+        }
     }
     let f = screen::fonts();
     let mut ui = Ui::new(screen::theme());
@@ -1453,4 +1457,36 @@ fn a_selection_held_past_the_edge_scrolls_and_is_put_back_after_a_rebuild() {
     assert_eq!(ui.selected_text().as_deref(), Some("First words here"));
     ui.remove(new);
     assert_eq!(ui.selected_text(), None);
+}
+
+#[test]
+fn a_link_in_selectable_text_is_hovered_and_clicked_but_a_drag_from_it_selects() {
+    use hyperpane::widgets::Cursor;
+    let (mut ui, list, [_, b, _], _) = reading();
+    let r = ui.nodes[b].rect;
+    let y = r.y + 5.0;
+    ui.take_events();
+    assert!(matches!(ui.mouse_move(r.x + 4.0, y), Cursor::Hand));
+    assert_eq!(ui.hovered_link(), Some("https://example.com"));
+    assert_eq!(ui.take_events(), [UiEvent::LinkHovered]);
+    ui.mouse_down(r.x + 4.0, y, false, false);
+    assert_eq!(ui.mouse_up(r.x + 4.0, y), Some(UiEvent::LinkClicked));
+
+    // A drag that begins and ends on the link selects.
+    ui.mouse_down(r.x + 1.0, y, false, false);
+    ui.mouse_move(r.x + 20.0, y);
+    assert_eq!(ui.mouse_up(r.x + 20.0, y), Some(UiEvent::Selection(list)));
+    assert!(ui.selected_text().is_some());
+    // So does a double click, and a press beside the link is no click.
+    ui.mouse_down(r.x + 4.0, y, false, true);
+    assert_eq!(ui.mouse_up(r.x + 4.0, y), Some(UiEvent::Selection(list)));
+    ui.take_events();
+    assert!(matches!(ui.mouse_move(r.x + 90.0, y), Cursor::IBeam));
+    assert_eq!(ui.hovered_link(), None);
+    assert_eq!(ui.take_events(), [UiEvent::LinkHovered]);
+    ui.mouse_down(r.x + 90.0, y, false, false);
+    assert_eq!(ui.mouse_up(r.x + 90.0, y), Some(UiEvent::Selection(list)));
+    ui.mouse_move(r.x + 4.0, y);
+    ui.mouse_leave();
+    assert_eq!(ui.hovered_link(), None);
 }

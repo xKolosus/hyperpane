@@ -731,6 +731,10 @@ pub enum UiEvent {
     DragEnded(Id),
     /// The button went down on, or was let go of, text in a [`Ui::select_area`]: [`Ui::selecting_text`] says which.
     Selection(Id),
+    /// The link under the pointer changed, maybe to none: [`Ui::hovered_link`].
+    LinkHovered,
+    /// The link under the pointer was clicked: [`Ui::hovered_link`].
+    LinkClicked,
     /// A context menu was requested via right-click, `Key::Menu`, or `Shift+F10`.
     ContextMenu {
         target: Id,
@@ -3197,12 +3201,15 @@ impl Ui {
             self.hovered = target;
             self.update_menu_hover(old, target);
         }
+        let on_text = target.is_none() && bar.is_none() && self.on_selectable(x, y);
+        let on_link = self.hover_link(on_text, x, y);
         match target.map(|t| &self.nodes[t].kind) {
             Some(Kind::Field(_)) => Cursor::IBeam,
             Some(Kind::Splitter(_)) => split.map_or(Cursor::Arrow, |id| self.split_cursor(id)),
             Some(_) if self.hand_cursor => Cursor::Hand,
             None if self.hand_cursor && bar.is_none() && self.virtual_row_at(x, y).is_some() => Cursor::Hand,
-            None if bar.is_none() && self.on_selectable(x, y) => Cursor::IBeam,
+            None if on_link => Cursor::Hand,
+            None if on_text => Cursor::IBeam,
             _ => Cursor::Arrow,
         }
     }
@@ -3212,6 +3219,7 @@ impl Ui {
     }
 
     pub fn mouse_leave(&mut self) {
+        self.hover_link(false, 0.0, 0.0);
         if let Some(h) = self.hovered.take() {
             self.nodes[h].dirty = true;
         }
@@ -3362,7 +3370,7 @@ impl Ui {
 
     pub fn mouse_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
         self.selecting = false;
-        if let Some(e) = self.select_up() {
+        if let Some(e) = self.select_up(x, y) {
             return Some(e);
         }
         if self.split_drag.is_some() {

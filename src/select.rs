@@ -20,6 +20,10 @@ pub trait SelectText {
     fn byte_at(&self, r: Rect, x: f32, y: f32) -> usize;
     /// What the bytes `from..to` cover on screen, a rectangle a line.
     fn rects(&self, r: Rect, from: usize, to: usize) -> Vec<Rect>;
+    /// Where the link under a point leads, if there is one there.
+    fn link_at(&self, _r: Rect, _x: f32, _y: f32) -> Option<String> {
+        None
+    }
 }
 
 /// A place in a selectable node's text: a byte offset on a char boundary.
@@ -62,6 +66,9 @@ pub(crate) struct Selecting {
     /// The first press's char, word or line: a drag back over it keeps it.
     grab: Option<(TextPos, TextPos)>,
     held: Option<Id>,
+    /// The link under the pointer, and the one the button went down on.
+    link: Option<(Id, String)>,
+    link_pressed: Option<(Id, String)>,
     pointer: (f32, f32),
     doubled: Option<(Instant, f32, f32)>,
     color: Option<Color>,
@@ -71,6 +78,8 @@ impl Selecting {
     /// `id` is gone: so is the selection when it began or ended there. Returns the nodes it is no longer drawn on.
     pub(crate) fn forget(&mut self, id: Id) -> Vec<Id> {
         let mut left = Vec::new();
+        self.link = self.link.take().filter(|l| l.0 != id);
+        self.link_pressed = self.link_pressed.take().filter(|l| l.0 != id);
         if self.texts.remove(&id).is_some() {
             self.joins.remove(&id);
             self.marked.remove(&id);
@@ -263,6 +272,27 @@ impl Ui {
         !self.select.areas.is_empty() && self.hit(x, y).is_some_and(|id| self.select.texts.contains_key(&id)) && self.area_at(x, y).is_some()
     }
 
+    /// Where the link under the pointer leads; [`UiEvent::LinkHovered`] says when that changes.
+    pub fn hovered_link(&self) -> Option<&str> {
+        self.select.link.as_ref().map(|l| l.1.as_str())
+    }
+
+    fn link_under(&self, x: f32, y: f32) -> Option<(Id, String)> {
+        let id = self.hit(x, y)?;
+        let link = self.select.texts.get(&id)?.as_ref()?.link_at(self.nodes[id].rect, x, y)?;
+        self.area_at(x, y).map(|_| (id, link))
+    }
+
+    /// The pointer is at a point, over text only if `text`. Whether it is on a link.
+    pub(crate) fn hover_link(&mut self, text: bool, x: f32, y: f32) -> bool {
+        let link = if text { self.link_under(x, y) } else { None };
+        if link != self.select.link {
+            self.select.link = link;
+            self.push_event(UiEvent::LinkHovered);
+        }
+        self.select.link.is_some()
+    }
+
     /// The place in the area's text nearest to a point. Above a text is its start and below it its end.
     fn text_pos(&self, area: Id, x: f32, y: f32) -> Option<TextPos> {
         let away = |lo: f32, hi: f32, v: f32| (lo - v).max(v - hi).max(0.0);
@@ -307,6 +337,7 @@ impl Ui {
         self.select.unit = if double { Unit::Word } else if triple { Unit::Line } else { Unit::Char };
         self.select.held = Some(area);
         self.select.pointer = (x, y);
+        self.select.link_pressed = if shift || double || triple { None } else { self.link_under(x, y) };
         if shift && self.select.now.is_some_and(|s| s.area == area) {
             self.select_to(x, y);
         } else {
@@ -340,8 +371,16 @@ impl Ui {
         }
     }
 
-    pub(crate) fn select_up(&mut self) -> Option<UiEvent> {
-        self.select.held.take().map(UiEvent::Selection)
+    /// The button came up. On the link it went down on, with nothing selected in between, that is a click.
+    pub(crate) fn select_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
+        let done = UiEvent::Selection(self.select.held.take()?);
+        let pressed = self.select.link_pressed.take().filter(|_| self.select.now.is_none_or(|s| s.anchor == s.focus));
+        if pressed.is_none() || pressed != self.link_under(x, y) {
+            return Some(done);
+        }
+        self.push_event(done);
+        self.select.link = pressed;
+        Some(UiEvent::LinkClicked)
     }
 
     /// Scrolls the area while a selection is held above or below it: call it once a frame, `dt` seconds apart, while
