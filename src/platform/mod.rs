@@ -144,5 +144,11 @@ pub trait App {
     /// example `Theme::system_contrast` when `settings.high_contrast` is set).
     fn system_changed(&mut self, _ui: &mut Ui, _settings: &SystemSettings, _ctx: &Ctx) {}
     fn presented(&mut self, _ui: &mut Ui, _frame: &FrameStats, _ctx: &Ctx) {}
+    /// Windows is ending the session (sign-out, restart or shut-down; `WM_ENDSESSION` with
+    /// wParam TRUE). Save here: once this returns, Windows may end the process at any moment,
+    /// so `run` may never return and nothing after it, nor any `Drop`, is sure to run. The
+    /// window calls this on its own thread, before it answers the message. The session can no
+    /// longer be stopped at this point, and the app will not be called again.
+    fn end_session(&mut self, _ui: &mut Ui, _ctx: &Ctx) {}
 }
 

@@ -552,8 +552,29 @@ fn motion_lab_after_two_seconds_and_frames_repaint_cleanly() {
     check("motion", &full);
 }
 
+/// Noto subsets (SIL OFL 1.1, `tests/fonts/noto/`, cut to the characters this file draws) as the
+/// app's fallbacks, tried before the system's: the picture then needs no font the machine may
+/// lack or have in another version, so it holds byte for byte on CI's runner as here. Only
+/// `font_fallback_draws_every_script` draws characters Figtree lacks, so registering them in
+/// any order leaves the other pictures as they are.
+fn noto_fallbacks() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        for bytes in [
+            &include_bytes!("fonts/noto/NotoSans-Regular.subset.ttf")[..],
+            &include_bytes!("fonts/noto/NotoSansSymbols2-Regular.subset.ttf")[..],
+            &include_bytes!("fonts/noto/NotoSansMath-Regular.subset.ttf")[..],
+            &include_bytes!("fonts/noto/NotoSansSC-Regular.subset.ttf")[..],
+            &include_bytes!("fonts/noto/NotoSansKR-Regular.subset.ttf")[..],
+        ] {
+            hyperpane::text::add_fallback(hyperpane::text::register_font(bytes).expect("a Noto subset"));
+        }
+    });
+}
+
 #[test]
 fn font_fallback_draws_every_script() {
+    noto_fallbacks();
     let f = screen::fonts();
     let mut ui = Ui::new(screen::theme());
     let col = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).pad_all(16.0).gap(8.0));
