@@ -476,7 +476,7 @@ Apache-2.0 and ask nothing of your app. (Hyperpane's own licence is not chosen y
 | Screen readers guess names from nearby text | Name icon buttons, lists, charts with `set_name` | — |
 | Windows only (10 and 11) | — | macOS and Linux backends behind the same `run` and `Ctx` |
 | One font, size and colour per label | Put several labels in a row | styled text runs |
-| No drag and drop, splitters or tree view yet | Build from rows and custom nodes | as demos need them |
+| No drag and drop or tree view yet | Build from rows and custom nodes | as demos need them |
 | The whole window redrawing every frame at 4K costs 12+ ms on the CPU | Keep animation to the parts that move | GPU layers for heavy panels |
 | `Kind` is matched exhaustively | Add a `_ =>` arm if you match on node kinds | — |
 | Fonts must be `'static` | `include_bytes!` or `Vec::leak` once at start | — |

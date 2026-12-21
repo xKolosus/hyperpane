@@ -369,6 +369,10 @@ quoted in the commits. Rows taken 02:10–02:37, while other sessions compiled, 
   Accessibility, Text size; 100 to 225 %), `SPI_GETCLIENTAREAANIMATION`.
 - **Hand cursor:** `Ui::hand_cursor = true` shows the hand over buttons, choices, toggles, clickable nodes and list
   rows. Off by default, as Windows' own programs keep the arrow.
+- **Splitter:** `ui.splitter(parent, Split::Vertical, line_colour)` between two panes of a row (`Horizontal` in a
+  column). The app gets `Dragged { id, by }` (from where it was grabbed), `DragEnded(id)` to save the size, and
+  `Clicked(id)` on a double click or Enter to put the default back. It sets the pane's `style.w` or `style.h` itself, so the
+  limits are the app's. Keyboard: Tab to it, arrow keys 8 px, 32 with Shift; Esc undoes a drag.
 - **High contrast:** `hyperpane::SystemColors` (with `high_contrast_black()` and
   `high_contrast_white()` for tests), `Theme::system_contrast(&colors, font)`; the window
   sets `Ui::set_high_contrast(true)`: focus rings show for mouse focus too, every control

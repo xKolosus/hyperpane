@@ -30,7 +30,7 @@
 //! carries its own ([`Ui::set_node_language`]).
 
 use crate::canvas::Rect;
-use crate::widgets::{Icon, Id, Key, Kind, Live, Mods, Ui, UiEvent};
+use crate::widgets::{Icon, Id, Key, Kind, Live, Mods, Split, Ui, UiEvent};
 use accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
 use std::fmt::Write;
 
@@ -401,6 +401,15 @@ impl Builder<'_> {
                 }
                 node.set_toggled(if t.on { Toggled::True } else { Toggled::False });
                 node.add_action(Action::Click);
+                self.push(id, node)
+            }
+            Kind::Splitter(way) => {
+                let mut node = Node::new(Role::Splitter);
+                if let Some(name) = named {
+                    node.set_label(name);
+                }
+                // As ARIA's separator: the way its line runs.
+                node.set_orientation(if *way == Split::Vertical { accesskit::Orientation::Vertical } else { accesskit::Orientation::Horizontal });
                 self.push(id, node)
             }
             Kind::Swatch(s) => {

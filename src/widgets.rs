@@ -638,6 +638,17 @@ pub enum Kind {
     Toggle(Toggle),
     Swatch(Swatch),
     Paragraph(Paragraph),
+    /// A line between two panes that is dragged to resize them ([`Ui::splitter`]).
+    Splitter(Split),
+}
+
+/// Which way a splitter's line runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Split {
+    /// Between a left and a right pane: it moves sideways.
+    Vertical,
+    /// Between an upper and a lower pane: it moves up and down.
+    Horizontal,
 }
 
 pub struct Node {
@@ -679,6 +690,11 @@ pub enum UiEvent {
     Closed(Id),
     /// A shortcut bound to `ShortcutTarget::Action(n)` was pressed.
     Action(u32),
+    /// A splitter was moved by `by` logical pixels (right or down) since it was grabbed, not since the last event:
+    /// the app adds it to the pane's size at that moment, within its own limits.
+    Dragged { id: Id, by: f32 },
+    /// The splitter was let go: the time to save the size. Sent only after a `Dragged`.
+    DragEnded(Id),
     /// A context menu was requested via right-click, `Key::Menu`, or `Shift+F10`.
     ContextMenu {
         target: Id,
@@ -837,6 +853,10 @@ pub enum Cursor {
     IBeam,
     /// Over what a click acts on, when the app asks for it ([`Ui::hand_cursor`]).
     Hand,
+    /// Over a splitter that moves sideways.
+    ResizeH,
+    /// Over a splitter that moves up and down.
+    ResizeV,
 }
 
 pub struct Ui {
@@ -863,6 +883,10 @@ pub struct Ui {
     cover: Option<Rect>,
     /// Dragging a list's scrollbar thumb: the list, and where in the thumb it was grabbed.
     bar_drag: Option<(Id, f32)>,
+    /// Every splitter there is, so finding the one under the pointer costs nothing without any.
+    splitters: Vec<Id>,
+    /// A splitter being dragged: it, where it was grabbed along its way, and how far it was last reported (`None`: not moved yet).
+    split_drag: Option<(Id, f32, Option<f32>)>,
     overlays: Vec<(Id, Overlay)>,
     pub(crate) open: Vec<Layer>,
     /// Option buttons of choice popups: (choice, index).
@@ -991,7 +1015,7 @@ fn ring_reach(kind: &Kind) -> f32 {
     match kind {
         Kind::Button(_) | Kind::Choice(_) | Kind::Toggle(_) => 5.0,
         Kind::Swatch(_) => 8.0,
-        Kind::Field(_) => 2.0,
+        Kind::Field(_) | Kind::Splitter(_) => 2.0,
         _ => 0.0,
     }
 }
@@ -999,7 +1023,7 @@ fn ring_reach(kind: &Kind) -> f32 {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, right_pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), menus: Default::default(), menu_items: Default::default(), menu_tooltip: None, events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, hand_cursor: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, right_pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, splitters: Vec::new(), split_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), menus: Default::default(), menu_items: Default::default(), menu_tooltip: None, events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, hand_cursor: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -1062,6 +1086,10 @@ impl Ui {
             stack.append(&mut node.children);
             if let Kind::Choice(c) = &node.kind {
                 popups.extend(c.popup);
+            }
+            if matches!(node.kind, Kind::Splitter(_)) {
+                self.splitters.retain(|&s| s != n);
+                self.split_drag = self.split_drag.filter(|d| d.0 != n);
             }
             if matches!(node.kind, Kind::Paint(_)) {
                 crate::skia::forget_cache_scope(n as u64);
@@ -1520,6 +1548,69 @@ impl Ui {
     }
     pub fn list(&mut self, parent: Id, style: Style) -> Id {
         self.add(parent, Kind::List { scroll: 0.0, content: 0.0, thumb: Rect::default(), virt: None }, style)
+    }
+
+    /// A 1 px line in `ink` between two panes of a row ([`Split::Vertical`]) or a column, dragged to resize them. It
+    /// takes the pointer [`SPLIT_REACH`] pixels to each side, and thickens in the theme's accent while it can be or
+    /// is moved. Sends `Dragged` while it moves, by mouse or with the arrow keys (8 px, 32 with Shift), `DragEnded` when it
+    /// is let go, and `Clicked` for a double click or Enter: put the size back to its default. Esc during a drag
+    /// sends `Dragged` by 0. The splitter moves nothing itself: the app sets the pane's `style.w` or `style.h`.
+    pub fn splitter(&mut self, parent: Id, way: Split, ink: Color) -> Id {
+        let style = match way {
+            Split::Vertical => Style::new().w(Len::Px(1.0)).h(Len::Fill(1.0)),
+            Split::Horizontal => Style::new().w(Len::Fill(1.0)).h(Len::Px(1.0)),
+        };
+        let id = self.add(parent, Kind::Splitter(way), style.fill(ink));
+        self.splitters.push(id);
+        id
+    }
+
+    /// The splitter being dragged.
+    pub fn dragging(&self) -> Option<Id> {
+        self.split_drag.map(|d| d.0)
+    }
+
+    /// The splitter under the pointer, unless something open lies over it.
+    fn splitter_at(&self, x: f32, y: f32) -> Option<Id> {
+        let near = |id: &Id| {
+            let n = &self.nodes[*id];
+            let (dx, dy) = if matches!(n.kind, Kind::Splitter(Split::Vertical)) { (SPLIT_REACH, 0.0) } else { (0.0, SPLIT_REACH) };
+            !n.vis.is_empty() && n.vis.inset(-dx, -dy, -dx, -dy).contains(x, y) && self.is_shown(*id)
+        };
+        let id = *self.splitters.iter().find(|id| near(id))?;
+        let on_top = self.open.iter().rev().find(|l| l.o.modal || self.nodes[l.root].vis.contains(x, y));
+        let base = on_top.map_or(self.root, |l| l.root);
+        (self.layer_of(id) == base).then_some(id)
+    }
+
+    /// Where the pointer is along the way splitter `id` moves.
+    fn along(&self, id: Id, x: f32, y: f32) -> f32 {
+        if matches!(self.nodes[id].kind, Kind::Splitter(Split::Horizontal)) { y } else { x }
+    }
+
+    /// Ends a splitter's drag, back where it started for `undo`.
+    fn end_split(&mut self, undo: bool) -> Vec<UiEvent> {
+        let Some((id, _, by)) = self.split_drag.take() else { return Vec::new() };
+        self.nodes[id].dirty = true;
+        let Some(by) = by else { return Vec::new() };
+        let back = (undo && by != 0.0).then_some(UiEvent::Dragged { id, by: 0.0 });
+        back.into_iter().chain([UiEvent::DragEnded(id)]).collect()
+    }
+
+    /// The thick line over a splitter in the tree at `base` that is under the pointer, held or focused by keyboard.
+    /// Drawn after both panes, which would cover it.
+    fn paint_active_splitter(&self, base: Id, c: &mut dyn Canvas) {
+        for &id in &self.splitters {
+            let held = self.dragging() == Some(id);
+            let focused = self.focused == Some(id) && (self.focus_visible || self.high_contrast);
+            if !(held || focused || self.hovered == Some(id)) || !self.is_shown(id) || self.layer_of(id) != base {
+                continue;
+            }
+            let ink = if held || focused { self.theme.accent } else { self.theme.accent.alpha(150) };
+            let r = self.nodes[id].vis;
+            let (dx, dy) = if matches!(self.nodes[id].kind, Kind::Splitter(Split::Vertical)) { (1.0, 0.0) } else { (0.0, 1.0) };
+            c.fill_rect(crisp_rect(c, r.inset(-dx, -dy, -dx, -dy)), ink);
+        }
     }
 
     /// A list of `count` rows of `row_h` logical pixels that only has nodes for the rows on
@@ -2442,6 +2533,7 @@ impl Ui {
         c.clip_rect(region);
         c.fill_rect(region, self.theme.bg);
         self.paint_node(self.root, c, region);
+        self.paint_active_splitter(self.root, c);
         for l in &self.open {
             if let Some(s) = l.o.scrim {
                 c.fill_rect(region, s);
@@ -2451,6 +2543,7 @@ impl Ui {
                 draw_shadow(c, n.rect, n.style.radius);
             }
             self.paint_node(l.root, c, region);
+            self.paint_active_splitter(l.root, c);
         }
         self.paint_menu_tooltip(c);
         c.restore();
@@ -2806,7 +2899,7 @@ impl Ui {
 
     pub(crate) fn is_focusable(&self, id: Id) -> bool {
         match &self.nodes[id].kind {
-            Kind::Field(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_) => true,
+            Kind::Field(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_) | Kind::Splitter(_) => true,
             Kind::Button(b) => b.focusable,
             Kind::List { virt: Some(_), .. } => true,
             _ => false,
@@ -3005,6 +3098,14 @@ impl Ui {
     }
 
     pub fn mouse_move(&mut self, x: f32, y: f32) -> Cursor {
+        if let Some((id, from, last)) = self.split_drag {
+            let by = self.along(id, x, y) - from;
+            if by != last.unwrap_or(0.0) {
+                self.split_drag = Some((id, from, Some(by)));
+                self.events.push(UiEvent::Dragged { id, by });
+            }
+            return self.split_cursor(id);
+        }
         if let Some((id, grab)) = self.bar_drag {
             let r = self.nodes[id].rect;
             let thumb = match self.nodes[id].kind {
@@ -3017,7 +3118,8 @@ impl Ui {
             self.set_scroll(id, (y - grab - track.y) / travel * (total - view));
             return Cursor::Arrow;
         }
-        let bar = self.bar_at(x, y);
+        let split = if self.selecting { None } else { self.splitter_at(x, y) };
+        let bar = if split.is_some() { None } else { self.bar_at(x, y) };
         if bar != self.bar_hover {
             self.bar_hover = bar;
         }
@@ -3030,12 +3132,12 @@ impl Ui {
                 self.reshape_field(id);
             }
         }
-        let target = if bar.is_some() { None } else { self.interactive_at(x, y) };
+        let target = if bar.is_some() { None } else { split.or_else(|| self.interactive_at(x, y)) };
         if target != self.hovered {
             let old = self.hovered;
             // Everything with a hover look repaints (buttons, choices, toggles).
             for id in [old, target].into_iter().flatten() {
-                if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_)) {
+                if matches!(self.nodes[id].kind, Kind::Button(_) | Kind::Choice(_) | Kind::Toggle(_) | Kind::Swatch(_) | Kind::Splitter(_)) {
                     self.nodes[id].dirty = true;
                 }
             }
@@ -3044,10 +3146,15 @@ impl Ui {
         }
         match target.map(|t| &self.nodes[t].kind) {
             Some(Kind::Field(_)) => Cursor::IBeam,
+            Some(Kind::Splitter(_)) => split.map_or(Cursor::Arrow, |id| self.split_cursor(id)),
             Some(_) if self.hand_cursor => Cursor::Hand,
             None if self.hand_cursor && bar.is_none() && self.virtual_row_at(x, y).is_some() => Cursor::Hand,
             _ => Cursor::Arrow,
         }
+    }
+
+    fn split_cursor(&self, id: Id) -> Cursor {
+        if matches!(self.nodes[id].kind, Kind::Splitter(Split::Horizontal)) { Cursor::ResizeV } else { Cursor::ResizeH }
     }
 
     pub fn mouse_leave(&mut self) {
@@ -3130,6 +3237,15 @@ impl Ui {
         if consumed {
             return;
         }
+        if let Some(id) = self.splitter_at(x, y) {
+            self.nodes[id].dirty = true;
+            if double {
+                self.events.push(UiEvent::Clicked(id));
+            } else {
+                self.split_drag = Some((id, self.along(id, x, y), None));
+            }
+            return;
+        }
         if let Some(id) = self.bar_at(x, y) {
             let thumb = match self.nodes[id].kind {
                 Kind::List { thumb, .. } => thumb,
@@ -3188,6 +3304,9 @@ impl Ui {
 
     pub fn mouse_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
         self.selecting = false;
+        if self.split_drag.is_some() {
+            return self.end_split(false).pop();
+        }
         if self.bar_drag.take().is_some() {
             self.bar_hover = self.bar_at(x, y);
             return None;
@@ -3220,6 +3339,9 @@ impl Ui {
 
     pub fn key(&mut self, key: Key, m: Mods, clip: &mut dyn Clipboard) -> Vec<UiEvent> {
         let mut ev = Vec::new();
+        if key == Key::Escape && self.split_drag.is_some() {
+            return self.end_split(true);
+        }
         if key == Key::Tab && !m.ctrl && !m.alt {
             self.tab(m.shift);
             return ev;
@@ -3306,6 +3428,17 @@ impl Ui {
             return ev;
         }
         match self.nodes[id].kind {
+            Kind::Splitter(way) => {
+                let (less, more) = if way == Split::Vertical { (Key::Left, Key::Right) } else { (Key::Up, Key::Down) };
+                let step = if m.shift { 32.0 } else { 8.0 };
+                if key == less || key == more {
+                    ev.push(UiEvent::Dragged { id, by: if key == less { -step } else { step } });
+                    ev.push(UiEvent::DragEnded(id));
+                } else if key == Key::Enter {
+                    ev.push(UiEvent::Clicked(id));
+                }
+                return ev;
+            }
             Kind::Toggle(_) => {
                 if matches!(key, Key::Space | Key::Enter) {
                     ev.extend(self.flip(id));
@@ -3559,6 +3692,9 @@ impl Ui {
 fn list_track(r: Rect) -> Rect {
     Rect::new(r.right() - BAR_ZONE, r.y + 4.0, BAR_ZONE, (r.h - 8.0).max(0.0))
 }
+
+/// How far to each side of its line a splitter takes the pointer.
+pub const SPLIT_REACH: f32 = 4.0;
 
 /// The width of the strip at a list's right edge where the scrollbar takes the pointer.
 const BAR_ZONE: f32 = 14.0;

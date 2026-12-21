@@ -1226,3 +1226,97 @@ fn the_hand_shows_over_what_a_click_acts_on_only_when_the_app_asks() {
     assert_eq!(f.ui.mouse_move(field.0, field.1), Cursor::IBeam, "text keeps its own");
     assert_eq!(f.ui.mouse_move(-5.0, -5.0), Cursor::Arrow);
 }
+
+/// Two panes with a splitter between them at x = 100, in a 300 by 200 window.
+fn panes() -> (Ui, Id) {
+    use hyperpane::canvas::Color;
+    let mut ui = Ui::new(screen::theme());
+    ui.size = (300.0, 200.0);
+    let row = ui.row(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+    let left = ui.list(row, Style::new().w(Len::Px(100.0)).h(Len::Fill(1.0)));
+    ui.column(left, Style::new().w(Len::Fill(1.0)).h(Len::Px(900.0)));
+    let line = ui.splitter(row, hyperpane::widgets::Split::Vertical, Color { r: 60, g: 60, b: 60, a: 255 });
+    ui.column(row, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)).clickable());
+    ui.layout();
+    (ui, line)
+}
+
+#[test]
+fn a_splitter_reports_how_far_it_was_dragged_and_when_it_was_let_go() {
+    use hyperpane::widgets::Cursor;
+    let (mut ui, line) = panes();
+    // Taken 4 px to each side, before the list's scrollbar beside it.
+    assert_eq!(ui.mouse_move(97.0, 50.0), Cursor::ResizeH);
+    assert_eq!(ui.hovered, Some(line));
+    assert_eq!(ui.mouse_move(104.0, 50.0), Cursor::ResizeH);
+    assert_eq!(ui.mouse_move(110.0, 50.0), Cursor::Arrow);
+    ui.mouse_down(102.0, 50.0, false, false);
+    assert_eq!(ui.dragging(), Some(line));
+    ui.mouse_move(130.0, 60.0);
+    // Past the window's edge too, and always from where it was grabbed.
+    assert_eq!(ui.mouse_move(-20.0, 500.0), Cursor::ResizeH);
+    assert_eq!(ui.take_events(), [UiEvent::Dragged { id: line, by: 28.0 }, UiEvent::Dragged { id: line, by: -122.0 }]);
+    assert_eq!(ui.mouse_up(-20.0, 500.0), Some(UiEvent::DragEnded(line)));
+    assert_eq!(ui.dragging(), None);
+    // A plain click moves nothing and says nothing; a double click asks for the default.
+    ui.mouse_down(100.0, 50.0, false, false);
+    assert_eq!(ui.mouse_up(100.0, 50.0), None);
+    ui.mouse_down(100.0, 50.0, false, true);
+    assert_eq!(ui.mouse_up(100.0, 50.0), None);
+    assert_eq!(ui.take_events(), [UiEvent::Clicked(line)]);
+    // The scrollbar still scrolls.
+    ui.mouse_down(92.0, 10.0, false, false);
+    assert_eq!(ui.dragging(), None);
+}
+
+#[test]
+fn escape_undoes_a_splitters_drag_and_the_arrow_keys_move_it() {
+    let (mut ui, line) = panes();
+    let mut clip = Clip::default();
+    ui.mouse_down(100.0, 50.0, false, false);
+    ui.mouse_move(140.0, 50.0);
+    ui.take_events();
+    assert_eq!(ui.key(Key::Escape, NONE, &mut clip), [UiEvent::Dragged { id: line, by: 0.0 }, UiEvent::DragEnded(line)]);
+    ui.mouse_move(150.0, 50.0);
+    assert!(ui.take_events().is_empty() && ui.mouse_up(150.0, 50.0).is_none());
+
+    ui.key(Key::Tab, NONE, &mut clip);
+    assert_eq!(ui.focused, Some(line));
+    assert_eq!(ui.key(Key::Left, NONE, &mut clip), [UiEvent::Dragged { id: line, by: -8.0 }, UiEvent::DragEnded(line)]);
+    assert_eq!(ui.key(Key::Right, SHIFT, &mut clip)[0], UiEvent::Dragged { id: line, by: 32.0 });
+    assert_eq!(ui.key(Key::Enter, NONE, &mut clip), [UiEvent::Clicked(line)]);
+}
+
+#[test]
+fn a_splitter_under_something_open_or_gone_is_not_grabbed() {
+    use hyperpane::widgets::{Cursor, Overlay};
+    let (mut ui, line) = panes();
+    let dialog = ui.overlay(Overlay::dialog(), Style::new().size(120.0, 80.0));
+    ui.open(dialog);
+    ui.layout();
+    assert_eq!(ui.mouse_move(100.0, 5.0), Cursor::Arrow);
+    ui.close(dialog);
+    ui.mouse_down(100.0, 5.0, false, false);
+    assert_eq!(ui.dragging(), Some(line));
+    ui.remove(line);
+    assert_eq!(ui.dragging(), None);
+    ui.layout();
+    assert_eq!(ui.mouse_move(100.0, 5.0), Cursor::Arrow);
+}
+
+#[test]
+fn a_splitters_thick_line_is_repainted_when_it_comes_and_goes() {
+    use hyperpane::skia::render_offscreen;
+    let (mut ui, _) = panes();
+    let (_, calm) = render_offscreen(&mut ui, 300, 200, 1.0);
+    ui.take_damage();
+    ui.mouse_move(101.0, 50.0);
+    ui.layout();
+    let d = ui.take_damage();
+    assert!(d.iter().any(|r| r.x <= 99.0 && r.right() >= 102.0 && r.h >= 200.0), "{d:?}");
+    let (_, hot) = render_offscreen(&mut ui, 300, 200, 1.0);
+    assert_ne!(calm.data(), hot.data());
+    ui.mouse_move(200.0, 50.0);
+    let (_, after) = render_offscreen(&mut ui, 300, 200, 1.0);
+    assert_eq!(calm.data(), after.data());
+}
