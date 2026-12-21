@@ -1053,7 +1053,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             return 0;
         }
         WM_SETCURSOR if (lp & 0xFFFF) as u32 == HTCLIENT => {
-            let id = if st.cursor == Cursor::IBeam { IDC_IBEAM } else { IDC_ARROW };
+            let id = match st.cursor {
+                Cursor::Arrow => IDC_ARROW,
+                Cursor::IBeam => IDC_IBEAM,
+                Cursor::Hand => IDC_HAND,
+            };
             SetCursor(LoadCursorW(std::ptr::null_mut(), id));
             return 1;
         }

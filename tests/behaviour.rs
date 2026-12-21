@@ -1214,3 +1214,15 @@ fn typing_finds_items_in_a_virtual_list_like_a_windows_list() {
     assert!(ui.insert_text("z").is_empty());
     assert_eq!(ui.virtual_selected(list), Some(6));
 }
+
+#[test]
+fn the_hand_shows_over_what_a_click_acts_on_only_when_the_app_asks() {
+    use hyperpane::widgets::Cursor;
+    let mut f = form();
+    let (ok, field) = (center(&f.ui, f.ok), center(&f.ui, f.fields[0]));
+    assert_eq!(f.ui.mouse_move(ok.0, ok.1), Cursor::Arrow, "the arrow, as Windows' own programs do");
+    f.ui.hand_cursor = true;
+    assert_eq!(f.ui.mouse_move(ok.0, ok.1), Cursor::Hand);
+    assert_eq!(f.ui.mouse_move(field.0, field.1), Cursor::IBeam, "text keeps its own");
+    assert_eq!(f.ui.mouse_move(-5.0, -5.0), Cursor::Arrow);
+}

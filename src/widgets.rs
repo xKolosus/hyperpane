@@ -835,6 +835,8 @@ impl Mods {
 pub enum Cursor {
     Arrow,
     IBeam,
+    /// Over what a click acts on, when the app asks for it ([`Ui::hand_cursor`]).
+    Hand,
 }
 
 pub struct Ui {
@@ -897,6 +899,9 @@ pub struct Ui {
     /// What screen readers call the title-bar buttons ([`Ui::set_caption_names`]).
     pub(crate) captions: CaptionNames,
     pub(crate) captions_set: bool,
+    /// Shows the hand over buttons, choices, toggles, clickable nodes and list rows, as web apps do. Off by default:
+    /// Windows' own programs keep the arrow there.
+    pub hand_cursor: bool,
     /// High contrast: focus rings always shown, controls always outlined.
     pub(crate) high_contrast: bool,
     /// Times each node was asked to announce itself again ([`Ui::announce`]).
@@ -994,7 +999,7 @@ fn ring_reach(kind: &Kind) -> f32 {
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, right_pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), menus: Default::default(), menu_items: Default::default(), menu_tooltip: None, events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, right_pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), menus: Default::default(), menu_items: Default::default(), menu_tooltip: None, events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, hand_cursor: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -3037,6 +3042,8 @@ impl Ui {
         }
         match target.map(|t| &self.nodes[t].kind) {
             Some(Kind::Field(_)) => Cursor::IBeam,
+            Some(_) if self.hand_cursor => Cursor::Hand,
+            None if self.hand_cursor && bar.is_none() && self.virtual_row_at(x, y).is_some() => Cursor::Hand,
             _ => Cursor::Arrow,
         }
     }

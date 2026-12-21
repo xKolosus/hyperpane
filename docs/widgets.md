@@ -367,6 +367,8 @@ quoted in the commits. Rows taken 02:10–02:37, while other sessions compiled, 
   `SPI_GETHIGHCONTRAST` + `GetSysColor` (window, window text, highlight, highlight text,
   button face and text, gray text, hot light), the registry's `TextScaleFactor` (Settings,
   Accessibility, Text size; 100 to 225 %), `SPI_GETCLIENTAREAANIMATION`.
+- **Hand cursor:** `Ui::hand_cursor = true` shows the hand over buttons, choices, toggles, clickable nodes and list
+  rows. Off by default, as Windows' own programs keep the arrow.
 - **High contrast:** `hyperpane::SystemColors` (with `high_contrast_black()` and
   `high_contrast_white()` for tests), `Theme::system_contrast(&colors, font)`; the window
   sets `Ui::set_high_contrast(true)`: focus rings show for mouse focus too, every control
