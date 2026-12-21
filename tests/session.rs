@@ -5,7 +5,6 @@
 
 #![cfg(windows)]
 
-#[allow(dead_code)]
 #[path = "../examples/common/screen.rs"]
 mod screen;
 

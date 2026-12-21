@@ -269,6 +269,7 @@ const TOOLTIP_GAP_Y: f32 = 4.0;
 ///
 /// Opens to the right by default (`parent_rect.right() - overlap`); flips to the left
 /// (`parent_rect.x - sub_w + overlap`) if it would overflow the right edge.
+#[allow(clippy::too_many_arguments)]
 pub fn place_submenu_rect(
     parent_rect: Rect,
     item_rect: Rect,

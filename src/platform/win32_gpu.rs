@@ -183,13 +183,11 @@ impl GpuLayers {
                     let _ = l.visual.SetOffsetY2(y0 as f32);
                     let _ = l.visual.SetClip2(&clip);
                 }
-                if fresh || pending.contains(&id) {
-                    if draw(dev, ui, id, l, scale, x0, y0).is_ok() {
-                        unsafe {
-                            let _ = l.swap.Present(0, DXGI_PRESENT(0));
-                        }
-                        self.presents += 1;
+                if (fresh || pending.contains(&id)) && draw(dev, ui, id, l, scale, x0, y0).is_ok() {
+                    unsafe {
+                        let _ = l.swap.Present(0, DXGI_PRESENT(0));
                     }
+                    self.presents += 1;
                 }
                 changed = true;
             }

@@ -156,7 +156,8 @@ impl App for Motion {
             let state = ui.layer_report().iter().find(|l| l.id == flow).map(|l| format!("{:?}", l.state)).unwrap_or_default();
             // Each step: its label, the hold before it acts, what it waits for (layers on the
             // GPU, the flow field's state, the device) and how long at most.
-            let steps: [(&str, f64, usize, &str, Option<&str>, f64); 6] = [
+            type Step = (&'static str, f64, usize, &'static str, Option<&'static str>, f64);
+            let steps: [Step; 6] = [
                 ("before_dialog", 0.0, 2, "Gpu", Some("ready"), 8.0),
                 ("dialog_open", 0.0, 1, "Frozen", None, 2.0),
                 // The dialog stays open 1 s (frozen frames are measured), then closes.

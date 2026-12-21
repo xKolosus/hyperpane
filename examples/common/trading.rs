@@ -75,12 +75,16 @@ pub struct Trade {
     pub at: f32,
 }
 
+/// One side of the order book: (price, size) by level.
+pub type Side = Vec<(f64, u32)>;
+
 pub struct State {
     pub t: f32,
     pub sel: usize,
     pub syms: Vec<Sym>,
     pub tape: VecDeque<Trade>,
-    pub book: (Vec<(f64, u32)>, Vec<(f64, u32)>),
+    /// Bids, asks.
+    pub book: (Side, Side),
     pub updates: u64,
     /// Updates owed from fractions of the last frames.
     owed: f64,

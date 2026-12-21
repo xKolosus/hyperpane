@@ -338,10 +338,8 @@ pub fn wrap(font: Font, size: f32, text: &str, width: f32) -> Vec<WrappedLine> {
 /// The line holding a caret at byte `b` (at a soft break, the start of the next line).
 pub fn line_of(lines: &[WrappedLine], b: usize) -> usize {
     for (i, l) in lines.iter().enumerate() {
-        if b < l.end || (b == l.end && lines.get(i + 1).is_none_or(|n| n.start > b)) {
-            if b >= l.start {
-                return i;
-            }
+        if b >= l.start && (b < l.end || (b == l.end && lines.get(i + 1).is_none_or(|n| n.start > b))) {
+            return i;
         }
     }
     lines.len().saturating_sub(1)

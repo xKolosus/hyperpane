@@ -468,7 +468,7 @@ impl Canvas for D2dCanvas<'_> {
             // Premultiplied BGRA, as Direct2D wants.
             let px: Vec<u8> = match &kept {
                 Some(pm) => pm.data().to_vec(),
-                None => image.rgba.chunks_exact(4).flat_map(|s| {
+                None => image.rgba.as_chunks::<4>().0.iter().flat_map(|s| {
                     let a = s[3] as u32;
                     [(s[2] as u32 * a / 255) as u8, (s[1] as u32 * a / 255) as u8, (s[0] as u32 * a / 255) as u8, s[3]]
                 }).collect(),
@@ -519,9 +519,9 @@ pub fn render_offscreen(dev: &GpuDevice, ui: &mut Ui, w: u32, h: u32, scale: f32
     let mut out = vec![0u8; (w * h * 4) as usize];
     for y in 0..h as usize {
         let row = unsafe { std::slice::from_raw_parts(map.bits.add(y * map.pitch as usize), w as usize * 4) };
-        for (x, p) in row.chunks_exact(4).enumerate() {
+        for (x, p) in row.as_chunks::<4>().0.iter().enumerate() {
             let a = p[3] as u32;
-            let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a / 2) / a).min(255) as u8 };
+            let un = |c: u8| (c as u32 * 255 + a / 2).checked_div(a).unwrap_or(0).min(255) as u8;
             out[(y * w as usize + x) * 4..][..4].copy_from_slice(&[un(p[2]), un(p[1]), un(p[0]), p[3]]);
         }
     }

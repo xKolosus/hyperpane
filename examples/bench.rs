@@ -390,7 +390,7 @@ impl Bench {
     /// it was every other key), and starts its clock.
     fn post_key(&mut self, ctx: &Ctx) {
         self.sent = Some(Instant::now());
-        if self.keys_sent % 2 == 0 {
+        if self.keys_sent.is_multiple_of(2) {
             ctx.post_char('7');
         } else {
             ctx.post_key(Key::Backspace);

@@ -330,9 +330,9 @@ fn hinted_outline(font: Font, id: u16, px: f32, lcd: bool, sx: f32, ox: f32, oy:
     use skrifa::MetadataProvider;
     OUTLINES.with(|o| {
         let mut o = o.borrow_mut();
-        if !o.contains_key(&font) {
+        if let std::collections::hash_map::Entry::Vacant(e) = o.entry(font) {
             let r = skrifa::FontRef::from_index(font.bytes(), font.index()).ok()?;
-            o.insert(font, r.outline_glyphs());
+            e.insert(r.outline_glyphs());
         }
         let outlines = o.get(&font)?;
         let glyph = outlines.get(skrifa::GlyphId::new(id as u32))?;
@@ -437,7 +437,7 @@ fn rasterize(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> RawGlyph {
     let k = (r.contrast.clamp(0.0, 1.0) * 256.0) as u32;
     let lift = |c: u32| (c + c * (255 - c) * k / (255 * 256)).min(255) as u8;
     if !lcd {
-        let cov = pm.data().chunks_exact(4).map(|p| lift(p[3] as u32)).collect();
+        let cov = pm.data().as_chunks::<4>().0.iter().map(|p| lift(p[3] as u32)).collect();
         return RawGlyph { left, top, w, h, cov, lcd: false };
     }
     // FreeType's default LCD filter (0x08 0x4D 0x56 0x4D 0x08), over each row's samples.
@@ -446,7 +446,7 @@ fn rasterize(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> RawGlyph {
     let mut cov = Vec::with_capacity((w * h * 3) as usize);
     let mut row = vec![0u32; n];
     for y in 0..h as usize {
-        for (i, p) in pm.data()[y * n * 4..(y + 1) * n * 4].chunks_exact(4).enumerate() {
+        for (i, p) in pm.data()[y * n * 4..(y + 1) * n * 4].as_chunks::<4>().0.iter().enumerate() {
             row[i] = p[3] as u32;
         }
         let at = |i: isize| if i >= 0 && (i as usize) < n { row[i as usize] } else { 0 };
@@ -527,8 +527,10 @@ pub fn glyph_bitmap(font: Font, id: u16, px: f32, sub: u8, lcd: bool) -> Arc<Gly
 /// using the same key never draw each other's picture. The window's thread owns it; a
 /// recording hands tiles the pictures they copy.
 type LayerMeta = (u32, u32, i32, i32, u32, bool);
+/// The kept pictures, by scope and key.
+type Layers = HashMap<(u64, u64), (LayerMeta, Arc<sk::Pixmap>)>;
 thread_local! {
-    static LAYERS: RefCell<HashMap<(u64, u64), (LayerMeta, Arc<sk::Pixmap>)>> = RefCell::new(HashMap::new());
+    static LAYERS: RefCell<Layers> = RefCell::new(HashMap::new());
 }
 
 /// The picture `draw` makes for `draw_cached(key, r)` under `ctm`, drawn now if the cache
@@ -580,7 +582,7 @@ pub(crate) fn image_pixmap(image: &Image, swap: bool) -> Option<Arc<sk::Pixmap>>
             // Kept once (`Image::premultiplied`), wanted in the other channel order: the
             // same pixels with red and blue exchanged, in its place.
             let mut other = (**pm).clone();
-            for p in other.data_mut().chunks_exact_mut(4) {
+            for p in other.data_mut().as_chunks_mut::<4>().0 {
                 p.swap(0, 2);
             }
             let other = Arc::new(other);
@@ -592,7 +594,7 @@ pub(crate) fn image_pixmap(image: &Image, swap: bool) -> Option<Arc<sk::Pixmap>>
         return None;
     }
     let mut pm = sk::Pixmap::new(image.width, image.height)?;
-    for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(image.rgba.chunks_exact(4)) {
+    for (d, s) in pm.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(image.rgba.as_chunks::<4>().0) {
         let a = s[3] as u32;
         let (r, g, b) = ((s[0] as u32 * a / 255) as u8, (s[1] as u32 * a / 255) as u8, (s[2] as u32 * a / 255) as u8);
         d.copy_from_slice(&if swap { [b, g, r, s[3]] } else { [r, g, b, s[3]] });
@@ -609,7 +611,7 @@ pub(crate) fn premultiplied_backend(width: u32, height: u32, mut rgba: Vec<u8>) 
     if rgba.len() != (width as usize) * (height as usize) * 4 {
         return Err(rgba);
     }
-    for p in rgba.chunks_exact_mut(4) {
+    for p in rgba.as_chunks_mut::<4>().0 {
         let a = p[3] as u32;
         let (r, g, b) = ((p[0] as u32 * a / 255) as u8, (p[1] as u32 * a / 255) as u8, (p[2] as u32 * a / 255) as u8);
         p[0] = b;
@@ -626,10 +628,12 @@ pub(crate) fn straight_from_backend(image: &Image) -> Option<Vec<u8>> {
     let (swap, pm) = slot.as_ref()?.downcast_ref::<ImageBackend>()?.cpu.as_ref()?;
     Some(
         pm.data()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|p| {
                 let a = p[3] as u32;
-                let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a / 2) / a).min(255) as u8 };
+                let un = |c: u8| (c as u32 * 255 + a / 2).checked_div(a).unwrap_or(0).min(255) as u8;
                 let (r, b) = if *swap { (p[2], p[0]) } else { (p[0], p[2]) };
                 [un(r), un(p[1]), un(b), p[3]]
             })
@@ -931,7 +935,7 @@ const THIN_LINE_MAX: f32 = 8.0;
 pub(crate) fn thin_segments_ok(ctm: &Transform, path: &Path, width: f32) -> bool {
     let uniform = ctm.is_axis_aligned() && (ctm.sx.abs() - ctm.sy.abs()).abs() < 1e-4;
     let w = width * ctm.sx.abs();
-    uniform && w > 0.0 && w <= THIN_LINE_MAX && path.els.len() % 2 == 0 && path.els.chunks_exact(2).all(|p| matches!(p, [PathEl::Move(..), PathEl::Line(..)]))
+    uniform && w > 0.0 && w <= THIN_LINE_MAX && path.els.len().is_multiple_of(2) && path.els.as_chunks::<2>().0.iter().all(|p| matches!(p, [PathEl::Move(..), PathEl::Line(..)]))
 }
 
 /// A colour as premultiplied bytes in the target's channel order, each 0..255.
@@ -1011,7 +1015,7 @@ impl SkiaCanvas<'_> {
                     let px = [s[0] as u8, s[1] as u8, s[2] as u8, 255];
                     span.as_chunks_mut::<4>().0.fill(px);
                 } else {
-                    for px in span.chunks_exact_mut(4) {
+                    for px in span.as_chunks_mut::<4>().0 {
                         blend(px, &s, va);
                     }
                 }
@@ -1137,7 +1141,7 @@ impl SkiaCanvas<'_> {
             return false;
         }
         let w = self.uniform_width(width).unwrap_or(0.0);
-        for p in path.els.chunks_exact(2) {
+        for p in path.els.as_chunks::<2>().0 {
             if let [PathEl::Move(x0, y0), PathEl::Line(x1, y1)] = *p {
                 let (a, b) = (self.ctm.apply(x0, y0), self.ctm.apply(x1, y1));
                 if !self.thin_line(a, b, w, color, round) {
@@ -1420,13 +1424,13 @@ fn band_cuts(rect: (i32, i32, i32, i32), n: usize, ops: &[crate::record::Op]) ->
     }
     let ok = |y: i32| big.iter().all(|op| crate::record::exact_cut(op, y as f32));
     let reach = (b - t) / n / 2 - 1;
-    for k in 1..n as usize {
-        let y = cuts[k];
+    for cut in &mut cuts[1..n as usize] {
+        let y = *cut;
         if ok(y) {
             continue;
         }
         if let Some(d) = (1..reach.max(1)).find(|d| ok(y - d) || ok(y + d)) {
-            cuts[k] = if ok(y - d) { y - d } else { y + d };
+            *cut = if ok(y - d) { y - d } else { y + d };
         }
     }
     cuts
@@ -1676,7 +1680,7 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
             let r = Rect::new(band.0 as f32, band.1 as f32, (band.2 - band.0) as f32, (band.3 - band.1) as f32);
             recordings[k].ops.iter().enumerate().filter(|(i, op)| rasters[k][*i].crossing && op.bounds.intersect(&r).is_some()).map(|(_, op)| op.bounds.area()).fold(0.0, f32::max)
         };
-        let mut keyed: Vec<(f32, (usize, (i32, i32, i32, i32)))> = band_jobs.into_iter().map(|j| (biggest(j.0, &j.1), j)).collect();
+        let mut keyed: Vec<(f32, _)> = band_jobs.into_iter().map(|j| (biggest(j.0, &j.1), j)).collect();
         keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
         keyed.into_iter().map(|(_, j)| j).collect::<Vec<_>>()
     };
@@ -1687,7 +1691,8 @@ pub fn render_rects(ui: &Ui, target: &mut [u8], w: u32, h: u32, rects: &[(i32, i
     // Thread time of every job, summed: the frame's rasterising cost on one thread.
     let raster_ns = Arc::new(std::sync::atomic::AtomicU64::new(0));
     // With the trace: each job's (kind, index, start ms, end ms, thread, ms waited).
-    let jobs_trace: Arc<std::sync::Mutex<Vec<(char, usize, f64, f64, String, f32)>>> = Arc::default();
+    type JobTrace = (char, usize, f64, f64, String, f32);
+    let jobs_trace: Arc<std::sync::Mutex<Vec<JobTrace>>> = Arc::default();
     let out = Arc::new(Target(target.as_mut_ptr(), target.len()));
     let (jobs, paths) = (Arc::new(band_jobs), Arc::new(path_jobs));
     let (recs, ras, tms, jobs_, paths_, jtr, rns) = (recordings.clone(), rasters.clone(), times.clone(), jobs.clone(), paths.clone(), jobs_trace.clone(), raster_ns.clone());
@@ -1893,7 +1898,7 @@ mod tests {
             assert_eq!(draw(&twice).data(), draw(&once).data(), "swap {swap}");
         }
         let back = once.straight_rgba();
-        for (p, q) in rgba.chunks_exact(4).zip(back.chunks_exact(4)) {
+        for (p, q) in rgba.as_chunks::<4>().0.iter().zip(back.as_chunks::<4>().0) {
             if p[3] == 255 {
                 assert_eq!(p, q);
             } else {
@@ -1926,9 +1931,9 @@ mod tests {
         let bm = glyph_bitmap(g.font, g.id, 14.0, 0, false);
         assert!(bm.width() > 0 && bm.height() > 0 && !bm.is_lcd());
         assert_eq!(bm.coverage().len(), (bm.width() * bm.height()) as usize);
-        assert!(bm.coverage().iter().any(|&c| c == 255), "a 14 px H has solid pixels");
+        assert!(bm.coverage().contains(&255), "a 14 px H has solid pixels");
         assert!(bm.top() < 0 && bm.top() + bm.height() >= 0, "the H stands on the baseline: top {} height {}", bm.top(), bm.height());
-        assert!(glyph_cache_len() >= before + 1);
+        assert!(glyph_cache_len() > before);
         assert!(Arc::ptr_eq(&bm, &glyph_bitmap(g.font, g.id, 14.0, 0, false)), "the same handle every time");
         assert!(std::ptr::eq(bm.coverage().as_ptr(), glyph(g.font, g.id, 14.0, 0, false).coverage().as_ptr()), "the cache's bytes, not a copy");
         // Out-of-range sub-pixel offsets clamp rather than make a new key.
@@ -2023,7 +2028,7 @@ mod tests {
         let cuts = band_cuts((0, 0, 300, 330), 11, &[big]);
         assert_eq!(cuts.len(), 12);
         assert!(cuts.windows(2).all(|c| c[1] > c[0]));
-        assert!(cuts[1..11].iter().all(|&y| y <= 14 || (y >= 36 && y <= 294) || y >= 316), "cuts {cuts:?} still cross the corners");
+        assert!(cuts[1..11].iter().all(|&y| y <= 14 || (36..=294).contains(&y) || y >= 316), "cuts {cuts:?} still cross the corners");
     }
 
     /// The polyline path against tiny-skia's stroker on a few shapes (a vertical line
@@ -2065,10 +2070,10 @@ mod tests {
                     }
                 }
             }
-            let ink = |pm: &sk::Pixmap| pm.data().chunks_exact(4).map(|p| p[3] as f64).sum::<f64>();
+            let ink = |pm: &sk::Pixmap| pm.data().as_chunks::<4>().0.iter().map(|p| p[3] as f64).sum::<f64>();
             let (a, b) = (ink(&fast), ink(&slow));
             assert!((a - b).abs() / b < 0.01, "{name}: ink {a} vs tiny-skia {b}");
-            for (i, (f, s)) in fast.data().chunks_exact(4).zip(slow.data().chunks_exact(4)).enumerate() {
+            for (i, (f, s)) in fast.data().as_chunks::<4>().0.iter().zip(slow.data().as_chunks::<4>().0).enumerate() {
                 let d = (0..4).map(|k| f[k].abs_diff(s[k])).max().unwrap();
                 assert!(d <= 40, "{name}: pixel ({}, {}) differs by {d}: {f:?} vs tiny-skia {s:?}", i % 40, i / 40);
                 assert!(!(s[3] == 0 && f[3] > 40), "{name}: pixel ({}, {}) drawn where tiny-skia drew nothing", i % 40, i / 40);
@@ -2093,10 +2098,10 @@ mod tests {
             let mut cv = SkiaCanvas::new(slow.as_mut(), Transform::IDENTITY, false);
             cv.stroke_slow(&p, c, 1.4, true);
         }
-        let ink = |pm: &sk::Pixmap| pm.data().chunks_exact(4).map(|p| p[3] as u64).sum::<u64>() as f64;
+        let ink = |pm: &sk::Pixmap| pm.data().as_chunks::<4>().0.iter().map(|p| p[3] as u64).sum::<u64>() as f64;
         let (a, b) = (ink(&fast), ink(&slow));
         assert!((a - b).abs() / b < 0.05, "ink fast {a} vs tiny-skia {b}");
-        for (i, (f, s)) in fast.data().chunks_exact(4).zip(slow.data().chunks_exact(4)).enumerate() {
+        for (i, (f, s)) in fast.data().as_chunks::<4>().0.iter().zip(slow.data().as_chunks::<4>().0).enumerate() {
             assert!(!(s[3] == 0 && f[3] > 40), "pixel {i}: fast path drew {} where tiny-skia drew nothing", f[3]);
         }
     }

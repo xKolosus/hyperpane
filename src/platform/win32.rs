@@ -796,14 +796,14 @@ pub fn system_settings() -> SystemSettings {
                 crate::canvas::Color { r: (v & 0xFF) as u8, g: (v >> 8 & 0xFF) as u8, b: (v >> 16 & 0xFF) as u8, a: 255 }
             };
             s.high_contrast = Some(crate::theme::SystemColors {
-                window: c(COLOR_WINDOW as i32),
-                window_text: c(COLOR_WINDOWTEXT as i32),
-                highlight: c(COLOR_HIGHLIGHT as i32),
-                highlight_text: c(COLOR_HIGHLIGHTTEXT as i32),
-                button_face: c(COLOR_BTNFACE as i32),
-                button_text: c(COLOR_BTNTEXT as i32),
-                gray_text: c(COLOR_GRAYTEXT as i32),
-                hotlight: c(COLOR_HOTLIGHT as i32),
+                window: c(COLOR_WINDOW),
+                window_text: c(COLOR_WINDOWTEXT),
+                highlight: c(COLOR_HIGHLIGHT),
+                highlight_text: c(COLOR_HIGHLIGHTTEXT),
+                button_face: c(COLOR_BTNFACE),
+                button_text: c(COLOR_BTNTEXT),
+                gray_text: c(COLOR_GRAYTEXT),
+                hotlight: c(COLOR_HOTLIGHT),
             });
         }
         let mut anim: i32 = 1;

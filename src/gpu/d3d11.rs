@@ -58,7 +58,7 @@ impl Backend for D3d11Backend {
         // Loaded from d3d11.dll now, not at the process's start (see `dll`).
         let lv: Vec<i32> = levels.iter().map(|l| l.0).collect();
         let (mut dev_ptr, mut ctx_ptr, mut level) = (std::ptr::null_mut(), std::ptr::null_mut(), 0i32);
-        unsafe { super::dll::d3d11_create_device(std::ptr::null_mut(), driver.0, D3D11_CREATE_DEVICE_BGRA_SUPPORT.0 as u32, &lv, D3D11_SDK_VERSION, &mut dev_ptr, &mut level, &mut ctx_ptr) }.map_err(fail)?;
+        unsafe { super::dll::d3d11_create_device(std::ptr::null_mut(), driver.0, D3D11_CREATE_DEVICE_BGRA_SUPPORT.0, &lv, D3D11_SDK_VERSION, &mut dev_ptr, &mut level, &mut ctx_ptr) }.map_err(fail)?;
         if dev_ptr.is_null() || ctx_ptr.is_null() {
             return Err(Refusal::Failed("no device".into()));
         }

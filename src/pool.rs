@@ -311,7 +311,7 @@ mod tests {
         std::thread::sleep(IDLE_TRIM + Duration::from_millis(600));
         let idle = TRIMMED.load(Ordering::Relaxed) - before - busy;
         assert_eq!(busy, 0, "no trim while frames keep coming");
-        assert!(idle >= 1 && idle <= threads() - 1, "each worker that ran trims once: {idle}");
+        assert!(idle >= 1 && idle < threads(), "each worker that ran trims once: {idle}");
     }
 
     #[test]

@@ -248,11 +248,11 @@ pub fn tick(ui: &mut Ui, ids: &Ids, data: &Rc<RefCell<Data>>) {
     }
     let d = data.borrow();
     let tick = d.t / PER_TICK as u64;
-    if tick % 60 == 0 {
+    if tick.is_multiple_of(60) {
         numbers(ui, ids, &d);
     }
-    if tick % 30 == 0 {
-        let flash = d.hr > 120.0 && (tick / 30) % 2 == 0;
+    if tick.is_multiple_of(30) {
+        let flash = d.hr > 120.0 && (tick / 30).is_multiple_of(2);
         ui.set_fill(ids.alarm, Some(if flash { RED } else if d.hr > 120.0 { Color::hex(0x5A1A1C) } else { Color::hex(0x0B0C0E) }));
     }
 }

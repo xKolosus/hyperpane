@@ -21,6 +21,10 @@ pub mod d3d11;
 mod dll;
 
 /// `DCompositionCreateDevice`, loaded on first use (for the window's GPU layers).
+///
+/// # Safety
+/// `T` must be an interface `DCompositionCreateDevice` makes (`IDCompositionDevice`): the
+/// pointer it returns is taken as a `T`.
 #[cfg(all(windows, feature = "gpu"))]
 pub unsafe fn dll_dcomp<T: windows::core::Interface>(dxgi: &windows::Win32::Graphics::Dxgi::IDXGIDevice) -> windows::core::Result<T> {
     unsafe { dll::dcomp_create_device(windows::core::Interface::as_raw(dxgi)) }
@@ -71,6 +75,9 @@ pub trait Backend: Send + 'static {
     fn is_lost(device: &Self::Device) -> bool;
 }
 
+/// What the worker thread sends back: the device and what its adapter is, or why not.
+type Created<B> = Result<(<B as Backend>::Device, AdapterInfo), Refusal>;
+
 /// The device's lifetime: see the module's documentation.
 pub struct Devices<B: Backend + Clone> {
     backend: B,
@@ -78,7 +85,7 @@ pub struct Devices<B: Backend + Clone> {
     pub info: Option<AdapterInfo>,
     pub state: Device,
     pub refusal: Option<Refusal>,
-    pending: Option<Receiver<Result<(B::Device, AdapterInfo), Refusal>>>,
+    pending: Option<Receiver<Created<B>>>,
     losses: u32,
     retry_at: Option<Instant>,
     idle_since: Option<Instant>,

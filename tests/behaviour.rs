@@ -501,7 +501,7 @@ fn sample() -> (Ui, screen::Ids, Vec<screen::Line>) {
 }
 
 /// A click, with the app reacting to what it raises.
-fn click(ui: &mut Ui, ids: &screen::Ids, data: &mut Vec<screen::Line>, id: Id) {
+fn click(ui: &mut Ui, ids: &screen::Ids, data: &mut [screen::Line], id: Id) {
     let (x, y) = center(ui, id);
     ui.mouse_down(x, y, false, false);
     for e in ui.take_events() {
@@ -513,7 +513,7 @@ fn click(ui: &mut Ui, ids: &screen::Ids, data: &mut Vec<screen::Line>, id: Id) {
     ui.layout();
 }
 
-fn press(ui: &mut Ui, ids: &screen::Ids, data: &mut Vec<screen::Line>, key: Key, m: Mods) {
+fn press(ui: &mut Ui, ids: &screen::Ids, data: &mut [screen::Line], key: Key, m: Mods) {
     for e in ui.key(key, m, &mut Clip::default()) {
         screen::handle(ui, ids, data, e);
     }

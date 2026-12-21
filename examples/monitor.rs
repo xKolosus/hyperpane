@@ -34,8 +34,11 @@ struct Monitor {
     selftest: Option<Vec<String>>,
 }
 
-/// The window's rectangle, the monitor's, and whether it is a topmost popup.
-fn placement(ctx: &Ctx) -> ((i32, i32, i32, i32), (i32, i32, i32, i32), bool, bool, bool) {
+/// Left, top, right, bottom, in device pixels.
+type Edges = (i32, i32, i32, i32);
+
+/// The window's rectangle, the monitor's, and whether it is topmost, a popup, and alive (open, not minimised).
+fn placement(ctx: &Ctx) -> (Edges, Edges, bool, bool, bool) {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;

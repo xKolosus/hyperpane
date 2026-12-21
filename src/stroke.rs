@@ -289,9 +289,11 @@ fn blend(px: &mut [u8], s: &[u32; 4], cov: u32) {
     }
 }
 
+/// One row's coverage, the crossings of a sub-scanline, the active edges and the touched blocks.
+type Row = (Vec<f32>, Vec<(f32, f32, usize)>, Vec<usize>, Vec<bool>);
 thread_local! {
-    /// One row's coverage and the crossings of a sub-scanline, kept between strokes.
-    static ROW: std::cell::RefCell<(Vec<f32>, Vec<(f32, f32, usize)>, Vec<usize>, Vec<bool>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new(), Vec::new())) };
+    /// The buffers of one row, kept between strokes.
+    static ROW: std::cell::RefCell<Row> = const { std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new(), Vec::new())) };
 }
 
 /// Frees this thread's row buffers ([`crate::pool::on_idle`]).
@@ -388,17 +390,18 @@ pub(crate) fn stroke_polyline(path: &Path, ctm: &Transform, width: f32, fill: &F
             let line = &mut data[y as usize * stride..];
             // Only the blocks of pixels a span touched: a thin stroke covers a few pixels of
             // a row that may be a thousand wide.
-            for b in (lo >> BLOCK)..=(hi >> BLOCK) {
-                if !blocks[b] {
+            let (first, last) = (lo >> BLOCK, hi >> BLOCK);
+            for (b, touched) in (first..).zip(&mut blocks[first..=last]) {
+                if !std::mem::take(touched) {
                     continue;
                 }
-                blocks[b] = false;
-                for i in (b << BLOCK)..((b + 1) << BLOCK).min(w) {
-                    let c = cov[i];
+                // `scan_row` keeps `hi` under `w`, so a block starts inside the row.
+                let from = b << BLOCK;
+                for (i, cell) in (from..).zip(&mut cov[from..(from + (1 << BLOCK)).min(w)]) {
+                    let c = std::mem::take(cell);
                     if c == 0.0 {
                         continue;
                     }
-                    cov[i] = 0.0;
                     let q = (c.min(1.0) * 256.0 + 0.5) as u32;
                     if q > 0 {
                         let x = rx0 + i as i32;
