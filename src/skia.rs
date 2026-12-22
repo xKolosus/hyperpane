@@ -1478,7 +1478,7 @@ fn compact_heap() {
     }
 }
 
-/// Frees the calling thread's rasterising buffers (what [`trim_raster_thread`] frees on a
+/// Frees the calling thread's rasterising buffers (what `trim_raster_thread` frees on a
 /// worker) and the shared hinting state (made again, in tens of microseconds, by the next
 /// glyph not yet in the cache), and compacts the heap: for the window's thread once the app
 /// has been still for [`crate::pool::IDLE_TRIM`]. Costs well under a millisecond; the next
@@ -1584,7 +1584,7 @@ pub fn last_banded_frame() -> BandedFrame {
 }
 
 /// Paints several device rectangles of a `w`×`h` target, each as [`render_rect`] would, but
-/// large damage is recorded once per rectangle ([`crate::record`]) and rasterised in bands on
+/// large damage is recorded once per rectangle (`crate::record`) and rasterised in bands on
 /// as many threads as make it quicker ([`crate::pool`], [`THREAD_SLICE_MS`]): the pixels
 /// repainted times the rasterising cost per pixel learned from the large frames before
 /// give its work, and every tenth of a millisecond of it is a thread, so all but the

@@ -1,10 +1,24 @@
 [package]
 name = "hyperpane"
-description = "A light retained UI toolkit: drawn on the CPU (tiny-skia) with room for GPU layers, rustybuzz text, a small widget set, the same Canvas for screen and PDF. Win32 first."
+description = "A light, retained-mode UI toolkit for Windows: drawn on the CPU, with GPU layers only where they pay, and one canvas for screen and PDF."
 version = "0.1.0"
 edition = "2021"
+# What the dependencies ask for with every feature on (krilla, for `pdf`).
+rust-version = "1.92"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/xKolosus/hyperpane"
+documentation = "https://docs.rs/hyperpane"
+readme = "README.md"
+keywords = ["gui", "ui", "widgets", "toolkit", "windows"]
+categories = ["gui", "os::windows-apis"]
+# The library alone: not the tests, their pictures and fonts, the measurements or the working notes.
+include = ["/src/**", "/build.rs", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
 publish = false
+
+[package.metadata.docs.rs]
+all-features = true
+default-target = "x86_64-pc-windows-msvc"
+targets = ["x86_64-pc-windows-msvc"]
 
 [features]
 # The krilla backend of `Canvas` (PDF). Off by default: an app binary does not need it.

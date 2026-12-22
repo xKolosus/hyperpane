@@ -31,21 +31,19 @@ redraws every frame at 4K (GPU layers move the heaviest views to the GPU one by 
 
 ## Set up
 
-Hyperpane is not on crates.io; depend on it by git commit, as InvoiceApp does:
+Hyperpane is not on crates.io; depend on it by git commit:
 
 ```toml
 [dependencies]
-hyperpane = { git = "file:///D:/code/hyperpane", rev = "6413125" }
+hyperpane = { git = "https://github.com/xKolosus/hyperpane", rev = "<commit>" }
 # With PDF output:
-# hyperpane = { git = "file:///D:/code/hyperpane", rev = "6413125", features = ["pdf"] }
+# hyperpane = { git = "https://github.com/xKolosus/hyperpane", rev = "<commit>", features = ["pdf"] }
 ```
 
-Only committed states reach your app; bump `rev` to take a new one. On this PC the toolchain
-lives in `D:\tools`:
+Only committed states reach your app; bump `rev` to take a new one. Then:
 
 ```powershell
-$env:RUSTUP_HOME = 'D:\tools\rustup'; $env:CARGO_HOME = 'D:\tools\cargo'
-D:\tools\cargo\bin\cargo.exe run --release
+cargo run --release
 ```
 
 Build in release: debug builds of tiny-skia and rustybuzz are many times slower and say

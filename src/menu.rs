@@ -1,7 +1,7 @@
 //! Context menu widget: point-anchored popup menu with icons, shortcut hints, separators,
 //! danger styling, disabled items with reason tooltips, and strictly one level of submenu.
 //!
-//! Built directly on Hyperpane's [`Overlay::popup_at`], [`Kind::Button`], and `Ui` focus/hover
+//! Built directly on Hyperpane's [`Overlay::popup_at`], [`Button`], and `Ui` focus/hover
 //! machinery so `Esc`, click-outside, arrow-key navigation, focus restoration, and AccessKit
 //! roles (`Menu` / `MenuItem`) work natively with zero extra dependencies.
 
@@ -108,7 +108,7 @@ pub struct ContextMenuStyle {
 
 impl ContextMenuStyle {
     /// Derives a context menu style from a Hyperpane [`Theme`].
-    /// Dark themes get Calm Charcoal surface tones matching Hearth's house style.
+    /// Dark themes get Calm Charcoal surface tones.
     pub fn from_theme(theme: &Theme) -> ContextMenuStyle {
         if theme.is_dark() {
             ContextMenuStyle {

@@ -9,7 +9,7 @@
 //! - Clips are axis-aligned clips pushed and popped with `save`/`restore`.
 //! - A run of solid rectangles (a grid of cells) is one `DrawSpriteBatch` call, not one
 //!   `FillRectangle` each ([`SPRITE_BATCH_MIN`]); other primitives are still one call each.
-//! - Resources outlive the frame ([`Resources`]): one solid brush recoloured per draw, the
+//! - Resources outlive the frame (`Resources`): one solid brush recoloured per draw, the
 //!   stroke style, a gradient brush per stop list, an image's bitmap in `Image::backend`;
 //!   a frame creates nothing it drew with the frame before.
 //! - [`render_offscreen`] draws a whole `Ui` into a bitmap and reads it back, so tests

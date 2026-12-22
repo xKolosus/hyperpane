@@ -60,7 +60,7 @@ flowchart LR
   list attribution among them), or a paid licence. InvoiceApp is moving away from Slint because of
   the attribution.
 - **Cost on this PC (software renderer):** 417 ms to first paint seen from outside (558 by
-  hand earlier), 10.3 MB private memory, a 19 MB exe, and about 5 ms to render the frame after a keystroke (its renderer has no
+  hand earlier), 10.3 MB private memory, a 25.8 MB exe (a whole app), and about 5 ms to render the frame after a keystroke (its renderer has no
   "presented" signal to time key-to-screen exactly).
 
 ### Hyperpane
@@ -102,8 +102,8 @@ flowchart LR
 | Platforms | macOS, Linux, Windows | Desktop, mobile, web, embedded | Windows (others planned) |
 | First paint, this PC, from outside (`scripts/compare.ps1`, 59d592f; a bare window: 352 ms) | 742 ms (InvoiceApp's prototype; 582 by hand) | 417 ms (558 by hand) | **367 ms; 99 ms in-process** |
 | Private memory | 100 MB | 10.3 MB | **6.9 MB** |
-| .exe | 15.3 MB (the prototype) | 19 MB | **3.5 MB** (2.0 without screen readers and GPU layers) |
-| Licence | Apache-2.0 | GPLv3 / royalty-free with conditions / paid | parts permissive; own licence to choose |
+| .exe | 15.3 MB (the prototype) | 25.8 MB (a whole app, not the form alone) | **3.5 MB** (2.0 without screen readers and GPU layers) |
+| Licence | Apache-2.0 | GPLv3 / royalty-free with conditions / paid | MIT or Apache-2.0 |
 
 ## Where each one wins
 
@@ -112,8 +112,8 @@ flowchart LR
 - **Slint** wins on reach (embedded to desktop), on its designer tooling and declarative
   language, and on maturity: years of widgets, accessibility and platform polish.
 - **Hyperpane** wins on start-up, memory, binary size, keystroke latency, one drawing path for
-  screen and PDF, and licence freedom. It is young: multi-line text, virtualised lists, font
-  fallback, accessibility and other operating systems are still to come ([roadmap](../roadmap.md)).
+  screen and PDF, and licence freedom. It is young: rich text editing and other operating
+  systems are still to come ([roadmap](../roadmap.md)).
 
 ## Sources
 

@@ -14,7 +14,7 @@ attribution.
 | First paint, seen from outside (`scripts/compare.ps1`) | 352 ms | 417 ms | 742 ms | **367 ms** |
 | First frame on screen, in-process | — | — | — | **99 ms** |
 | Private memory | 1.56 MB | 10.3 MB | 100 MB | **6.9 MB** |
-| .exe | 0.12 MB | 19 MB | 15.3 MB | **3.5 MB** |
+| .exe | 0.12 MB | 25.8 MB (a whole app) | 15.3 MB (the prototype) | **3.5 MB** |
 | Key to pixels on screen | — | ≈5 ms per frame | — | **0.6 ms (cores awake), 2.0 ms (quiet PC)** |
 
 Sources: `out/summary.json` at 59d592f (2026-11-18, round 5): `competitors.startup_compare`

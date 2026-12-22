@@ -4,7 +4,7 @@
 param(
     [int]$Runs = 5,
     [int]$Lines = 24,
-    [string]$Label = $env:COMPUTERNAME,
+    [string]$Label = "unnamed PC",
     [string]$Out = "out\bench.jsonl",
     [switch]$NoBuild
 )

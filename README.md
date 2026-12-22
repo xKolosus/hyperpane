@@ -9,8 +9,8 @@ and change it as the app runs. Hyperpane lays it out, shapes the text and redraw
 changed, on the CPU with tiny-skia. An app therefore starts about as fast as an empty window
 and stays at a few megabytes. Heavy views (large animated charts and diagrams) can move to
 GPU layers through the same `Canvas` trait, which also draws into PDF, so a chart looks the
-same on screen and on paper. Windows (Win32) comes first; everything outside
-`src/platform/` is platform-free. It is the UI core of
+same on screen and on paper. It runs on Windows only for now; everything outside
+`src/platform/` is platform-free, so other systems can follow. It is the UI core of
 [Hyperpane Engine](https://github.com/xKolosus/hyperpane-engine).
 
 ## Screenshots
@@ -34,9 +34,10 @@ and compare it pixel for pixel.
 - **Text.** rustybuzz shaping and ttf-parser outlines with a glyph cache. Grayscale or
   ClearType-style sub-pixel rendering, light hinting, fallback fonts by script (CJK,
   Devanagari, Greek, Cyrillic, symbols), IME pre-edit and ellipsis.
-- **Widgets.** Text, buttons, single-line fields (selection, clipboard, IME, undo,
-  placeholder), choices with pop-ups, toggles, scrolling lists, tables with cell navigation,
-  charts, images and dialogs. Nodes can be inserted, moved and removed while the app runs.
+- **Widgets.** Text (selectable, with links, where you want it), buttons, fields of one or
+  many lines (selection, clipboard, IME, undo, placeholder), choices with pop-ups, toggles,
+  scrolling lists, tables with cell navigation, splitters, context menus, charts, images and
+  dialogs. Nodes can be inserted, moved and removed while the app runs.
 - **Layout.** Rows and columns with fixed, fill and fit sizes, padding, gaps, alignment, and
   text that wraps to the width it gets.
 - **Keyboard first.** Shortcuts, Tab order, focus rings that scroll into view, and an
@@ -155,12 +156,21 @@ from `out/summary.json`. A low-end laptop (Intel HD 5500 graphics) has not been 
 | Full repaint at 1366×768 / 1920×1080 / 3840×2160 at 200 % | 2.4 / 3.1 / 10.6 ms |
 | Chart (392×210) redraw | 0.23 ms |
 
-For comparison, on the same PC and by the same method (`docs/first-measurements.md`):
+The 99 ms above is timed inside the process. To compare toolkits, `scripts/compare.ps1` times
+each program from outside, from its launch until its window shows the first pixels, so these
+figures are higher. Medians of 11 runs on the same PC, the programs taking turns
+(`competitors.startup_compare` in `out/summary.json`, commit 59d592f):
 
-| | First frame | Private memory | Executable |
-|---|---|---|---|
-| Slint, software renderer | 558 ms | 10.1 MB | 19 MB |
-| GPUI | 582 ms | about 104 MB | |
+| | First paint, from outside | Private memory |
+|---|---|---|
+| A bare Win32 window | 352 ms | 1.6 MB |
+| **Hyperpane** | **367 ms** | **6.9 MB** |
+| Slint 1.18, software renderer | 417 ms | 10.3 MB |
+| GPUI | 742 ms | 100 MB |
+
+The programs are not identical: Hyperpane's is the order form alone, Slint's is a complete app
+that opens on a similar form, and GPUI's is a prototype of it. Read the table as a guide to the
+size of the difference, not as a benchmark of the toolkits.
 
 `docs/measurements.md` explains how to read the numbers and how much other load each run had.
 

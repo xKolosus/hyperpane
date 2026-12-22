@@ -1,4 +1,4 @@
-//! The PDF backend of [`Canvas`] (feature `pdf`): krilla, as in `invoiceapp-document`. It
+//! The PDF backend of [`Canvas`] (feature `pdf`): krilla. It
 //! proves the seam: a chart drawn for the screen is drawn into a PDF page by the same code.
 //! Text goes in as real PDF text (krilla shapes and subsets the same embedded font files).
 
