@@ -1,3 +1,4 @@
 /target
 /out/*.pdf
 /probes/*/target
+/hyperpane-web/target

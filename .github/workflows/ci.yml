@@ -32,6 +32,8 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: hyperpane-web
 
   test:
     name: tests
@@ -44,6 +46,11 @@ jobs:
           toolchain: "1.99.1"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked --all-features
+      # A hostile page must not reach a local listener: with its content policy, then without it.
+      - run: cargo test --locked
+        working-directory: hyperpane-web
+      - run: cargo test --locked --features test-without-policy
+        working-directory: hyperpane-web
 
   doc:
     name: docs

@@ -112,6 +112,7 @@ Two documents go further:
 | `src/access.rs` | The accessibility tree (AccessKit, UI Automation) |
 | `src/chart.rs`, `src/table.rs`, `src/anim.rs` | Charts, tables and easing |
 | `src/platform/` | Win32: the window, input, IME, clipboard, DPI and the title bar |
+| `hyperpane-web/` | A separate crate: a locked-down web page inside a window, for HTML someone else made (WebView2) |
 | `examples/` | `hello`, `settings`, `dashboard`, `ledger`, `mail`, `motion`, `car`, `trading`, `monitor`, `bench` |
 | `tests/` | `golden.rs` (pictures), `behaviour.rs` (input through `Ui`), `access.rs`, `gpu.rs`, `guide.rs` |
 | `assets/fonts/` | The OFL fonts the tests and examples use (Figtree, Figtree Tab, Source Serif 4) |

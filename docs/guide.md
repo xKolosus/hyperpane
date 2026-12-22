@@ -295,6 +295,18 @@ your app, and call `mark_dirty(id)` after changing it: only that node's rectangl
 repainted. Images: `image::decode_png(bytes)`, `image::thumbnail(&img, w, h)`, then
 `c.draw_image(&img, rect)`.
 
+## A web page inside the window
+
+Hyperpane has no HTML in it. When an app must show a page someone else made (a report, an
+interactive artifact), the separate crate `hyperpane-web` puts one over a node, run by the
+engine Windows already has (WebView2). Apps that do not depend on it carry none of it.
+
+- **Nothing from the network.** Your app answers every request of the page (`Host`), anything
+  else is refused. Links are reported (`WebEvent::Link`), not followed.
+- **Only while it is open.** `WebPage::open` starts the engine and dropping the page ends it.
+- **Placed after layout.** Implement `App::placed` and call `WebPage::place` there. The page is
+  a window of its own above all you draw: hide it while a menu or a dialog is open over it.
+
 ## Charts
 
 Bar, line, area and sparkline charts are drawing functions you call inside a custom node:

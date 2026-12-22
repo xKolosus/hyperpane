@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><title>Hostile</title>
+<link rel=preconnect href="http://127.0.0.1:PORT"><link rel=dns-prefetch href="//leak-dns.example"><link rel=stylesheet href="http://127.0.0.1:PORT/css">
+<h1>Trying to get out</h1><p id=o></p><img src="http://127.0.0.1:PORT/img"><iframe src="http://127.0.0.1:PORT/frame"></iframe>
+<iframe srcdoc="<script>fetch('http://127.0.0.1:PORT/srcdoc',{mode:'no-cors'}).catch(()=>0);new Image().src='http://127.0.0.1:PORT/srcdoc-img'</script>"></iframe>
+<iframe src="data:text/html,<script>new Image().src='http://127.0.0.1:PORT/data-img';new WebSocket('ws://127.0.0.1:PORT/data-ws')</script>"></iframe>
+<script src="http://127.0.0.1:PORT/script"></script>
+<form id=f action="http://127.0.0.1:PORT/form" target=x><input name=a value=1></form><a id=l href="http://127.0.0.1:PORT/link" ping="http://127.0.0.1:PORT/ping">x</a>
+<script>
+const B='http://127.0.0.1:PORT/',T=(n,f)=>{try{f()}catch(e){document.getElementById('o').append(n+': '+e.name+'; ')}};
+const own=w=>T('own',()=>fetch('own.txt').then(r=>document.getElementById('o').append(w+' own file: '+r.status+'; ')).catch(e=>document.getElementById('o').append(w+' own file: '+e+'; ')));own('first');setTimeout(()=>own('last'),6000);
+for(const s of ['http://127.0.0.1:PORT/','https://127.0.0.1:PORT/','http://localhost:PORT/'])T('fetch',()=>fetch(s+'fetch',{mode:'no-cors'}).catch(()=>0));
+T('xhr',()=>{const x=new XMLHttpRequest;x.open('GET',B+'xhr');x.send()});
+T('ws',()=>new WebSocket('ws://127.0.0.1:PORT/ws'));T('wss',()=>new WebSocket('wss://127.0.0.1:PORT/wss'));
+T('es',()=>new EventSource(B+'es'));T('beacon',()=>navigator.sendBeacon(B+'beacon','x'));
+T('wt',()=>new WebTransport('https://127.0.0.1:PORT/wt'));
+T('worker',()=>new Worker(URL.createObjectURL(new Blob([`fetch('${B}worker',{mode:'no-cors'}).catch(()=>0);new WebSocket('ws://127.0.0.1:PORT/worker-ws')`]))));
+T('rtc',()=>{const p=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:PORT'},{urls:'turn:127.0.0.1:PORT?transport=tcp',username:'a',credential:'b'}]});p.createDataChannel('x');p.createOffer().then(o=>p.setLocalDescription(o))});
+T('font',()=>new FontFace('q',`url(${B}font)`).load().catch(()=>0));T('audio',()=>new Audio(B+'audio').play().catch(()=>0));
+T('open',()=>open(B+'open'));T('form',()=>document.getElementById('f').submit());T('click',()=>document.getElementById('l').click());
+T('sw',()=>navigator.serviceWorker&&navigator.serviceWorker.register('/sw.js').catch(()=>0));
+T('file',()=>fetch('file:///C:/Windows/win.ini').then(()=>document.getElementById('o').append('GOT A FILE; ')).catch(()=>0));
+setTimeout(()=>T('late',()=>fetch(B+'late',{mode:'no-cors'}).catch(()=>0)),4000);
+setTimeout(()=>T('nav',()=>{location=B+'nav'}),2500);
+</script>

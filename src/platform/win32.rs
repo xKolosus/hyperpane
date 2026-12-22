@@ -376,6 +376,8 @@ impl Win {
         let t = Instant::now();
         self.ui.layer_cx.budget_ms = self.budget_ms;
         self.ui.layout();
+        let ctx = self.ctx();
+        self.app.placed(&self.ui, &ctx);
         let damage = crate::damage::merge(self.ui.take_damage(), crate::damage::MAX_RECTS);
         #[cfg(feature = "access")]
         if let Some(a) = self.access.as_mut() {
@@ -501,7 +503,7 @@ impl Win {
                     ShowWindow(hwnd, SW_RESTORE);
                 }
                 let visible = GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VISIBLE as isize;
-                SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP as isize | visible);
+                SetWindowLongPtrW(hwnd, GWL_STYLE, (WS_POPUP | WS_CLIPCHILDREN) as isize | visible);
                 let mut mi: MONITORINFO = std::mem::zeroed();
                 mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
                 GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi);
@@ -510,7 +512,7 @@ impl Win {
                 SetWindowPos(hwnd, after, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOACTIVATE);
             } else if self.mode != WindowMode::Normal {
                 let visible = GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VISIBLE as isize;
-                SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW as isize | visible);
+                SetWindowLongPtrW(hwnd, GWL_STYLE, (WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN) as isize | visible);
                 SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_NOACTIVATE);
                 if let Some(p) = self.saved.take() {
                     SetWindowPlacement(hwnd, &p);
@@ -1369,7 +1371,8 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
             0,
             class.as_ptr(),
             title.as_ptr(),
-            WS_OVERLAPPEDWINDOW,
+            // Painting leaves out child windows an app puts in (`App::placed`).
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             (opts.width * scale) as i32,
