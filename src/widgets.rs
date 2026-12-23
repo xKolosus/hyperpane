@@ -1061,6 +1061,18 @@ fn ring_reach(kind: &Kind) -> f32 {
     }
 }
 
+/// How far a node draws outside its rectangle: its ring, or a border, which is stroked across
+/// the edge.
+fn reach(n: &Node) -> f32 {
+    match ring_reach(&n.kind) {
+        r if r > 0.0 => r,
+        _ if n.style.border.is_some() => 1.0,
+        _ => 0.0,
+    }
+}
+/// The most that [`reach`] can be.
+const REACH_MOST: f32 = 8.0;
+
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
@@ -2407,14 +2419,8 @@ impl Ui {
         let vis = r.intersect(&clip).unwrap_or(Rect::new(r.x, r.y, 0.0, 0.0));
         let entry_cover;
         {
-            // How far this node draws outside its rectangle: a border is stroked across the
-            // edge, a focus ring sits outside it (swatches: 6.5 px plus the stroke).
             let n = &mut self.nodes[id];
-            let reach = match ring_reach(&n.kind) {
-                r if r > 0.0 => r,
-                _ if n.style.border.is_some() => 1.0,
-                _ => 0.0,
-            };
+            let reach = reach(n);
             let grow = |v: Rect| if reach > 0.0 { v.inset(-reach, -reach, -reach, -reach) } else { v };
             // Damage inside what an ancestor already damaged is not recorded again (a
             // rebound row of a virtual list damaged itself and each cell: 214 rectangles).
@@ -2595,8 +2601,22 @@ impl Ui {
 
     fn paint_node(&self, id: Id, c: &mut dyn Canvas, region: Rect) {
         let n = &self.nodes[id];
-        if !n.visible || n.rect.intersect(&region).is_none() {
+        if !n.visible {
             return;
+        }
+        if n.rect.intersect(&region).is_none() {
+            // What it draws outside its rectangle may still be there: a neighbour that repaints
+            // must not wipe a part of its focus ring. Out of view, nothing of it is.
+            let near = |by: f32| by > 0.0 && !n.vis.is_empty() && n.rect.inset(-by, -by, -by, -by).intersect(&region).is_some();
+            if !near(reach(n)) {
+                // Nor a part of a ring that sticks out of this one; a list cuts those.
+                if !n.children.is_empty() && !matches!(n.kind, Kind::List { .. }) && near(REACH_MOST) {
+                    for &k in &n.children {
+                        self.paint_node(k, c, region);
+                    }
+                }
+                return;
+            }
         }
         let s = &n.style;
         let r = n.rect;

@@ -20,13 +20,16 @@ use hyperpane::canvas::{Canvas, Color, Rect, Transform};
 use hyperpane::chart;
 use hyperpane::skia::{render_offscreen, SkiaCanvas};
 use hyperpane::text::shape;
-use hyperpane::widgets::{Align, Field, Key, Label, Len, Mods, Style, Ui};
+use hyperpane::widgets::{Align, Field, Key, Label, Len, Mods, Style, Swatch, Ui};
 use std::path::PathBuf;
 
 const CHANNEL_TOLERANCE: u8 = 2;
 const MAX_DIFFERENT: f64 = 0.0005;
 /// See `partial_repaints_match_full_repaints`.
 const LEFTOVER: u8 = 24;
+/// The same for rings around rings, whose soft edges lie over each other: those differ by up
+/// to 42 levels, a ring that is wiped by more than 100.
+const LEFTOVER_RINGS: u8 = 70;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -287,9 +290,9 @@ fn repaint_damage(ui: &mut Ui, pm: &mut tiny_skia::Pixmap) -> usize {
 }
 
 /// Pixels of the partly repainted `pm` that differ from the full repaint `full` by more
-/// than `LEFTOVER`; when there are any, both pictures go to `target/golden/<name>.partial.*`.
-fn leftovers(name: &str, pm: &tiny_skia::Pixmap, full: &tiny_skia::Pixmap) -> usize {
-    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEFTOVER)).count();
+/// than `most` levels; when there are any, both pictures go to `target/golden/<name>.partial.*`.
+fn leftovers(name: &str, pm: &tiny_skia::Pixmap, full: &tiny_skia::Pixmap, most: u8) -> usize {
+    let bad = pm.data().chunks(4).zip(full.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > most)).count();
     if bad > 0 {
         write_png(&root().join(format!("target/golden/{name}.partial.actual.png")), pm.width(), pm.height(), pm.data());
         write_png(&root().join(format!("target/golden/{name}.partial.full.png")), full.width(), full.height(), full.data());
@@ -347,6 +350,43 @@ fn partial_repaints_match_full_repaints_once() {
         }
         assert_eq!(bad, 0, "after '{name}', {bad} pixels differ from a full repaint (target/golden/partial.*.png)");
     }
+}
+
+/// A ring is drawn outside its control, where a neighbour that repaints clears the background.
+#[test]
+fn a_neighbour_that_repaints_leaves_focus_rings_whole() {
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let page = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).pad_all(20.0).gap(24.0));
+    let button = |ui: &mut Ui, parent| ui.button(parent, screen::button("OK", f.sans, 13.0, screen::INK, screen::CHIP), Style::new().size(80.0, 30.0));
+    let row = ui.row(page, Style::new().gap(8.0));
+    let (a, b) = (button(&mut ui, row), button(&mut ui, row));
+    // Each in a box of its own, so the ring also leaves the box.
+    let row = ui.row(page, Style::new().gap(8.0));
+    let boxes = [0; 2].map(|_| ui.column(row, Style::new()));
+    let (c, d) = (button(&mut ui, boxes[0]), button(&mut ui, boxes[1]));
+    let row = ui.row(page, Style::new().gap(8.0));
+    let dot = ui.swatch(row, Swatch::new(screen::INK, 1, true), Style::new().size(24.0, 24.0));
+    let e = button(&mut ui, row);
+    ui.size = (260.0, 200.0);
+    let mut wiped = Vec::new();
+    for (name, ring, beside) in [("same row", b, a), ("same row, back", a, b), ("other box", c, d), ("other box, back", d, c), ("swatch", dot, e)] {
+        ui.focus(Some(ring), true);
+        let (_, mut pm) = render_offscreen(&mut ui, 260, 200, 1.0);
+        ui.layout();
+        ui.take_damage();
+        let r = ui.nodes[beside].rect;
+        for (step, x, y) in [("over", r.x + 4.0, r.y + 4.0), ("away", 1.0, 1.0)] {
+            ui.mouse_move(x, y);
+            assert!(repaint_damage(&mut ui, &mut pm) > 0, "{name}: the neighbour repaints with the pointer {step}");
+            let (_, full) = render_offscreen(&mut ui, 260, 200, 1.0);
+            let bad = leftovers("focus_ring", &pm, &full, LEFTOVER_RINGS);
+            if bad > 0 {
+                wiped.push(format!("{name}, pointer {step}: {bad} pixels"));
+            }
+        }
+    }
+    assert!(wiped.is_empty(), "rings are not whole (the last one: target/golden/focus_ring.partial.*.png): {wiped:#?}");
 }
 
 #[test]
@@ -476,7 +516,7 @@ fn patient_monitor_in_alarm_and_its_sweep_matches_a_full_repaint() {
     repaint_damage(&mut ui, &mut pm);
     assert!(data.borrow().hr > 120.0, "in alarm: {}", data.borrow().hr);
     let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
-    let bad = leftovers("monitor", &pm, &full);
+    let bad = leftovers("monitor", &pm, &full, LEFTOVER);
     assert_eq!(bad, 0, "the sweep left {bad} pixels behind (target/golden/monitor.partial.*.png)");
     check("monitor", &full);
 }
@@ -547,7 +587,7 @@ fn motion_lab_after_two_seconds_and_frames_repaint_cleanly() {
         repaint_damage(&mut ui, &mut pm);
     }
     let (_, full) = render_offscreen(&mut ui, 1366, 768, 1.0);
-    let bad = leftovers("motion", &pm, &full);
+    let bad = leftovers("motion", &pm, &full, LEFTOVER);
     assert_eq!(bad, 0, "{bad} pixels left behind after 120 frames (target/golden/motion.partial.*.png)");
     check("motion", &full);
 }
