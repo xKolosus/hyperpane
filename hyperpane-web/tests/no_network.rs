@@ -31,7 +31,8 @@ type Seen = Arc<Mutex<Vec<String>>>;
 /// Notes every connection and packet that reaches one free port.
 fn listen() -> (u16, Seen) {
     let seen = Seen::default();
-    let (tcp, udp) = (0..50)
+    // Windows gives ports in a row, and keeps whole rows of them from UDP.
+    let (tcp, udp) = (0..5000)
         .find_map(|_| {
             let t = TcpListener::bind("127.0.0.1:0").ok()?;
             let u = UdpSocket::bind(t.local_addr().ok()?).ok()?;
