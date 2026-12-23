@@ -304,6 +304,8 @@ engine Windows already has (WebView2). Apps that do not depend on it carry none 
 - **Nothing from the network.** Your app answers every request of the page (`Host`), anything
   else is refused. Links are reported (`WebEvent::Link`), not followed.
 - **Only while it is open.** `WebPage::open` starts the engine and dropping the page ends it.
+- **It may not start.** `WebEvent::Failed` says whether WebView2 is missing, broken, too old
+  (a fresh Windows can have one that has not updated itself yet) or failed for another reason.
 - **Placed after layout.** Implement `App::placed` and call `WebPage::place` there. The page is
   a window of its own above all you draw: hide it while a menu or a dialog is open over it.
 

@@ -226,7 +226,7 @@ impl Test {
         self.page.as_ref().unwrap().go(address);
     }
     fn failed(&self) -> Option<String> {
-        self.told.iter().find_map(|e| if let OnlineEvent::Failed(why) = e { Some(why.clone()) } else { None })
+        self.told.iter().find_map(|e| if let OnlineEvent::Failed(why) = e { Some(why.to_string()) } else { None })
     }
     fn done(&self) -> bool {
         self.told.contains(&OnlineEvent::Loading(false))

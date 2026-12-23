@@ -2,6 +2,9 @@
 //! arrive. The page's own requests must work, or an engine that did nothing would pass.
 //! `no_network --serve <seconds>` only writes the page and listens, to open the same page in an
 //! ordinary browser and see that the listener notices (it does: that is the control).
+//!
+//! The exe needs nothing beside it: copied to another PC and double-clicked, it says there what
+//! that PC's WebView2 does, and waits for a key.
 
 use hyperpane::canvas::Color;
 use hyperpane::platform::{self, App, Ctx, FrameStats, Options, TitleBar};
@@ -15,6 +18,9 @@ use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use webview2_com::Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString;
+use windows::core::{PCWSTR, PWSTR};
+use windows_sys::Win32::System::Console::GetConsoleProcessList;
 
 const PAGE: &str = include_str!("no_network.html");
 /// The page tries for 4 s; what is slow to leave gets some more.
@@ -59,6 +65,26 @@ fn answer(mut c: TcpStream, seen: &Seen) {
     let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n");
 }
 
+/// The end, from wherever it comes: a panic may not leave a window's message handler.
+fn done(good: bool) -> ! {
+    println!("test page_cannot_reach_the_network ... {}\nDONE", if good { "ok" } else { "FAILED" });
+    // Alone in its console: it was double-clicked, and the console closes with it.
+    if unsafe { GetConsoleProcessList([0u32; 2].as_mut_ptr(), 2) } == 1 {
+        println!("Press Enter to close.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    std::process::exit(if good { 0 } else { 1 });
+}
+
+fn engine_version() -> String {
+    let mut found = PWSTR::null();
+    match unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &mut found) } {
+        Ok(()) if !found.is_null() => unsafe { found.to_string() }.unwrap_or_default(),
+        Ok(()) => "none".into(),
+        Err(e) => format!("none ({e})"),
+    }
+}
+
 struct Test {
     page: Option<WebPage>,
     node: Id,
@@ -72,7 +98,7 @@ struct Test {
 }
 
 impl Test {
-    fn check(&mut self, ctx: &Ctx) {
+    fn check(&mut self) {
         let seen = self.seen.lock().unwrap().clone();
         let asked = self.asked.borrow().clone();
         println!("the page said: {}", self.said.borrow().as_deref().unwrap_or("nothing"));
@@ -80,19 +106,16 @@ impl Test {
         // With the policy on, the engine stops most of it before it becomes a request.
         let tried = if cfg!(feature = "test-without-policy") { 10 } else { 0 };
         let said = self.said.borrow().clone().unwrap_or_default();
-        for (ok, what) in [
+        let checks = [
             (seen.is_empty(), "nothing gets out"),
             (self.refused > tried, "the page did try"),
             (said.contains("first own file: 200") && said.contains("last own file: 200"), "the page's own files work, before and after"),
             (!said.contains("GOT"), "no file of the PC is read"),
-        ] {
-            println!("{} ... {}", what, if ok { "ok" } else { "FAILED" });
-            // A panic may not leave a window's message handler.
-            if !ok {
-                std::process::exit(1);
-            }
+        ];
+        for (ok, what) in checks {
+            println!("{}: {what}", if ok { "PASS" } else { "FAIL" });
         }
-        ctx.close();
+        done(checks.iter().all(|c| c.0));
     }
 }
 
@@ -120,14 +143,20 @@ impl App for Test {
             p.place(ui, self.node, ctx, 1.0, true);
         }
     }
-    fn timer(&mut self, _ui: &mut Ui, _id: usize, ctx: &Ctx) {
+    fn timer(&mut self, _ui: &mut Ui, _id: usize, _ctx: &Ctx) {
         let page = self.page.as_ref().unwrap();
         for e in page.take_events() {
             match e {
                 WebEvent::Refused(_) => self.refused += 1,
-                WebEvent::Failed(why) => panic!("{why}"),
+                WebEvent::Failed(why) => {
+                    println!("FAIL: the page opens: {why}");
+                    done(false);
+                }
                 WebEvent::Shown(t) => println!("shown after {t:?}"),
-                WebEvent::Link(to) => panic!("nobody clicked {to}"),
+                WebEvent::Link(to) => {
+                    println!("FAIL: nobody clicked {to}");
+                    done(false);
+                }
                 WebEvent::Key(..) => {}
             }
         }
@@ -137,7 +166,7 @@ impl App for Test {
             let said = self.said.clone();
             page.run_script("document.getElementById('o').textContent", move |s| *said.borrow_mut() = Some(s));
         } else if t > LISTEN + 1.0 {
-            self.check(ctx);
+            self.check();
         }
     }
 }
@@ -156,6 +185,7 @@ fn main() {
         println!("{} contacts: {seen:#?}", seen.len());
         return;
     }
+    println!("WebView2 {}", engine_version());
     let font = register_font(include_bytes!("../../assets/fonts/figtree/Figtree-Regular.ttf")).expect("font");
     let mut ui = Ui::new(Theme::neutral(font));
     let ink = Color::hex(0x1B1D22);
@@ -167,6 +197,6 @@ fn main() {
     let app = Test { page: None, node, html, asked: Rc::default(), refused: 0, started: Instant::now(), seen, said: Rc::default(), asked_page: false };
     let opts = Options { title: "hyperpane-web: network test".into(), width: 640.0, height: 480.0, min_width: 200.0, min_height: 200.0, maximized: false };
     let code = platform::run(opts, ui, TitleBar { height: 40.0, min, max, close }, Box::new(app));
-    println!("test page_cannot_reach_the_network ... ok");
-    std::process::exit(code);
+    println!("FAIL: the window closed before the end (code {code})");
+    done(false);
 }

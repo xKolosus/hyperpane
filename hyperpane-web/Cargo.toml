@@ -32,5 +32,6 @@ harness = false
 required-features = ["test-local-site"]
 
 [target.'cfg(windows)'.dev-dependencies]
-# The website test looks for windows and measures memory (same crate, more features).
-windows-sys = { version = "0.59", features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
+# The website test looks for windows and measures memory, the network test asks whose console it
+# has (same crate, more features).
+windows-sys = { version = "0.59", features = ["Win32_System_Console", "Win32_System_ProcessStatus", "Win32_System_Threading"] }

@@ -1,6 +1,7 @@
 //! What both kinds of page have in common: the child windows that hold the engine's view, its
 //! place, the keyboard, its events and the locks that are the same for all pages.
 
+use crate::Failure;
 use hyperpane::platform::Ctx;
 use hyperpane::widgets::{Id, Key, Mods, Ui};
 use std::cell::{Cell, RefCell};
@@ -10,8 +11,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
-use windows::core::{w, Interface, Result, HRESULT, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{HWND as WebHwnd, RECT as WebRect};
+use windows::core::{w, Error, Interface, Result, HRESULT, HSTRING, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, E_FAIL, E_NOINTERFACE, HWND as WebHwnd, RECT as WebRect};
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_APARTMENTTHREADED};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -36,7 +37,7 @@ pub(crate) const WM_PAGE: u32 = WM_APP + 4;
 /// What every kind of page tells the app.
 pub(crate) enum Common {
     Shown(Duration),
-    Failed(String),
+    Failed(Failure),
     Key(Key, Mods),
 }
 
@@ -52,6 +53,8 @@ pub(crate) trait Page: Sized + 'static {
     type Event: Event;
     /// The window class, one for each kind.
     const CLASS: &'static str;
+    /// The oldest WebView2 it runs with.
+    const NEEDS: &'static str;
     fn view(&self) -> &View<Self::Event>;
     fn start(self: &Rc<Self>) -> Result<()>;
     /// The page is gone; the engine was told to close.
@@ -152,7 +155,7 @@ impl<E: Event> View<E> {
     pub(crate) fn web(&self) -> Option<ICoreWebView2> {
         self.controller().and_then(|c| unsafe { c.CoreWebView2() }.ok())
     }
-    fn fail(&self, what: impl Into<String>) {
+    fn fail(&self, what: impl Into<Failure>) {
         if !self.closed.get() {
             self.painted.set(false);
             self.sync();
@@ -270,7 +273,7 @@ impl<E: Event> View<E> {
 }
 
 /// Tells the app why there is no page.
-pub(crate) fn fail<P: Page>(page: &P, why: impl Into<String>) {
+pub(crate) fn fail<P: Page>(page: &P, why: impl Into<Failure>) {
     page.view().fail(why);
     page.broken();
 }
@@ -292,7 +295,7 @@ unsafe extern "system" fn child_proc<P: Page>(h: HWND, m: u32, w: WPARAM, l: LPA
             if m != WM_START {
                 page.message(m, w);
             } else if let Err(e) = page.start() {
-                fail(&*page, format!("the web engine did not start: {e}"));
+                fail(&*page, not_started(P::NEEDS, &e));
             }
             return 0;
         }
@@ -332,6 +335,32 @@ pub(crate) fn take(p: PWSTR) -> String {
     }
 }
 
+/// What is wrong when the engine does not start or lacks something.
+pub(crate) fn not_started(needs: &'static str, e: &Error) -> Failure {
+    let mut found = PWSTR::null();
+    let asked = unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &mut found) };
+    let (found, not_found) = (take(found), ERROR_FILE_NOT_FOUND.to_hresult());
+    match asked {
+        Err(a) if a.code() == not_found => Failure::NoEngine,
+        Ok(()) if found.is_empty() => Failure::NoEngine,
+        Ok(()) if e.code() == not_found => Failure::BrokenEngine { found },
+        Ok(()) if older(&found, needs) || e.code() == E_NOINTERFACE => Failure::OldEngine { found, needs },
+        _ => Failure::Other(format!("the web engine did not start: {e}")),
+    }
+}
+
+fn version_of(env: &ICoreWebView2Environment) -> Result<String> {
+    let mut found = PWSTR::null();
+    unsafe { env.BrowserVersionString(&mut found)? };
+    Ok(take(found))
+}
+
+/// Compares versions such as `141.0.3537.71` or `141.0.3537.71 beta`.
+fn older(found: &str, needs: &str) -> bool {
+    let parts = |v: &str| -> Vec<u32> { v.split(' ').next().unwrap_or("").split('.').map(|n| n.parse().unwrap_or(0)).collect() };
+    parts(found) < parts(needs)
+}
+
 /// Starts the engine with these switches and makes a view in it, in private mode.
 pub(crate) fn start_engine<P: Page>(page: &Rc<P>, folder: &Path, switches: &str) -> Result<()> {
     let v = page.view();
@@ -341,6 +370,8 @@ pub(crate) fn start_engine<P: Page>(page: &Rc<P>, folder: &Path, switches: &str)
         // Already set up on this thread is fine.
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let options = CoreWebView2EnvironmentOptions::default();
+        // Only tells WebView2 what this was made for: an older one starts all the same.
+        options.set_target_compatible_browser_version(P::NEEDS.into());
         options.set_additional_browser_arguments(switches.into());
         // Crash reports stay on the PC.
         options.set_is_custom_crash_reporting_enabled(true);
@@ -353,16 +384,23 @@ pub(crate) fn start_engine<P: Page>(page: &Rc<P>, folder: &Path, switches: &str)
                 return Ok(());
             }
             let Some(env) = env else {
-                let why = hr.err().map_or(HRESULT(0), |e| e.code());
-                if !p.try_again(why) {
-                    fail(&*p, format!("the web engine did not start: {why:?}"));
+                let e = hr.err().unwrap_or_else(|| E_FAIL.into());
+                if !p.try_again(e.code()) {
+                    fail(&*p, not_started(P::NEEDS, &e));
                 }
                 return Ok(());
             };
+            // Before there is a page: an old one takes some of the locks without a word and does
+            // not know them.
+            let found = version_of(&env).unwrap_or_default();
+            if older(&found, P::NEEDS) {
+                fail(&*p, Failure::OldEngine { found, needs: P::NEEDS });
+                return Ok(());
+            }
             *p.view().env.borrow_mut() = Some(env.clone());
             if let Err(e) = make_controller(&p, &env, run) {
                 if !p.try_again(e.code()) {
-                    fail(&*p, format!("the web engine did not start: {e}"));
+                    fail(&*p, not_started(P::NEEDS, &e));
                 }
             }
             Ok(())
@@ -392,7 +430,7 @@ fn make_controller<P: Page>(page: &Rc<P>, env: &ICoreWebView2Environment, run: u
             if let Err(e) = lock_all(&p, &c).and_then(|()| p.ready(&env, &c)) {
                 // Never a page with half its locks on.
                 let _ = c.Close();
-                fail(&*p, format!("this version of the web engine is too old: {e}"));
+                fail(&*p, not_started(P::NEEDS, &e));
                 return Ok(());
             }
             *v.controller.borrow_mut() = Some(c.clone());
@@ -462,7 +500,7 @@ fn lock_all<P: Page>(page: &Rc<P>, c: &ICoreWebView2Controller) -> Result<()> {
                 a.ProcessFailedKind(&mut kind)?;
             }
             if [COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED].contains(&kind) {
-                fail(&*s, "the page stopped working");
+                fail(&*s, "the page stopped working".to_string());
             }
             Ok(())
         })), t)?;
@@ -565,4 +603,55 @@ fn key_of(vk: u32) -> Option<Key> {
         VK_OEM_2 => Key::Punct('/'),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_are_numbers() {
+        for (a, b) in [("99.0.1.1", "125.0.2535.41"), ("125.0.2535.9", "125.0.2535.41"), ("141.0.3537.71 beta", "145.0.3800.47")] {
+            assert!(older(a, b) && !older(b, a), "{a} {b}");
+        }
+        assert!(!older("125.0.2535.41", "125.0.2535.41"));
+    }
+
+    /// The PC needs a WebView2 for this, as for the other tests.
+    #[test]
+    fn an_old_engine_is_not_a_missing_one() {
+        let future = "999.0.0.0";
+        let said: Rc<RefCell<Option<String>>> = Rc::default();
+        let s = said.clone();
+        let folder = std::env::temp_dir().join("hyperpane-web-version");
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let options = CoreWebView2EnvironmentOptions::default();
+            options.set_target_compatible_browser_version(future.into());
+            let options: ICoreWebView2EnvironmentOptions = options.into();
+            let done = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |hr, env| {
+                *s.borrow_mut() = Some(match env {
+                    Some(env) => version_of(&env)?,
+                    None => format!("{hr:?}"),
+                });
+                Ok(())
+            }));
+            CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &HSTRING::from(folder.as_os_str()), &options, &done).unwrap();
+            let start = Instant::now();
+            while said.borrow().is_none() && start.elapsed() < Duration::from_secs(10) {
+                let mut m = std::mem::zeroed();
+                while PeekMessageW(&mut m, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    DispatchMessageW(&m);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        // It starts though more was asked for, so the version is looked at here.
+        let found = said.take().expect("an answer");
+        assert!(older(&found, future) && !older(&found, "100.0.0.0"), "{found}");
+        let e = Error::from(E_FAIL);
+        assert_eq!(not_started(future, &e), Failure::OldEngine { found: found.clone(), needs: future });
+        assert_eq!(not_started("100.0.0.0", &ERROR_FILE_NOT_FOUND.to_hresult().into()), Failure::BrokenEngine { found });
+        assert!(matches!(not_started("100.0.0.0", &e), Failure::Other(_)));
+    }
 }

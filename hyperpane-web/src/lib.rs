@@ -25,6 +25,7 @@ pub use online::{OnlineEvent, OnlineOptions, OnlinePage};
 use hyperpane::platform::Ctx;
 use hyperpane::widgets::{Id, Key, Mods, Ui};
 use std::cell::RefCell;
+use std::fmt;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -91,12 +92,44 @@ pub struct Options {
     pub keys: fn(Key, Mods) -> bool,
 }
 
+/// Why there is no page. As text it says so in a sentence.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Failure {
+    /// This Windows has no WebView2. Installing it is enough: open the page again.
+    NoEngine,
+    /// Its WebView2 is too old for this kind of page. Windows updates it by itself, though a
+    /// fresh one can take a while; installing the current one is enough too.
+    OldEngine { found: String, needs: &'static str },
+    /// WebView2 is registered with this version, but its files are not found. Seen in a fresh
+    /// Windows Sandbox; installing the current one mended it.
+    BrokenEngine { found: String },
+    /// Anything else, in words.
+    Other(String),
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::NoEngine => f.write_str("the web engine (WebView2) is not installed"),
+            Self::OldEngine { found, needs } => write!(f, "the web engine (WebView2) is too old: it is {found}, and this needs {needs} or later"),
+            Self::BrokenEngine { found } => write!(f, "the web engine (WebView2) {found} is installed but does not start: its files are not found"),
+            Self::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+impl From<String> for Failure {
+    fn from(why: String) -> Self {
+        Self::Other(why)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum WebEvent {
     /// The page has painted and is on screen: how long after [`WebPage::open`].
     Shown(Duration),
     /// The engine is missing, did not start, or its process ended. Show something else.
-    Failed(String),
+    Failed(Failure),
     /// A key chosen by `Options::keys`; the window has the keyboard again.
     Key(Key, Mods),
     /// The page wanted this address and did not get it. Not a full list: most of what a page
@@ -190,6 +223,10 @@ impl Drop for WebPage {
 impl Page for Shared {
     type Event = WebEvent;
     const CLASS: &'static str = "HyperpaneWeb";
+    /// The first with all that is used here, by Microsoft's release notes: the filter for the
+    /// requests of workers came with 122, `ICoreWebView2Settings9` with 123, the scroll bars
+    /// with 125. Look there before using something newer.
+    const NEEDS: &'static str = "125.0.2535.41";
     fn view(&self) -> &View<WebEvent> {
         &self.view
     }

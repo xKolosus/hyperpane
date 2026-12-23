@@ -1,5 +1,6 @@
 use crate::relay::{Relay, Why};
 use crate::view::{self, take, Common, Page, View, WM_PAGE};
+use crate::Failure;
 use hyperpane::platform::Ctx;
 use hyperpane::widgets::{Id, Key, Mods, Ui};
 use std::cell::{Cell, RefCell};
@@ -70,7 +71,7 @@ pub enum OnlineEvent {
     Shown(Duration),
     /// The address could not be opened, or the engine did not start or ended. The page is
     /// hidden: show this instead. Another `go` or `reload` tries again.
-    Failed(String),
+    Failed(Failure),
     /// A key chosen by `OnlineOptions::keys`; the window has the keyboard again.
     Key(Key, Mods),
     /// The address of what is shown, from the engine. Show this one and no other: a title or a
@@ -327,7 +328,7 @@ impl Site {
     fn not_opened(&self, why: String) {
         self.view.covered.set(true);
         self.view.sync();
-        self.view.tell(OnlineEvent::Failed(why));
+        self.view.tell(OnlineEvent::Failed(why.into()));
     }
 
     fn begin(self: &Rc<Self>) -> Result<()> {
@@ -415,6 +416,10 @@ impl Site {
 impl Page for Site {
     type Event = OnlineEvent;
     const CLASS: &'static str = "HyperpaneOnline";
+    /// Higher than what is used here needs, which is 136: the first where `LOCK_DOWN` can cancel
+    /// a file chooser (`ICoreWebView2_27` came with 131). A website may be hostile, and an old
+    /// engine has holes that are known. Never below 136.
+    const NEEDS: &'static str = "145.0.3800.47";
     fn view(&self) -> &View<OnlineEvent> {
         &self.view
     }
@@ -444,7 +449,7 @@ impl Page for Site {
         let v = &self.view;
         let again = || {
             if let Err(e) = self.begin() {
-                view::fail(&**self, format!("the web engine did not start: {e}"));
+                view::fail(&**self, view::not_started(Self::NEEDS, &e));
             }
         };
         match (m, w) {
