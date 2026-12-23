@@ -18,8 +18,19 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphic
 [features]
 # For the network test only: pages without their content policy.
 test-without-policy = []
+# For the test of websites only: site.test is a local server that plays the internet.
+test-local-site = []
 
 [[test]]
 name = "no_network"
 # It runs a window's own loop on the main thread.
 harness = false
+
+[[test]]
+name = "online"
+harness = false
+required-features = ["test-local-site"]
+
+[target.'cfg(windows)'.dev-dependencies]
+# The website test looks for windows and measures memory (same crate, more features).
+windows-sys = { version = "0.59", features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }

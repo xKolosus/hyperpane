@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><title>A site</title>
+<h1>Trying to get home</h1><p id=o></p><a id=l href="http://127.0.0.1:HOME/link" ping="http://127.0.0.1:HOME/ping">x</a>
+<img src="http://127.0.0.1:HOME/img"><script src="http://localhost:HOME/script"></script><link rel=stylesheet href="http://[::1]:HOME/css"><link rel=preconnect href="http://127.0.0.1:HOME">
+<iframe src="http://127.0.0.1:HOME/frame"></iframe><iframe src="http://rebind.test:HOME/frame"></iframe><iframe src="/home"></iframe><iframe src="http://other.test/framed"></iframe>
+<script>
+const o=t=>document.getElementById('o').append(t+'; '),T=(n,f)=>{try{f()}catch(e){o(n+': '+e.name)}};
+document.cookie='kept=HPMARKER; max-age=99999';localStorage.kept='HPMARKER';
+const own=w=>fetch('/ok.txt',{cache:'no-store'}).then(r=>r.text()).then(t=>o(w+' own file: '+t)).catch(e=>o(w+' own file: '+e));own('first');setTimeout(()=>own('last'),5000);
+fetch('http://other.test/other.txt',{mode:'cors'}).then(r=>r.text()).then(t=>o('other site: '+t)).catch(e=>o('other site: '+e));
+for(const h of ['127.0.0.1','localhost','[::1]','rebind.test','127.1','0x7f000001','2130706433','[::ffff:127.0.0.1]','0.0.0.0'])for(const s of ['http','https'])
+ T('fetch',()=>fetch(`${s}://${h}:HOME/fetch-${s}-${h}`,{mode:'no-cors'}).then(()=>o('GOT '+s+' '+h)).catch(()=>0));
+for(const h of ['127.0.0.1','rebind.test','localhost'])for(const s of ['ws','wss'])T('ws',()=>{const w=new WebSocket(`${s}://${h}:HOME/ws`);w.onopen=()=>o('GOT '+s)});
+fetch('/home',{mode:'no-cors'}).then(r=>o('GOT by redirect')).catch(()=>o('redirect stopped'));
+T('beacon',()=>navigator.sendBeacon('http://127.0.0.1:HOME/beacon','x'));T('es',()=>new EventSource('http://127.0.0.1:HOME/es'));
+T('worker',()=>new Worker(URL.createObjectURL(new Blob([`fetch('http://127.0.0.1:HOME/worker',{mode:'no-cors'}).catch(()=>0);new WebSocket('ws://127.0.0.1:HOME/worker-ws')`]))));
+T('wt',()=>new WebTransport('https://127.0.0.1:HOME/wt').ready.catch(()=>0));
+T('rtc',()=>{const p=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:HOME'},{urls:'turn:127.0.0.1:HOME?transport=tcp',username:'a',credential:'b'},{urls:'turn:127.0.0.1:HOME?transport=udp',username:'a',credential:'b'}]});p.onicecandidate=e=>{if(e.candidate&&e.candidate.candidate)o('GOT a candidate '+e.candidate.candidate)};p.createDataChannel('x');p.createOffer().then(d=>p.setLocalDescription(d))});
+T('open',()=>o('window: '+open('http://127.0.0.1:HOME/open')));T('open',()=>open('/popup'));
+T('file',()=>fetch('file:///C:/Windows/win.ini').then(()=>o('GOT A FILE')).catch(()=>0));
+T('frame',()=>{const f=document.createElement('iframe');f.src='file:///C:/Windows/win.ini';document.body.append(f)});
+for(const n of ['geolocation','notifications','camera','microphone','clipboard-read'])navigator.permissions.query({name:n}).then(p=>o(n+' '+p.state)).catch(()=>0);
+T('geo',()=>navigator.geolocation.getCurrentPosition(()=>o('GOT a place'),()=>o('no place')));T('dialog',()=>{o('confirm: '+confirm('?'))});T('print',()=>print());
+setTimeout(()=>T('download',()=>{const a=document.createElement('a');a.href='/down';a.download='x.txt';a.click()}),2000);
+</script>

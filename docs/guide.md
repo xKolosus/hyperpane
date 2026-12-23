@@ -307,6 +307,23 @@ engine Windows already has (WebView2). Apps that do not depend on it carry none 
 - **Placed after layout.** Implement `App::placed` and call `WebPage::place` there. The page is
   a window of its own above all you draw: hide it while a menu or a dialog is open over it.
 
+A website is another kind of page, `OnlinePage`; neither kind can become the other.
+
+- **The internet, not your home.** All its traffic goes through a relay inside your app, which
+  refuses this PC and the home network, also when a public name or a redirect leads there. The
+  relay ends with the page and asks for a password, so other programs cannot use it. It cannot
+  tell your router's own public address from any other.
+- **Leaves nothing, takes nothing.** It runs in private mode. Downloads, file choosers (so
+  uploads too), permissions, dialogs and server sign-in prompts are refused. A window opened by a
+  click opens in the same page.
+- **Rests when hidden.** It falls asleep after a second and closes after five minutes; shown
+  again, it opens its address again.
+- **You draw the rest.** The address bar and buttons are yours: `OnlineEvent` tells the address,
+  title and state, and `go`, `back`, `forward`, `reload` and `stop` act. Show the address it
+  tells: a page's title can say anything.
+- **`bad_site_check`** is Microsoft's check for known bad sites (SmartScreen). Leave it on unless
+  the person turns it off; it may tell Microsoft which addresses are opened.
+
 ## Charts
 
 Bar, line, area and sparkline charts are drawing functions you call inside a custom node:
