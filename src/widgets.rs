@@ -1955,7 +1955,9 @@ impl Ui {
         }
         match key {
             Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End | Key::Backspace | Key::Delete => true,
-            Key::A | Key::C | Key::V | Key::X | Key::Y | Key::Z => m.ctrl,
+            Key::Z => m.ctrl,
+            // With Shift too they are the app's, if it has a shortcut on them.
+            Key::A | Key::C | Key::V | Key::X | Key::Y => m.ctrl && !m.shift,
             Key::Space | Key::Letter(_) | Key::Digit(_) | Key::Punct(_) => !m.ctrl,
             Key::Enter | Key::Escape => !m.ctrl && !m.shift,
             _ => false,

@@ -685,6 +685,16 @@ fn a_focused_field_keeps_its_editing_keys() {
     click_end(&mut ui, ids.customer);
     assert!(ui.key(Key::A, CTRL, &mut clip).is_empty());
     assert_eq!(selected(&ui, ids.customer), "Northwind Renovations Ltd.");
+    // With Shift too it is the app's, but Ctrl+Shift+Z is the field's redo.
+    for (keys, n) in [("Ctrl+Shift+X", 10), ("Ctrl+Shift+Z", 11)] {
+        ui.add_shortcut(keys, hyperpane::widgets::ShortcutTarget::Action(n));
+    }
+    assert_eq!(ui.key(Key::X, CTRL_SHIFT, &mut clip), vec![UiEvent::Action(10)]);
+    assert_eq!(ui.field_text(ids.customer), "Northwind Renovations Ltd.", "nothing was cut");
+    assert!(ui.key(Key::Z, CTRL_SHIFT, &mut clip).is_empty());
+    // Without a shortcut the field still takes it.
+    ui.key(Key::C, CTRL_SHIFT, &mut clip);
+    assert_eq!(clip.0.as_deref(), Some("Northwind Renovations Ltd."));
     // Other shortcuts still work from inside a field.
     assert_eq!(ui.key(Key::Letter('S'), CTRL, &mut clip), vec![UiEvent::Clicked(ids.save)]);
     // Away from fields, Ctrl+A is the app's.
