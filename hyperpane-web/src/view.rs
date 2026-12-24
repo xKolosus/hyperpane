@@ -71,6 +71,34 @@ pub(crate) trait Page: Sized + 'static {
     fn message(self: &Rc<Self>, _m: u32, _w: WPARAM) {}
 }
 
+/// Who has the keyboard. The engine says that the page got it some time after it was asked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Keyboard {
+    Window,
+    Asked,
+    Page,
+    /// Asked for, and taken back before the page got it.
+    TakenBack,
+}
+
+impl Keyboard {
+    /// The page is not to have it (any more). Whether to give it to the window now.
+    fn take_back(&mut self) -> bool {
+        let had = matches!(self, Self::Asked | Self::Page);
+        *self = match self {
+            Self::Asked | Self::TakenBack => Self::TakenBack,
+            _ => Self::Window,
+        };
+        had
+    }
+    /// The page got it. Whether to give it to the window now.
+    fn got(&mut self) -> bool {
+        let too_late = *self == Self::TakenBack;
+        *self = if too_late { Self::Window } else { Self::Page };
+        too_late
+    }
+}
+
 pub(crate) struct View<E> {
     pub(crate) window: HWND,
     pub(crate) clip: HWND,
@@ -88,7 +116,7 @@ pub(crate) struct View<E> {
     pub(crate) covered: Cell<bool>,
     opened_at: Cell<Instant>,
     pub(crate) parsed_at: Cell<Option<Instant>>,
-    focused: Cell<bool>,
+    keyboard: Cell<Keyboard>,
     pub(crate) closed: Cell<bool>,
     /// The page's size and position in device pixels: clip window, then the page inside it.
     at: Cell<[i32; 8]>,
@@ -114,7 +142,7 @@ pub(crate) fn open<P: Page>(ctx: &Ctx, timer: usize, dark: bool, keys: fn(Key, M
         covered: Cell::new(false),
         opened_at: Cell::new(Instant::now()),
         parsed_at: Cell::new(None),
-        focused: Cell::new(false),
+        keyboard: Cell::new(Keyboard::Window),
         closed: Cell::new(false),
         at: Cell::new([0, 0, 0, 0, 0, 0, 800, 600]),
         scale: Cell::new(ctx.scale),
@@ -149,6 +177,14 @@ impl<E: Event> View<E> {
     fn focus_window(&self) {
         unsafe { PostMessageW(self.clip, WM_TAKE_FOCUS, 0, 0) };
     }
+    /// The keyboard goes back to the window, also when the page was only asked to take it.
+    fn take_back(&self) {
+        let mut k = self.keyboard.get();
+        if k.take_back() {
+            self.focus_window();
+        }
+        self.keyboard.set(k);
+    }
     pub(crate) fn controller(&self) -> Option<ICoreWebView2Controller> {
         self.controller.borrow().clone()
     }
@@ -159,6 +195,7 @@ impl<E: Event> View<E> {
         if !self.closed.get() {
             self.painted.set(false);
             self.sync();
+            self.take_back();
             self.tell(Common::Failed(what.into()).into());
         }
     }
@@ -172,9 +209,13 @@ impl<E: Event> View<E> {
             SetWindowPos(self.host_window, std::ptr::null_mut(), px, py, pw, ph, f);
             let (w, h) = if show { (w, h) } else { (0, 0) };
             SetWindowPos(self.clip, std::ptr::null_mut(), x, y, w, h, f);
-            if !show && self.focused.replace(false) {
-                self.focus_window();
-            }
+        }
+        // A page that still loads may keep what it was asked to take.
+        let k = self.keyboard.get();
+        if show && k == Keyboard::TakenBack {
+            self.keyboard.set(Keyboard::Window);
+        } else if !show && (k == Keyboard::Page || !self.on.get() || self.covered.get()) {
+            self.take_back();
         }
     }
     fn size(&self) -> Result<()> {
@@ -211,8 +252,11 @@ impl<E: Event> View<E> {
     }
     pub(crate) fn focus(&self) {
         if let Some(c) = self.controller() {
-            unsafe {
-                let _ = c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            if self.keyboard.get() != Keyboard::Page {
+                self.keyboard.set(Keyboard::Asked);
+            }
+            if unsafe { c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) }.is_err() && self.keyboard.get() == Keyboard::Asked {
+                self.keyboard.set(Keyboard::Window);
             }
         }
     }
@@ -507,12 +551,19 @@ fn lock_all<P: Page>(page: &Rc<P>, c: &ICoreWebView2Controller) -> Result<()> {
 
         let s = page.clone();
         c.add_GotFocus(&FocusChangedEventHandler::create(Box::new(move |_, _| {
-            s.view().focused.set(true);
+            let v = s.view();
+            let mut k = v.keyboard.get();
+            if k.got() {
+                v.focus_window();
+            }
+            v.keyboard.set(k);
             Ok(())
         })), t)?;
         let s = page.clone();
         c.add_LostFocus(&FocusChangedEventHandler::create(Box::new(move |_, _| {
-            s.view().focused.set(false);
+            if s.view().keyboard.get() == Keyboard::Page {
+                s.view().keyboard.set(Keyboard::Window);
+            }
             Ok(())
         })), t)?;
         // Tab past the page's last field: back to the window.
@@ -538,7 +589,7 @@ fn lock_all<P: Page>(page: &Rc<P>, c: &ICoreWebView2Controller) -> Result<()> {
             if vk == VK_F4 as u32 && mods.alt {
                 a.SetHandled(true)?;
                 PostMessageW(s.view().window, WM_SYSCOMMAND, SC_CLOSE as usize, 0);
-            } else if let Some(key) = key_of(vk).filter(|&k| (s.view().keys)(k, mods)) {
+            } else if let Some(key) = key_of(vk, mods).filter(|&k| (s.view().keys)(k, mods)) {
                 a.SetHandled(true)?;
                 s.view().focus_window();
                 s.view().tell(Common::Key(key, mods).into());
@@ -583,8 +634,11 @@ fn show_when_painted<P: Page>(page: &Rc<P>, web: &ICoreWebView2) {
     }
 }
 
-fn key_of(vk: u32) -> Option<Key> {
+fn key_of(vk: u32, mods: Mods) -> Option<Key> {
     Some(match vk as u16 {
+        // Alone they move the caret or scroll: the page's own.
+        VK_LEFT if mods.ctrl || mods.alt => Key::Left,
+        VK_RIGHT if mods.ctrl || mods.alt => Key::Right,
         VK_ESCAPE => Key::Escape,
         VK_F4 => Key::F4,
         v @ VK_F1..=VK_F24 => Key::F((v - VK_F1 + 1) as u8),
@@ -608,6 +662,28 @@ fn key_of(vk: u32) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrows_are_offered_with_ctrl_or_alt_only() {
+        let alt = Mods { alt: true, ..Mods::NONE };
+        assert_eq!((key_of(VK_LEFT as u32, alt), key_of(VK_RIGHT as u32, Mods::CTRL)), (Some(Key::Left), Some(Key::Right)));
+        assert_eq!((key_of(VK_LEFT as u32, Mods::NONE), key_of(VK_RIGHT as u32, Mods::NONE)), (None, None));
+    }
+
+    #[test]
+    fn a_page_that_ends_gives_the_keyboard_back_even_if_it_gets_it_later() {
+        // It had it.
+        let mut k = Keyboard::Page;
+        assert!(k.take_back() && k == Keyboard::Window);
+        // It was asked, ended, and the engine's answer came after: given back once more.
+        let mut k = Keyboard::Asked;
+        assert!(k.take_back() && !k.take_back());
+        assert!(k.got() && k == Keyboard::Window);
+        // The next time it is asked or clicked, it keeps it.
+        assert!(!k.got() && k == Keyboard::Page);
+        // It never had it: the window's focus is left alone.
+        assert!(!Keyboard::Window.take_back());
+    }
 
     #[test]
     fn versions_are_numbers() {

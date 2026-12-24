@@ -161,7 +161,7 @@ the tree and costs about 0.1 ms for a full form.
 | Table helpers | `table::header`, `table::Column`, `table::step` | | moving between cells |
 
 Fields come with everything a Windows user expects: selection by mouse and keyboard, word
-jumps, double-click selects a word, clipboard, undo and redo, IME composition for Chinese,
+jumps, double-click selects a word and triple-click the line, clipboard, undo and redo, IME composition for Chinese,
 Japanese and Korean, and the caret blinking. Every interactive widget takes the keyboard
 with Tab and Shift+Tab, in tree order, and shows a focus ring when focused from the keyboard.
 

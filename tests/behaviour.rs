@@ -1413,6 +1413,34 @@ fn a_drag_selects_across_paragraphs_and_ctrl_c_copies_it() {
 }
 
 #[test]
+fn a_triple_click_in_a_field_takes_the_line() {
+    let sans = screen::fonts().sans;
+    let mut ui = Ui::new(screen::theme());
+    ui.size = (400.0, 200.0);
+    let one = ui.field(ui.root, Field::new("C:\\Facturas\\F 0142.pdf", sans, 14.0, screen::INK), Style::new().w(Len::Px(300.0)).h(Len::Px(30.0)));
+    let many = ui.field(ui.root, Field::new("first words\nsecond line", sans, 14.0, screen::INK).multiline(), Style::new().w(Len::Px(300.0)).h(Len::Px(80.0)));
+    ui.layout();
+    let click = |ui: &mut Ui, id: Id, x: f32, double: bool| {
+        let r = ui.nodes[id].rect;
+        ui.mouse_down(r.x + x, r.y + 12.0, false, double);
+        ui.mouse_up(r.x + x, r.y + 12.0);
+    };
+    for (id, line) in [(one, "C:\\Facturas\\F 0142.pdf"), (many, "first words")] {
+        click(&mut ui, id, 20.0, false);
+        click(&mut ui, id, 20.0, true);
+        assert_ne!(selected(&ui, id), line, "a double click takes the word");
+        click(&mut ui, id, 20.0, false);
+        assert_eq!(selected(&ui, id), line);
+        // A fourth press is a click again, and so is one elsewhere.
+        click(&mut ui, id, 20.0, false);
+        assert_eq!(selected(&ui, id), "");
+        click(&mut ui, id, 20.0, true);
+        click(&mut ui, id, 40.0, false);
+        assert_eq!(selected(&ui, id), "");
+    }
+}
+
+#[test]
 fn double_and_triple_clicks_take_the_word_and_the_line_and_shift_extends() {
     let (mut ui, _, [a, _, c], _) = reading();
     let (ra, rc) = (ui.nodes[a].rect, ui.nodes[c].rect);

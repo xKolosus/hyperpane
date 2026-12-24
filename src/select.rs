@@ -329,11 +329,16 @@ impl Ui {
         (TextPos { byte: a, ..p }, TextPos { byte: b, ..p })
     }
 
+    /// Whether a press is the third of a triple click: soon after a double click, in the same place.
+    pub(crate) fn is_triple(&mut self, x: f32, y: f32, double: bool) -> bool {
+        let last = std::mem::replace(&mut self.select.doubled, double.then(|| (Instant::now(), x, y)));
+        !double && last.is_some_and(|(at, dx, dy)| at.elapsed() < TRIPLE.0 && (dx - x).abs() <= TRIPLE.1 && (dy - y).abs() <= TRIPLE.1)
+    }
+
     /// A press nothing else took. Whether it was on an area.
     pub(crate) fn select_down(&mut self, x: f32, y: f32, shift: bool, double: bool) -> bool {
         let Some(area) = self.area_at(x, y) else { return false };
-        let triple = !double && self.select.doubled.is_some_and(|(at, dx, dy)| at.elapsed() < TRIPLE.0 && (dx - x).abs() <= TRIPLE.1 && (dy - y).abs() <= TRIPLE.1);
-        self.select.doubled = double.then(|| (Instant::now(), x, y));
+        let triple = self.is_triple(x, y, double);
         self.select.unit = if double { Unit::Word } else if triple { Unit::Line } else { Unit::Char };
         self.select.held = Some(area);
         self.select.pointer = (x, y);

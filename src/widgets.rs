@@ -3374,14 +3374,17 @@ impl Ui {
                 self.clear_text_selection();
                 self.focus(Some(id), false);
                 let b = self.field_byte_at(id, x, y);
+                let triple = self.is_triple(x, y, double) && !shift;
                 if let Some(f) = self.field_mut(id) {
-                    if double {
+                    if triple {
+                        f.edit.select_line(b);
+                    } else if double {
                         f.edit.select_word(b);
                     } else {
                         f.edit.click(b, shift);
                     }
                 }
-                self.selecting = !double;
+                self.selecting = !double && !triple;
                 self.reshape_field(id);
             }
             Kind::Button(b) if b.focusable => self.focus(Some(id), false),

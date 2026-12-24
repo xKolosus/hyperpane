@@ -259,6 +259,15 @@ impl TextEdit {
         self.caret = b;
     }
 
+    /// Selects the line around a byte offset, up to its line breaks (triple-click): everything
+    /// in a field of one line.
+    pub fn select_line(&mut self, at: usize) {
+        let at = at.min(self.text.len());
+        self.anchor = self.text[..at].rfind('\n').map_or(0, |i| i + 1);
+        self.caret = self.text[at..].find('\n').map_or(self.text.len(), |i| at + i);
+        self.last = Last::Other;
+    }
+
     /// A click or drag at a byte offset.
     pub fn click(&mut self, at: usize, extend: bool) {
         self.move_to(at.min(self.text.len()), extend);

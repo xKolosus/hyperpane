@@ -29,6 +29,7 @@ const ANSWER_AFTER: Duration = Duration::from_secs(5);
 const STATE_INVALID: HRESULT = HRESULT(0x8007139Fu32 as i32);
 
 const NO_SIGN_IN: &str = "the site asks for a sign-in that is not possible here";
+const BAD_CERTIFICATE: &str = "the site cannot prove that it is the one it says it is (its certificate is not valid), so it was not opened";
 
 const TIMER_SLEEP: usize = 1;
 const TIMER_CLOSE: usize = 2;
@@ -170,6 +171,9 @@ struct Site {
     address: RefCell<String>,
     /// The load that runs now, and where it goes.
     going: RefCell<(u64, String)>,
+    /// The site whose certificate was refused in that load. The engine then only says that the
+    /// connection was cut.
+    bad_certificate: RefCell<String>,
     /// No engine runs and none is starting.
     resting: Cell<bool>,
     asleep: Cell<bool>,
@@ -203,6 +207,7 @@ impl OnlinePage {
             relay: RefCell::default(),
             address: RefCell::new(address.to_string()),
             going: RefCell::default(),
+            bad_certificate: RefCell::default(),
             resting: Cell::new(true),
             asleep: Cell::new(false),
             retries: Cell::new(0),
@@ -398,11 +403,12 @@ impl Site {
             Some(Why::Private) => "this address is on this PC or the home network, which websites may not reach from here",
             Some(Why::NoSuchName) => "there is no site with this name, or no internet connection",
             Some(Why::NoAnswer) => "the site does not answer",
+            None if !host_of(address).is_empty() && *self.bad_certificate.borrow() == host_of(address) => BAD_CERTIFICATE,
             None => match status {
                 COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT
                 | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED
                 | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID
-                | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED => "the site's certificate is not valid, so it may not be the site it says it is",
+                | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED => BAD_CERTIFICATE,
                 COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => "the site takes too long to answer",
                 COREWEBVIEW2_WEB_ERROR_STATUS_REDIRECT_FAILED => "the site sends the page round in circles",
                 COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED => NO_SIGN_IN,
@@ -539,6 +545,7 @@ impl Page for Site {
                 }
                 s.no_timer(TIMER_ANSWER);
                 *s.going.borrow_mut() = (id, uri);
+                s.bad_certificate.borrow_mut().clear();
                 s.view.tell(OnlineEvent::Loading(true));
                 Ok(())
             })), t)?;
@@ -664,9 +671,14 @@ impl Page for Site {
                     None => a.SetCancel(true),
                 }
             })), t)?;
-            web.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(&ServerCertificateErrorDetectedEventHandler::create(Box::new(|_, a| match a {
-                Some(a) => a.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL),
-                None => Ok(()),
+            let s = self.clone();
+            web.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(&ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, a| {
+                let Some(a) = a else { return Ok(()) };
+                a.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL)?;
+                let mut uri = PWSTR::null();
+                a.RequestUri(&mut uri)?;
+                *s.bad_certificate.borrow_mut() = host_of(&take(uri)).into();
+                Ok(())
             })), t)?;
             web.cast::<ICoreWebView2_5>()?.add_ClientCertificateRequested(&ClientCertificateRequestedEventHandler::create(Box::new(|_, a| {
                 if let Some(a) = a {

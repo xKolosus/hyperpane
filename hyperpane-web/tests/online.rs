@@ -184,6 +184,16 @@ fn holds_marker(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// The window that has the keyboard: the app's own, or one of the page's.
+fn keyboard(ctx: &Ctx) -> HWND {
+    unsafe {
+        let mut g: GUITHREADINFO = std::mem::zeroed();
+        g.cbSize = size_of::<GUITHREADINFO>() as u32;
+        GetGUIThreadInfo(GetWindowThreadProcessId(ctx.hwnd(), std::ptr::null_mut()), &mut g);
+        g.hwndFocus
+    }
+}
+
 fn closed(port: u16) -> bool {
     TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(3)).is_err()
 }
@@ -204,6 +214,7 @@ struct Test {
     port: u16,
     said: Rc<RefCell<Option<String>>>,
     pressed: usize,
+    clicked: bool,
     bad: usize,
 }
 
@@ -244,11 +255,9 @@ impl Test {
     /// A real key press: only that lets a page open choosers and windows.
     fn press(&mut self, ctx: &Ctx) {
         unsafe {
-            let mut g: GUITHREADINFO = std::mem::zeroed();
-            g.cbSize = size_of::<GUITHREADINFO>() as u32;
-            GetGUIThreadInfo(GetWindowThreadProcessId(ctx.hwnd(), std::ptr::null_mut()), &mut g);
-            PostMessageW(g.hwndFocus, WM_KEYDOWN, 0x20, 1);
-            PostMessageW(g.hwndFocus, WM_KEYUP, 0x20, 0xC0000001u32 as isize);
+            let to = keyboard(ctx);
+            PostMessageW(to, WM_KEYDOWN, 0x20, 1);
+            PostMessageW(to, WM_KEYUP, 0x20, 0xC0000001u32 as isize);
         }
         self.pressed += 1;
         self.since = Instant::now();
@@ -320,10 +329,22 @@ impl Test {
                 let went = self.told.iter().any(|e| matches!(e, OnlineEvent::CanGo { back: true, .. }));
                 self.check(went && self.told.contains(&OnlineEvent::Address("http://site.test/next".into())), "it goes on, and can go back");
                 self.next();
+                self.page.as_ref().unwrap().focus();
                 self.page.as_ref().unwrap().back();
             }
-            2 if self.done() || late => {
+            2 if !self.clicked && (self.done() && t > 1.0 || late) => {
                 self.check(self.told.contains(&OnlineEvent::Address("http://site.test/".into())), "back");
+                self.check(keyboard(ctx) != ctx.hwnd(), "the page takes the keyboard");
+                self.clicked = true;
+                self.since = Instant::now();
+                unsafe {
+                    PostMessageW(ctx.hwnd(), WM_LBUTTONDOWN, 1, 0x0005_0005);
+                    PostMessageW(ctx.hwnd(), WM_LBUTTONUP, 0, 0x0005_0005);
+                }
+            }
+            2 if self.clicked && t > 0.5 => {
+                self.check(keyboard(ctx) == ctx.hwnd(), "a click on the window takes it back");
+                self.page.as_ref().unwrap().focus();
                 self.go("http://site.test/home");
             }
             3 if self.failed().is_some() || late => {
@@ -332,6 +353,7 @@ impl Test {
             }
             4 if self.failed().is_some() || late => {
                 self.check(private(self), "nor by a public name that points home");
+                self.check(keyboard(ctx) == ctx.hwnd(), "a page that fails gives the keyboard back");
                 self.go(&format!("http://127.0.0.1:{home}/typed"));
             }
             5 if self.failed().is_some() || late => {
@@ -475,7 +497,7 @@ fn main() {
     let opts = Options { title: "hyperpane-web: website test".into(), width: 480.0, height: 700.0, min_width: 200.0, min_height: 200.0, maximized: false };
     let real_run = !real.is_empty();
     let data = std::env::temp_dir().join("hyperpane-web-test");
-    let app = Test { page: None, node, data, on: true, real, home, site, step: 0, since: Instant::now(), told: Vec::new(), engine: Vec::new(), port: 0, said: Rc::default(), pressed: 0, bad: 0 };
+    let app = Test { page: None, node, data, on: true, real, home, site, step: 0, since: Instant::now(), told: Vec::new(), engine: Vec::new(), port: 0, said: Rc::default(), pressed: 0, clicked: false, bad: 0 };
     let code = platform::run(opts, ui, TitleBar { height: 40.0, min, max, close }, Box::new(app));
     if !real_run {
         println!("test site_reaches_the_internet_and_not_home ... ok");

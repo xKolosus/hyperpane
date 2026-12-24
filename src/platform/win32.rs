@@ -728,10 +728,23 @@ impl Win {
 
 struct WinClipboard(HWND);
 
+impl WinClipboard {
+    /// Another program (a clipboard history, a remote desktop) may hold the clipboard for a
+    /// moment: tried again for a tenth of a second.
+    fn open(&self) -> bool {
+        (0..10).any(|i| {
+            if i > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            unsafe { OpenClipboard(self.0) != 0 }
+        })
+    }
+}
+
 impl Clipboard for WinClipboard {
     fn get(&mut self) -> Option<String> {
         unsafe {
-            if OpenClipboard(self.0) == 0 {
+            if !self.open() {
                 return None;
             }
             let h = GetClipboardData(13); // CF_UNICODETEXT
@@ -755,7 +768,7 @@ impl Clipboard for WinClipboard {
     fn set(&mut self, s: &str) {
         let wide: Vec<u16> = s.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe {
-            if OpenClipboard(self.0) == 0 {
+            if !self.open() {
                 return;
             }
             EmptyClipboard();
@@ -966,6 +979,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             r.bottom -= fy;
         }
         return 0;
+    }
+    // A child window (a web page) may have the keyboard: a press on the window takes it back.
+    // Before `state`, as the focus messages come back in here.
+    if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN) && GetFocus() != hwnd {
+        SetFocus(hwnd);
     }
     let Some(st) = state(hwnd) else { return DefWindowProcW(hwnd, msg, wp, lp) };
     match msg {
