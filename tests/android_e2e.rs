@@ -27,13 +27,15 @@ struct Device {
     asked: Cell<u32>,
     /// The app on the screen.
     app: RefCell<String>,
+    /// Fields the on-screen keyboard never came up for.
+    no_keyboard: RefCell<Vec<String>>,
 }
 
 impl Device {
     fn new() -> Device {
         let home = std::env::var("ANDROID_HOME").expect("ANDROID_HOME names the Android SDK");
         let adb = Path::new(&home).join("platform-tools").join(if cfg!(windows) { "adb.exe" } else { "adb" });
-        let mut d = Device { adb, density: 1.0, emulator: false, asked: Cell::new(std::process::id() * 1000), app: RefCell::default() };
+        let mut d = Device { adb, density: 1.0, emulator: false, asked: Cell::new(std::process::id() * 1000), app: RefCell::default(), no_keyboard: RefCell::default() };
         assert_eq!(d.run(&["get-state"]).trim(), "device", "one device, connected and allowed");
         let said = d.shell("wm density");
         d.density = said.lines().last().unwrap().rsplit(' ').next().unwrap().trim().parse::<f32>().unwrap() / 160.0;
@@ -152,13 +154,17 @@ type Check = fn(&Device);
 
 /// Waits until the on-screen keyboard has pushed the field up, and says if it did. While the
 /// keyboard's app still starts, Android holds each key back for it, up to 2.5 s: a letter typed
-/// then counts as held down and repeats. A slow emulator may never get it up.
+/// then counts as held down and repeats. A slow emulator may never get it up: the rest
+/// is tested all the same, and the test fails at its end, since typing was not tested.
 fn keyboard_up(d: &Device, field: &str, resting: i32) -> bool {
     let up = (0..20).any(|_| {
         pause(1000);
         d.find(field).1 < resting - 100
     });
     println!("{field}: the on-screen keyboard is {}", if up { "up" } else { "NOT up, so not tested" });
+    if !up {
+        d.no_keyboard.borrow_mut().push(field.to_string());
+    }
     pause(1500);
     up
 }
@@ -196,6 +202,8 @@ fn the_demos_work_on_a_device() {
     let run = |test: Check| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&d))).is_err();
     let failed: Vec<&str> = tests.into_iter().filter(|t| run(t.1)).map(|t| t.0).collect();
     assert!(failed.is_empty(), "failed: {failed:?}");
+    let untyped = d.no_keyboard.borrow();
+    assert!(untyped.is_empty(), "all else passed, but the on-screen keyboard never came up for {untyped:?}");
 }
 
 /// Tick one, type one, add it; left and ended by the system, it is still there.
