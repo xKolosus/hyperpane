@@ -65,12 +65,21 @@ pub fn tree_update(ui: &Ui, scale: f32, title: &str) -> TreeUpdate {
     // announces it (`ui.set_active_descendant(ui.root, Some(line))`).
     if ui.focused.is_none() {
         if let Some(&item) = ui.active.get(&ui.root) {
-            if b.emitted.contains(&item) {
-                win.set_active_descendant(node_id(item));
-            }
+            win.set_active_descendant(node_id(item));
         }
     }
     b.nodes.push((WINDOW, win));
+    // Only now is it known which nodes are in the tree. A relation to one that is not (a
+    // hidden list) is left out: AccessKit's reader panics on such a `controls`.
+    let missing = |n: &NodeId| !ui_id(*n).is_some_and(|id| b.emitted.contains(&id));
+    for (_, node) in &mut b.nodes {
+        if node.controls().iter().any(missing) {
+            node.clear_controls();
+        }
+        if node.active_descendant().as_ref().is_some_and(missing) {
+            node.clear_active_descendant();
+        }
+    }
     let top = ui.open.last().map(|l| l.root);
     let modal = ui.open.last().is_some_and(|l| l.o.modal);
     let focus = match (ui.focused, top) {

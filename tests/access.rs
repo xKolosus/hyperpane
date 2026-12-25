@@ -327,6 +327,60 @@ fn the_chosen_row_is_the_current_item_of_a_list_and_of_the_field_that_drives_it(
     assert_eq!(tree_update(&ui, 1.0, "t").nodes.iter().find(|(n, _)| *n == node_id(ids.search)).unwrap().1.active_descendant(), Some(node_id(ids.count)));
 }
 
+/// AccessKit's reader panics on a `controls` id that is not in the tree.
+#[test]
+fn a_node_refers_only_to_nodes_in_the_tree() {
+    use hyperpane::widgets::Label;
+    // Every relation of the tree, each checked; the search field's own two.
+    let refs = |ui: &Ui, field: Id| {
+        let up = tree_update(ui, 1.0, "t");
+        let has = |id| up.nodes.iter().any(|(n, _)| *n == id);
+        for (id, n) in &up.nodes {
+            let sel = n.text_selection().map(|s| [s.anchor.node, s.focus.node]);
+            let all = n.children().iter().chain(n.controls()).copied().chain(n.active_descendant()).chain(sel.into_iter().flatten());
+            for to in all {
+                assert!(has(to), "{id:?} refers to {to:?}, which is not in the tree");
+            }
+        }
+        let n = &up.nodes.iter().find(|(n, _)| *n == node_id(field)).unwrap().1;
+        (n.controls().to_vec(), n.active_descendant())
+    };
+    let (ui, ids, _) = ledger::build(1_000, &screen::LIGHT);
+    let mut ui = laid_out(ui, 1366.0, 768.0);
+    ui.set_controls(ids.search, ids.list);
+    ui.select_row(ids.list, Some(0));
+    ui.layout();
+    let shown = refs(&ui, ids.search);
+    assert_eq!(shown.0, [node_id(ids.list)]);
+    assert!(shown.1.is_some());
+
+    // The list hidden (no results), then back.
+    ui.set_visible(ids.list, false);
+    ui.layout();
+    assert_eq!(refs(&ui, ids.search), (vec![], None));
+    ui.set_visible(ids.list, true);
+    ui.layout();
+    assert_eq!(refs(&ui, ids.search), shown);
+
+    // A current item the app named, hidden.
+    ui.set_active_descendant(ids.search, Some(ids.count));
+    ui.set_visible(ids.count, false);
+    ui.layout();
+    assert_eq!(refs(&ui, ids.search).1, None);
+
+    // The list and the item removed: whatever takes their ids is not what the field drives.
+    ui.remove(ids.list);
+    ui.remove(ids.count);
+    ui.layout();
+    assert_eq!(refs(&ui, ids.search), (vec![], None));
+    let f = screen::fonts();
+    for k in 0..200 {
+        ui.text(ui.root, Label::new(&format!("Line {k}"), f.sans, 14.0, screen::INK), Style::new());
+    }
+    ui.layout();
+    assert_eq!(refs(&ui, ids.search), (vec![], None));
+}
+
 #[test]
 fn a_modal_overlay_with_nothing_to_focus_gets_the_focus_and_captions_follow_the_language() {
     use hyperpane::access::WINDOW;

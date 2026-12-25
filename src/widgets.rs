@@ -1175,7 +1175,9 @@ impl Ui {
             self.names.remove(&n);
             self.live.remove(&n);
             self.controls.remove(&n);
+            self.controls.retain(|_, list| *list != n);
             self.active.remove(&n);
+            self.active.retain(|_, item| *item != n);
             self.announced.remove(&n);
             self.render.remove(&n);
             self.tracks.remove(&n);
