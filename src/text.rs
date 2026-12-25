@@ -39,6 +39,8 @@ struct Fallbacks {
     app: Vec<Font>,
     /// System font files and faces, and the font once loaded (None inside: missing).
     system: Vec<(String, u32, Option<Option<Font>>)>,
+    /// Characters the system has no usable font for: asked once.
+    missing: std::collections::HashSet<char>,
 }
 
 static FALLBACKS: RwLock<Option<Fallbacks>> = RwLock::new(None);
@@ -55,7 +57,49 @@ pub fn add_fallback(font: Font) {
 fn system_fallbacks() -> Fallbacks {
     let dir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()) + "\\Fonts\\";
     let files = [("segoeui.ttf", 0), ("seguisym.ttf", 0), ("msyh.ttc", 0), ("YuGothR.ttc", 0), ("malgun.ttf", 0), ("Nirmala.ttf", 0), ("Nirmala.ttc", 0), ("ebrima.ttf", 0)];
-    Fallbacks { app: Vec::new(), system: if cfg!(windows) { files.iter().map(|(f, i)| (dir.clone() + f, *i, None)).collect() } else { Vec::new() } }
+    Fallbacks { app: Vec::new(), system: if cfg!(windows) { files.iter().map(|(f, i)| (dir.clone() + f, *i, None)).collect() } else { Vec::new() }, missing: Default::default() }
+}
+
+/// The system's own font for `c`, where it is asked instead of read from a list: file and face.
+#[cfg(not(target_os = "android"))]
+fn system_font_for(_c: char) -> Option<(String, u32)> {
+    None
+}
+
+/// Android's: which files there are differs between versions and makers.
+#[cfg(target_os = "android")]
+fn system_font_for(c: char) -> Option<(String, u32)> {
+    use std::ffi::{c_char, c_void, CStr};
+    #[link(name = "android")]
+    extern "C" {
+        fn AFontMatcher_create() -> *mut c_void;
+        fn AFontMatcher_match(matcher: *const c_void, family: *const c_char, text: *const u16, length: u32, run: *mut u32) -> *mut c_void;
+        fn AFontMatcher_destroy(matcher: *mut c_void);
+        fn AFont_getFontFilePath(font: *const c_void) -> *const c_char;
+        fn AFont_getCollectionIndex(font: *const c_void) -> usize;
+        fn AFont_close(font: *mut c_void);
+    }
+    let text = c.encode_utf16(&mut [0; 2]).to_vec();
+    // Safety: Android 10 has these; the matcher and the font are ours until given back, and
+    // the path is copied before that.
+    unsafe {
+        let matcher = AFontMatcher_create();
+        let font = AFontMatcher_match(matcher, c"sans-serif".as_ptr(), text.as_ptr(), text.len() as u32, std::ptr::null_mut());
+        AFontMatcher_destroy(matcher);
+        if font.is_null() {
+            return None;
+        }
+        let path = AFont_getFontFilePath(font);
+        let found = (!path.is_null()).then(|| (CStr::from_ptr(path).to_string_lossy().into_owned(), AFont_getCollectionIndex(font) as u32));
+        AFont_close(font);
+        found
+    }
+}
+
+/// Whether a font has outlines: one of pictures (colour emoji) would draw nothing.
+fn draws(font: Font) -> bool {
+    let t = font.ttf().tables();
+    t.glyf.is_some() || t.cff.is_some() || t.cff2.is_some()
 }
 
 /// A font file mapped into memory, read-only, for the whole program: its pages come from the
@@ -86,7 +130,29 @@ fn map_file(path: &str) -> Option<&'static [u8]> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(all(unix, target_pointer_width = "64"))]
+fn map_file(path: &str) -> Option<&'static [u8]> {
+    use std::ffi::c_void;
+    use std::os::fd::AsRawFd;
+    extern "C" {
+        fn mmap(at: *mut c_void, len: usize, protection: i32, flags: i32, file: i32, from: i64) -> *mut c_void;
+    }
+    const PROT_READ: i32 = 1;
+    const MAP_PRIVATE: i32 = 2;
+    let file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len() as usize;
+    if len == 0 {
+        return None;
+    }
+    // Safety: a new mapping of an open file, read only and never unmapped; it outlives `file`.
+    let at = unsafe { mmap(std::ptr::null_mut(), len, PROT_READ, MAP_PRIVATE, file.as_raw_fd(), 0) };
+    if at as isize == -1 {
+        return None;
+    }
+    Some(unsafe { std::slice::from_raw_parts(at as *const u8, len) })
+}
+
+#[cfg(not(any(windows, all(unix, target_pointer_width = "64"))))]
 fn map_file(path: &str) -> Option<&'static [u8]> {
     std::fs::read(path).ok().map(|b| &*Box::leak(b.into_boxed_slice()))
 }
@@ -111,7 +177,7 @@ pub fn font_for(primary: Font, c: char) -> Font {
             if let Some(found) = fb.system.iter().filter_map(|s| s.2.flatten()).find(|&f| has_glyph(f, c)) {
                 return found;
             }
-            if fb.system.iter().all(|s| s.2.is_some()) {
+            if fb.missing.contains(&c) {
                 return primary;
             }
         }
@@ -130,6 +196,16 @@ pub fn font_for(primary: Font, c: char) -> Font {
             }
         }
     }
+    if let Some((path, index)) = system_font_for(c) {
+        if !fb.system.iter().any(|s| s.0 == path && s.1 == index) {
+            let font = map_file(&path).and_then(|bytes| register_font_face(bytes, index)).filter(|&f| draws(f));
+            fb.system.push((path, index, Some(font)));
+            if let Some(font) = font.filter(|&f| has_glyph(f, c)) {
+                return font;
+            }
+        }
+    }
+    fb.missing.insert(c);
     primary
 }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two sliders. Android cuts the icon to its own shape: the drawing stays in the middle 66 of 108. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M33,44h42M33,64h42" android:strokeColor="#FFFFFF" android:strokeWidth="4.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M62,37a7,7 0 1 1 0,14a7,7 0 1 1 0,-14z" android:fillColor="#FFFFFF" />
+    <path android:pathData="M46,57a7,7 0 1 1 0,14a7,7 0 1 1 0,-14z" android:fillColor="#FFFFFF" />
+</vector>

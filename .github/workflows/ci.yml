@@ -87,6 +87,9 @@ jobs:
         if: ${{ !cancelled() }}
       - run: cargo clippy --locked --lib --tests --no-default-features -- -D warnings
         if: ${{ !cancelled() }}
+      # The Android side, compiled and linted; it runs only on a device (`tests/android_e2e.rs`).
+      - run: rustup target add aarch64-linux-android && cargo clippy --locked --lib --example phone_demos --target aarch64-linux-android -- -D warnings
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
       # The pictures as this system draws them, to look at.
       - run: cargo test --locked --all-features --test golden
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}

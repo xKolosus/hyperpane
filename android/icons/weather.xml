@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A sun over a line. Android cuts the icon to its own shape: the drawing stays in the middle 66 of 108. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M42,62a12,12 0 0 1 24,0z" android:fillColor="#FFFFFF" />
+    <path android:pathData="M54,36v5M35,44l4,4M73,44l-4,4M32,70h44" android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

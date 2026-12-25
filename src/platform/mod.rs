@@ -1,8 +1,9 @@
 //! The platform layer: a window, input, presenting and the event loop. Only this module
-//! knows the operating system; widgets, layout, text and drawing do not. Today there is one
-//! backend, Win32 (`win32.rs`). A macOS (AppKit + CoreGraphics blit) or Linux (Wayland/X11
-//! shared-memory buffer) backend would provide the same items, `run` and `Ctx`, with the
-//! clipboard, IME and DPI handling behind them, driving the same `Ui`.
+//! knows the operating system; widgets, layout, text and drawing do not. Today there are two
+//! backends, Win32 (`win32.rs`) and Android (`android.rs`, with the thin Java layer in
+//! `android/java`). A macOS (AppKit + CoreGraphics blit) or Linux (Wayland/X11 shared-memory
+//! buffer) backend would provide the same items, `run` and `Ctx`, with the clipboard, IME and
+//! DPI handling behind them, driving the same `Ui`.
 //!
 //! On other systems the rest of the library builds and draws offscreen
 //! ([`crate::skia::render_offscreen`]), and there is no `run`: an app that opens a window does
@@ -17,8 +18,13 @@ mod win32;
 pub use win32::{run, run_mode, startup_marks, startup_memory, system_settings, Ctx};
 
 /// The window, as [`App`] gets it. This system has no window yet, so there is never one.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 pub enum Ctx {}
+
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+pub use android::{data_dir, log, package, run, run_mode, start, system_settings, Ctx};
 
 /// The refresh rate, in Hz, of the primary display (the compositor's rate), for benchmark
 /// rows taken without a window: a frame budget is one refresh (`layers::frame_budget_ms`).
@@ -28,7 +34,11 @@ pub fn primary_refresh_hz() -> f32 {
     {
         win32::display_refresh_hz(std::ptr::null_mut())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "android")]
+    {
+        android::display_hz()
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
     {
         60.0
     }
@@ -114,6 +124,19 @@ impl Default for SystemSettings {
     }
 }
 
+/// How much of each edge of the screen the system draws over, in logical pixels: a phone's
+/// status and navigation bars and its camera cut-out, and its on-screen keyboard. All zero in
+/// a window on a desktop.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Insets {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    /// How far the keyboard reaches up from the bottom edge, over the bar there; 0 when it is down.
+    pub keyboard: f32,
+}
+
 /// One presented frame.
 pub struct FrameStats {
     pub rects: usize,
@@ -157,6 +180,20 @@ pub trait App {
     /// as another program's view in a child window (`Ctx::hwnd`), with the node that holds
     /// its place. It runs often: do nothing when nothing moved.
     fn placed(&mut self, _ui: &Ui, _ctx: &Ctx) {}
+    /// What the system covers changed ([`Insets`]): once at the start, when the phone turns, and
+    /// when its keyboard comes and goes. Keeps the whole tree in the free part unless the app
+    /// takes it over, to draw behind the bars.
+    fn insets_changed(&mut self, ui: &mut Ui, insets: Insets, _ctx: &Ctx) {
+        ui.set_pad(ui.root, [insets.left, insets.top, insets.right, insets.bottom.max(insets.keyboard)]);
+    }
+    /// A phone's Back, with nothing open that it closes: return true when the app used it (it
+    /// went a page back), else the system leaves the app.
+    fn back(&mut self, _ui: &mut Ui, _ctx: &Ctx) -> bool {
+        false
+    }
+    /// The app left a phone's screen. Save here: the system may end the app from now on
+    /// without another word. It comes each time, so be quick and safe to repeat.
+    fn left_screen(&mut self, _ui: &mut Ui, _ctx: &Ctx) {}
     /// Windows is ending the session (sign-out, restart or shut-down; `WM_ENDSESSION` with
     /// wParam TRUE). Save here: once this returns, Windows may end the process at any moment,
     /// so `run` may never return and nothing after it, nor any `Drop`, is sure to run. The

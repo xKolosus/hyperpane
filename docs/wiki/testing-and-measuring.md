@@ -37,6 +37,22 @@ pre-edit, selection by keys, drag and double click, the clipboard, undo runs, di
 trap focus and give it back, drop-downs, shortcuts and their precedence, toggles, swatches,
 the scrollbar, the theme switch, and damage per keystroke.
 
+## On Android
+
+`tests/touch.rs` and `tests/phone.rs` make the calls a finger and an on-screen keyboard make,
+on any system. `tests/android_contract.rs` checks that the Java layer and the Rust side name
+the same functions. `tests/android_e2e.rs` installs the six demo apps on a phone or an emulator
+and uses them as a person would, the system's own keyboard included. It needs the device, so
+it only runs when asked:
+
+```
+bash android/demos.sh x86_64          # aarch64 for a phone
+cargo test --release --test android_e2e -- --ignored --nocapture
+```
+
+Its pictures go to `target/android/seen/`. `adb shell input text` types as a hardware keyboard
+does, and after it Google's keyboard gives no capital until one of its own keys is tapped.
+
 ## The partial-repaint test
 
 Hyperpane repaints only damaged rectangles, so anything a node draws outside its own

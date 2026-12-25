@@ -25,7 +25,7 @@ laptops. On the dev PC (i5-8600K) a Hyperpane window shows its first frame in 86
 about 7 MB, ships as a 1.4–2 MB exe with no runtime to install, and puts a keystroke on
 screen in 0.6 ms. The same drawing code writes PDF.
 
-Not yet, if you need: **macOS or Linux** (Windows only today), **rich text editing** (styled runs, bidirectional text), or a whole window that
+Not yet, if you need: **macOS, Linux or iOS** (windows on Windows, and apps on Android, today), **rich text editing** (styled runs, bidirectional text), or a whole window that
 redraws every frame at 4K (GPU layers move the heaviest views to the GPU one by one, while a GPU toolkit draws everything there). The
 [limits](#limits-and-pitfalls-today) section lists the rest.
 
@@ -381,6 +381,37 @@ and the display kept on. `ctx.set_mode(mode)` switches while running; `ctx.close
 closes. To lock a device down for real, run the app under Windows' Assigned Access, which
 the kiosk mode complements.
 
+## Android
+
+The same app runs on a phone. It is a shared library (`crate-type = ["cdylib"]` in
+`Cargo.toml`) instead of a program; one line names the function that builds the screen and
+calls `platform::run`, which on Android returns at once:
+
+```rust,ignore
+#[cfg(target_os = "android")]
+hyperpane::android_main!(start_app);
+```
+
+`android/build.sh` builds an example as installable `.apk` files with the Android SDK's own
+tools (NDK, build tools, a JDK), without Gradle or Kotlin, each with its name and icon.
+[`examples/phone`](../examples/phone) has six small apps to start from (`android/demos.sh`
+packages them); on Windows `cargo run --release --example phone -- --app tasks` opens one in
+a window of a phone's size where the mouse is a finger (`Ui::mouse_is_finger`).
+
+- **Fingers.** Taps, long presses (the context menu), and lists that follow the finger and go
+  on with its speed work by themselves. Make what is tapped at least 48 x 48.
+- **The edges.** The app draws behind the system's bars. By default the whole tree stays clear
+  of them and of the keyboard; override `App::insets_changed` to colour the space behind.
+- **The keyboard** opens for a focused field and goes with it. It suggests and corrects words,
+  starts sentences with a capital (never in a password), and hears it when the app changes the
+  text, as after a message is sent.
+- **Back** closes an open menu or dialog, then calls `App::back`; return true when you went a
+  page back, else the app leaves the screen.
+- **Saving.** `App::left_screen` is the last call that is sure to come: save there.
+  `platform::data_dir()` is where, `platform::package()` the app's own name. Timers stop while
+  the app is off the screen.
+- **Not yet:** screen readers (TalkBack), GPU layers and two fingers.
+
 ## Screen readers
 
 Hyperpane windows work with Narrator, NVDA and JAWS out of the box (AccessKit and UI
@@ -503,7 +534,7 @@ Apache-2.0 and ask nothing of your app. (Hyperpane's own licence is not chosen y
 | You may hit | What to do now | Coming |
 |---|---|---|
 | Screen readers guess names from nearby text | Name icon buttons, lists, charts with `set_name` | — |
-| Windows only (10 and 11). On Linux everything but the window builds and passes the same tests, pictures included, but the system's fonts are not searched for characters yours lacks | On Linux: `render_offscreen`, with your own fonts and `add_fallback` | macOS and Linux windows behind the same `run` and `Ctx` |
+| Windows (10 and 11) and Android (11 and later) only. On Linux everything but the window builds and passes the same tests, pictures included, but the system's fonts are not searched for characters yours lacks | On Linux: `render_offscreen`, with your own fonts and `add_fallback` | macOS and Linux windows behind the same `run` and `Ctx` |
 | One font, size and colour per label | Put several labels in a row | styled text runs |
 | No drag and drop or tree view yet | Build from rows and custom nodes | as demos need them |
 | The whole window redrawing every frame at 4K costs 12+ ms on the CPU | Keep animation to the parts that move | GPU layers for heavy panels |

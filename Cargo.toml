@@ -131,6 +131,11 @@ name = "chart-pdf"
 path = "examples/chart_pdf.rs"
 required-features = ["pdf"]
 
+[[example]]
+name = "phone_demos"
+path = "examples/phone/library.rs"
+crate-type = ["cdylib"]
+
 [profile.release]
 opt-level = 3
 lto = "thin"

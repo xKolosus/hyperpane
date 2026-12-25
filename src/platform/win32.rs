@@ -8,7 +8,7 @@
 //!   `WM_PAINT` only copies them to the screen with `BitBlt`.
 //! - Per-monitor DPI v2; text input through WM_CHAR (dead keys arrive composed) and IMM.
 
-use super::{App, FrameStats, Kiosk, Options, SystemSettings, TitleBar, WindowMode};
+use super::{App, FrameStats, Insets, Kiosk, Options, SystemSettings, TitleBar, WindowMode};
 
 #[cfg(feature = "access")]
 #[path = "win32_access.rs"]
@@ -80,6 +80,11 @@ impl Ctx {
         system_settings()
     }
 
+    /// The parts of the window the system draws over: none on Windows, a phone has some.
+    pub fn insets(&self) -> Insets {
+        Insets::default()
+    }
+
     /// App timers use ids from 100.
     pub fn set_timer(&self, id: usize, ms: u32) {
         unsafe { SetTimer(self.hwnd, id, ms, None) };
@@ -134,6 +139,12 @@ impl Ctx {
     pub fn hwnd(&self) -> HWND {
         self.hwnd
     }
+}
+
+/// Seconds on the clock a finger's path is timed with.
+fn clock_s() -> f64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
 /// A key posted with explicit modifiers (`Ctx::post_key_with`).
@@ -542,8 +553,11 @@ impl Win {
 
     /// One frame of the clock: the app animates, then the damage is rendered and presented.
     fn frame(&mut self, t: f64, dt: f64) {
-        let ctx = self.ctx();
-        self.app.frame(&mut self.ui, t, dt, &ctx);
+        self.ui.touch_frame(clock_s());
+        if ANIMATE.with(|a| a.get()) {
+            let ctx = self.ctx();
+            self.app.frame(&mut self.ui, t, dt, &ctx);
+        }
         self.update();
     }
 
@@ -1063,6 +1077,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             let s = st.scale;
             let (x, y) = (lo(lp) as f32 / s, hi(lp) as f32 / s);
+            if st.ui.mouse_is_finger {
+                if wp & 0x0001 != 0 {
+                    st.ui.touch_move(x, y, clock_s());
+                    st.update();
+                }
+                return 0;
+            }
             // The button came up where this window was not told (Alt+Tab, a dialog): the drag ends there.
             if wp & 0x0001 == 0 && (st.ui.dragging().is_some() || st.ui.selecting_text()) {
                 if let Some(e) = st.ui.mouse_up(x, y) {
@@ -1111,7 +1132,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             SetCapture(hwnd);
             st.input_at = Some(Instant::now());
             let s = st.scale;
-            st.ui.mouse_down(lo(lp) as f32 / s, hi(lp) as f32 / s, wp & 0x0004 != 0, msg == WM_LBUTTONDBLCLK);
+            if st.ui.mouse_is_finger {
+                st.ui.touch_down(lo(lp) as f32 / s, hi(lp) as f32 / s, clock_s());
+            } else {
+                st.ui.mouse_down(lo(lp) as f32 / s, hi(lp) as f32 / s, wp & 0x0004 != 0, msg == WM_LBUTTONDBLCLK);
+            }
             st.restart_blink();
             st.update();
             return 0;
@@ -1119,7 +1144,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_LBUTTONUP => {
             ReleaseCapture();
             let s = st.scale;
-            if let Some(e) = st.ui.mouse_up(lo(lp) as f32 / s, hi(lp) as f32 / s) {
+            let (x, y) = (lo(lp) as f32 / s, hi(lp) as f32 / s);
+            let e = if st.ui.mouse_is_finger { st.ui.touch_up(x, y, clock_s()) } else { st.ui.mouse_up(x, y) };
+            if let Some(e) = e {
                 st.dispatch(vec![e]);
             }
             st.update();
@@ -1480,7 +1507,7 @@ pub fn run_mode(opts: Options, mode: WindowMode, mut ui: Ui, bar: TitleBar, app:
         // once at exit (a write per frame would cost more than the frame).
         let mut present_trace: Option<PresentTrace> = std::env::var("HYPERPANE_TRACE").is_ok_and(|v| v == "present").then(PresentTrace::default);
         'run: loop {
-            if ANIMATE.with(|a| a.get()) {
+            if ANIMATE.with(|a| a.get()) || (*ptr).ui.touch_wants_frames() {
                 // Drain what is queued (the last frame's WM_PAINT: its present), wait for the
                 // compositor's next frame, animate.
                 let t_drain = Instant::now();

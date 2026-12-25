@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A person. Android cuts the icon to its own shape: the drawing stays in the middle 66 of 108. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M54,34a10,10 0 1 1 0,20a10,10 0 1 1 0,-20z" android:fillColor="#FFFFFF" />
+    <path android:pathData="M34,75a20,16 0 0 1 40,0z" android:fillColor="#FFFFFF" />
+</vector>

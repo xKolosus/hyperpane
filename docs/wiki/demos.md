@@ -28,6 +28,21 @@ They prove the basics, not the range. The rest come from other sectors, each wit
 | Car dashboard (`hyperpane-car`) | automotive | two gauges on springs at 60 Hz: 1.8 ms a frame at 1366x768, 5.3 ms at 1080p, thanks to cached faces |
 | Trading terminal (`hyperpane-trading`) | finance | 400 price updates a second, flashing cells, a live book and tape: 2.2 ms a frame at 1366x768, 2.7–3.0 ms at 1080p, the chart repainting only its last candle and price-line strips |
 
+### On a phone
+
+Six small Android apps in `examples/phone`, each packaged with its own name and icon
+(`android/demos.sh`). `tests/android_e2e.rs` uses each of them on a device. On the Android
+emulator each holds 45 to 53 MB, and the weather app takes no processor time while it is still.
+
+| Demo | What it proves |
+|---|---|
+| Tasks | ticking and adding, saved when the app is left |
+| Chat | bubbles that wrap, a field that stands on the keyboard, words being composed |
+| Weather | leaving with Back and coming back; text at twice the size |
+| Calculator | large keys in a grid |
+| Contacts | a long list that goes on after a flick, a page for one person |
+| Settings | switches, a drop-down, a dialog that Back closes |
+
 ### Other sectors, other looks
 
 | Demo | Sector | Visual language | Technical demand |

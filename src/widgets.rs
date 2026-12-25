@@ -643,6 +643,9 @@ pub(crate) struct Layer {
     restore: Option<Id>,
 }
 
+/// How much of the theme's ink lies over a node under a finger (of 255).
+const PRESSED: u8 = 20;
+
 /// How far an overlay's shadow reaches outside its rectangle.
 const SHADOW: f32 = 10.0;
 
@@ -929,6 +932,8 @@ pub struct Ui {
     /// A splitter being dragged: it, where it was grabbed along its way, and how far it was last reported (`None`: not moved yet).
     split_drag: Option<(Id, f32, Option<f32>)>,
     pub(crate) select: crate::select::Selecting,
+    /// The finger on the screen, and the list that goes on after it ([`crate::touch`]).
+    pub(crate) touch: crate::touch::Touch,
     overlays: Vec<(Id, Overlay)>,
     pub(crate) open: Vec<Layer>,
     /// Option buttons of choice popups: (choice, index).
@@ -968,6 +973,9 @@ pub struct Ui {
     /// Shows the hand over buttons, choices, toggles, clickable nodes and list rows, as web apps do. Off by default:
     /// Windows' own programs keep the arrow there.
     pub hand_cursor: bool,
+    /// The left mouse button is a finger ([`crate::touch`]): for trying a phone's screen in a
+    /// window. Off by default.
+    pub mouse_is_finger: bool,
     /// High contrast: focus rings always shown, controls always outlined.
     pub(crate) high_contrast: bool,
     /// Times each node was asked to announce itself again ([`Ui::announce`]).
@@ -1077,7 +1085,7 @@ const REACH_MOST: f32 = 8.0;
 impl Ui {
     pub fn new(theme: Theme) -> Ui {
         let root = Node { kind: Kind::Column, style: Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)), children: Vec::new(), parent: None, rect: Rect::default(), vis: Rect::default(), visible: true, dirty: true };
-        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, right_pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, splitters: Vec::new(), split_drag: None, select: Default::default(), overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), menus: Default::default(), menu_items: Default::default(), menu_tooltip: None, events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, hand_cursor: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
+        Ui { nodes: vec![root], root: 0, size: (0.0, 0.0), theme, hovered: None, pressed: None, right_pressed: None, focused: None, focus_visible: false, caret_on: true, damage: Vec::new(), selecting: false, free: Vec::new(), bar_hover: None, cover: None, bar_drag: None, splitters: Vec::new(), split_drag: None, select: Default::default(), touch: Default::default(), overlays: Vec::new(), open: Vec::new(), choice_items: Default::default(), menus: Default::default(), menu_items: Default::default(), menu_tooltip: None, events: Vec::new(), shortcuts: Vec::new(), names: Default::default(), live: Default::default(), controls: Default::default(), active: Default::default(), captions: CaptionNames::default(), captions_set: false, hand_cursor: false, mouse_is_finger: false, high_contrast: false, announced: Default::default(), render: Default::default(), paint_ms: Default::default(), raster_cost: Default::default(), tracks: Default::default(), layer_cx: Default::default(), gpu_pending: Default::default(), selection_ink: None, outline: Default::default(), language: None, languages: Default::default(), columns: Default::default(), caret_width: 1.0, row_text: Default::default(), typed: None }
     }
 
     pub fn add(&mut self, parent: Id, kind: Kind, style: Style) -> Id {
@@ -1164,6 +1172,7 @@ impl Ui {
             if self.bar_drag.is_some_and(|(l, _)| l == n) {
                 self.bar_drag = None;
             }
+            self.touch.forget(n);
             self.choice_items.remove(&n);
             self.menus.remove(&n);
             self.menu_items.remove(&n);
@@ -1630,7 +1639,7 @@ impl Ui {
     }
 
     /// The splitter under the pointer, unless something open lies over it.
-    fn splitter_at(&self, x: f32, y: f32) -> Option<Id> {
+    pub(crate) fn splitter_at(&self, x: f32, y: f32) -> Option<Id> {
         let near = |id: &Id| {
             let n = &self.nodes[*id];
             let (dx, dy) = if matches!(n.kind, Kind::Splitter(Split::Vertical)) { (SPLIT_REACH, 0.0) } else { (0.0, SPLIT_REACH) };
@@ -1788,7 +1797,7 @@ impl Ui {
     }
 
     /// The virtual list and item under a point, if a pooled row is there.
-    fn virtual_row_at(&self, x: f32, y: f32) -> Option<(Id, usize)> {
+    pub(crate) fn virtual_row_at(&self, x: f32, y: f32) -> Option<(Id, usize)> {
         let mut at = self.hit(x, y);
         while let Some(n) = at {
             let parent = self.nodes[n].parent?;
@@ -2051,7 +2060,7 @@ impl Ui {
     }
 
     /// Visible, and in the window or an open overlay.
-    fn is_shown(&self, mut id: Id) -> bool {
+    pub(crate) fn is_shown(&self, mut id: Id) -> bool {
         loop {
             if !self.nodes[id].visible {
                 return false;
@@ -2193,6 +2202,14 @@ impl Ui {
         }
     }
 
+    /// Changes a node's padding (left, top, right, bottom).
+    pub fn set_pad(&mut self, id: Id, pad: [f32; 4]) {
+        if self.nodes[id].style.pad != pad {
+            self.nodes[id].style.pad = pad;
+            self.nodes[id].dirty = true;
+        }
+    }
+
     pub fn set_visible(&mut self, id: Id, v: bool) {
         if self.nodes[id].visible != v {
             self.nodes[id].visible = v;
@@ -2232,6 +2249,16 @@ impl Ui {
     }
 
     /// Everything needs painting (resize, DPI change, first frame).
+    /// Something waits to be repainted ([`Ui::take_damage`]).
+    pub fn has_damage(&self) -> bool {
+        !self.damage.is_empty()
+    }
+
+    /// The top overlay is one that Esc closes: a phone's Back closes it too.
+    pub fn top_overlay_closes(&self) -> bool {
+        self.open.last().is_some_and(|l| l.o.close_on_escape)
+    }
+
     pub fn damage_all(&mut self) {
         self.damage.push(Rect::new(0.0, 0.0, self.size.0, self.size.1));
     }
@@ -2629,7 +2656,7 @@ impl Ui {
         let mut border = s.border;
         let focused = self.focused == Some(id);
         if let Kind::Button(b) = &n.kind {
-            if self.pressed == Some(id) && self.hovered == Some(id) {
+            if (self.pressed == Some(id) && self.hovered == Some(id)) || self.touch.look == Some(id) {
                 fill = Some(b.press_fill);
             } else if self.hovered == Some(id) {
                 fill = Some(b.hover_fill);
@@ -2655,6 +2682,10 @@ impl Ui {
         let edge = crisp_rect(c, r);
         if let Some(f) = fill {
             c.fill_round_rect(edge, s.radius, f);
+        }
+        // Under a finger: a clickable node or a row darkens (lightens, in a dark theme).
+        if self.touch.look == Some(id) && matches!(n.kind, Kind::Column | Kind::Row) {
+            c.fill_round_rect(edge, s.radius, self.theme.ink.alpha(PRESSED));
         }
         // High contrast: every control outlined, so none relies on a fill colour alone.
         // (Not toggles and swatches, which draw their own shapes, nor title-bar icon buttons.)
@@ -3138,6 +3169,10 @@ impl Ui {
 
     /// The list with a scrollbar whose strip contains the point.
     fn bar_at(&self, x: f32, y: f32) -> Option<Id> {
+        // Too thin for a finger, which moves the list itself.
+        if self.touch.is_down() {
+            return None;
+        }
         let id = self.list_at(x, y)?;
         let n = &self.nodes[id];
         match n.kind {
@@ -3147,7 +3182,7 @@ impl Ui {
     }
 
     /// The scroll range of a list: (visible height, content height).
-    fn list_extent(&self, id: Id) -> (f32, f32) {
+    pub(crate) fn list_extent(&self, id: Id) -> (f32, f32) {
         let n = &self.nodes[id];
         let view = n.rect.h - n.style.pad[1] - n.style.pad[3];
         match n.kind {
@@ -3156,7 +3191,7 @@ impl Ui {
         }
     }
 
-    fn set_scroll(&mut self, id: Id, to: f32) {
+    pub(crate) fn set_scroll(&mut self, id: Id, to: f32) {
         let (view, total) = self.list_extent(id);
         if let Kind::List { scroll, .. } = &mut self.nodes[id].kind {
             *scroll = to.clamp(0.0, (total - view).max(0.0));
@@ -3267,7 +3302,7 @@ impl Ui {
     /// Handles a press outside the top overlay. Returns `(consumed, events)`.
     /// Clicking outside a submenu+parent context-menu chain closes the whole chain at once;
     /// clicking inside the parent menu closes only the submenu so the parent click proceeds.
-    fn handle_outside_press(&mut self, x: f32, y: f32) -> (bool, Vec<UiEvent>) {
+    pub(crate) fn handle_outside_press(&mut self, x: f32, y: f32) -> (bool, Vec<UiEvent>) {
         let mut ev = Vec::new();
         let Some(l) = self.open.last() else {
             return (false, ev);

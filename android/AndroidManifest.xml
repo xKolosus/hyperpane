@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- `build.sh` fills in PACKAGE, NAME (under the icon) and LIBRARY. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="PACKAGE" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="37" />
+    <application android:label="NAME" android:icon="@mipmap/icon" android:hasCode="true" android:extractNativeLibs="false" android:allowBackup="false" android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        <activity android:name="dev.hyperpane.HyperpaneActivity" android:exported="true" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|keyboard|keyboardHidden|navigation|locale|layoutDirection"
+            android:windowSoftInputMode="adjustResize|stateHidden">
+            <meta-data android:name="dev.hyperpane.library" android:value="LIBRARY" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

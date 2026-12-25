@@ -15,6 +15,9 @@
 //! - [`layers`]: where each paint node is drawn (CPU, or a GPU layer), from measured frame times.
 //! - [`table`]: editable tables from rows of nodes: columns, header, moving between cells.
 
+// On Android the lint also asks for `const` where it already is.
+#![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
+
 #[cfg(feature = "access")]
 pub mod access;
 pub mod canvas;
@@ -37,6 +40,9 @@ pub mod table;
 pub mod text;
 pub mod textedit;
 pub mod theme;
+pub mod touch;
+#[doc(hidden)]
+pub mod typing;
 pub mod widgets;
 
 pub use canvas::{Canvas, Color, Fill, Rect, Transform};

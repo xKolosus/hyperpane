@@ -70,7 +70,7 @@ pub(crate) struct Selecting {
     link: Option<(Id, String)>,
     link_pressed: Option<(Id, String)>,
     pointer: (f32, f32),
-    doubled: Option<(Instant, f32, f32)>,
+    pub(crate) doubled: Option<(Instant, f32, f32)>,
     color: Option<Color>,
 }
 

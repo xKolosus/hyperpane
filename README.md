@@ -9,8 +9,9 @@ and change it as the app runs. Hyperpane lays it out, shapes the text and redraw
 changed, on the CPU with tiny-skia. An app therefore starts about as fast as an empty window
 and stays at a few megabytes. Heavy views (large animated charts and diagrams) can move to
 GPU layers through the same `Canvas` trait, which also draws into PDF, so a chart looks the
-same on screen and on paper. It opens windows on Windows only for now; everything outside
-`src/platform/` also builds and passes its tests on Linux, so other systems can follow. It is
+same on screen and on paper. It opens windows on Windows and
+runs on Android; everything outside `src/platform/` also builds and passes its tests on
+Linux, so other systems can follow. It is
 the UI core of
 [Hyperpane Engine](https://github.com/xKolosus/hyperpane-engine).
 
@@ -27,6 +28,8 @@ and compare it pixel for pixel.
 | Settings: every control on one page | Mail |
 | ![Order form](tests/golden/screen_1366x768.png) | ![Car](tests/golden/car_sport.png) |
 | The order form at 1366×768 | The car sample |
+| <img src="tests/golden/phone_chat.png" alt="Chat on a phone" width="300"> | <img src="tests/golden/phone_weather_dark.png" alt="Weather on a phone, dark" width="300"> |
+| The chat demo for Android | The weather demo for Android, dark |
 
 ## Features
 
@@ -112,10 +115,12 @@ Two documents go further:
 | `src/pdf.rs` | The krilla backend of `Canvas` (feature `pdf`) |
 | `src/access.rs` | The accessibility tree (AccessKit, UI Automation) |
 | `src/chart.rs`, `src/table.rs`, `src/anim.rs` | Charts, tables and easing |
-| `src/platform/` | Win32: the window, input, IME, clipboard, DPI and the title bar |
+| `src/touch.rs` | Fingers: taps, long presses, scrolling with momentum |
+| `src/platform/` | Win32: the window, input, IME, clipboard, DPI and the title bar; Android |
+| `android/` | Android's Java layer and the script that packages an app |
 | `hyperpane-web/` | A separate crate: a locked-down web page inside a window: HTML someone else made, or a website (WebView2) |
-| `examples/` | `hello`, `settings`, `dashboard`, `ledger`, `mail`, `motion`, `car`, `trading`, `monitor`, `bench` |
-| `tests/` | `golden.rs` (pictures), `behaviour.rs` (input through `Ui`), `access.rs`, `gpu.rs`, `guide.rs` |
+| `examples/` | `hello`, `settings`, `dashboard`, `ledger`, `mail`, `motion`, `car`, `trading`, `monitor`, `phone`, `bench` |
+| `tests/` | `golden.rs` (pictures), `behaviour.rs` (input through `Ui`), `access.rs`, `gpu.rs`, `guide.rs`, `touch.rs`, `phone.rs` (the phone demos), `android_contract.rs`, `android_e2e.rs` (on a device) |
 | `assets/fonts/` | The OFL fonts the tests and examples use (Figtree, Figtree Tab, Source Serif 4) |
 
 ## Building, tests, benchmarks and CI

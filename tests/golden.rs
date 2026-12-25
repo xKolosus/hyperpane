@@ -15,6 +15,9 @@ mod screen;
 mod settings;
 #[path = "../examples/common/dashboard.rs"]
 mod dashboard;
+#[path = "../examples/phone/apps.rs"]
+#[allow(dead_code)]
+mod apps;
 
 use hyperpane::canvas::{Canvas, Color, Rect, Transform};
 use hyperpane::chart;
@@ -90,6 +93,35 @@ fn check(name: &str, pm: &tiny_skia::Pixmap) {
         write_png(&out.join(format!("{name}.actual.png")), w, h, &actual);
         write_png(&out.join(format!("{name}.diff.png")), w, h, &diff);
         panic!("{name}: {different} pixels ({:.3} %) differ from tests/golden/{name}.png; see target/golden/{name}.actual.png and .diff.png", share * 100.0);
+    }
+}
+
+/// The phone demos on a screen of 412 x 892 at two pixels each, between a phone's bars.
+#[test]
+fn phone_demos() {
+    use apps::Page;
+    use hyperpane::platform::Insets;
+    for (page, dark, name) in [
+        (Page::Home, false, "phone_home"),
+        (Page::Tasks, false, "phone_tasks"),
+        (Page::Chat, false, "phone_chat"),
+        (Page::Weather, false, "phone_weather"),
+        (Page::Weather, true, "phone_weather_dark"),
+        (Page::Calculator, true, "phone_calculator_dark"),
+        (Page::Contacts, false, "phone_contacts"),
+        (Page::Settings, true, "phone_settings_dark"),
+    ] {
+        let (mut ui, mut phone) = apps::Phone::new(apps::Shell::Phone, dark, page);
+        phone.keep_clear(&mut ui, Insets { top: 40.0, bottom: 24.0, ..Insets::default() });
+        ui.size = (412.0, 892.0);
+        ui.layout();
+        if page == Page::Tasks {
+            // A finger rests on the second one.
+            ui.touch_down(200.0, 190.0, 0.0);
+            ui.touch_frame(0.2);
+        }
+        let (_, pm) = render_offscreen(&mut ui, 824, 1784, 2.0);
+        check(name, &pm);
     }
 }
 
