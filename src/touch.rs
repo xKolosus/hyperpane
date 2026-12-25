@@ -11,6 +11,7 @@
 //! - A tap does what a click does, with two differences: it opens a virtual list's row
 //!   (`Changed` when the selection moved, then `Submit`, a double click with the mouse), and
 //!   scroll bars only show, a finger cannot grab them.
+//!   What a finger taps is what was there when it came down, never what took its place since.
 //! - A long press selects the word in a field; elsewhere it asks for the context menu, as the
 //!   right button does. When nothing opens for it, letting go is still a tap; an app that did
 //!   something else with it calls [`Ui::touch_cancel`].
@@ -55,6 +56,10 @@ enum Doing {
     Ignored,
 }
 
+/// What a finger is on: a node, and the row's number in a virtual list, whose nodes show other
+/// rows in time.
+type Under = (Id, Option<usize>);
+
 /// A list going on after the finger left.
 #[derive(Clone, Copy, Debug)]
 struct Fling {
@@ -72,6 +77,10 @@ pub(crate) struct Touch {
     doing: Doing,
     from: (f32, f32),
     since: f64,
+    /// What was under the finger when it came down: only that can be tapped with it.
+    pressed: Option<Under>,
+    /// The last touch was for the field that has the keyboard.
+    on_field: bool,
     /// The node drawn as pressed.
     pub(crate) look: Option<Id>,
     /// When a look that only flashes goes.
@@ -91,6 +100,10 @@ impl Touch {
     pub(crate) fn forget(&mut self, n: Id) {
         if self.look == Some(n) {
             self.look = None;
+        }
+        // Its number may be another node's next.
+        if self.pressed.is_some_and(|p| p.0 == n) {
+            self.pressed = None;
         }
         if self.fling.is_some_and(|f| f.list == n) {
             self.fling = None;
@@ -138,6 +151,7 @@ impl Ui {
         self.touch.path.clear();
         self.touch.path.push_back((t, y));
         (self.touch.from, self.touch.since) = ((x, y), t);
+        self.touch.on_field = false;
         // A finger on a moving list stops it and holds it: that is never a tap.
         if let Some(f) = self.touch.fling.take() {
             if self.lists_at(x, y).contains(&f.list) {
@@ -159,6 +173,7 @@ impl Ui {
             return;
         }
         self.touch.doing = Doing::Pressing { moved: false };
+        self.touch.pressed = self.under(x, y);
         if !self.lists_at(x, y).iter().any(|&l| self.can_scroll(l, 0.0)) {
             self.set_look(self.tappable_at(x, y));
         }
@@ -214,8 +229,9 @@ impl Ui {
         let mut done = None;
         if tapped {
             let from = self.touch.from;
-            let target = self.tappable_at(from.0, from.1);
-            if target == self.tappable_at(x, y) {
+            let (there, target) = (self.under(from.0, from.1), self.tappable_at(from.0, from.1));
+            // Something that moved in under the finger meanwhile was not what it meant.
+            if there == self.touch.pressed && target == self.tappable_at(x, y) {
                 self.set_look(None);
                 // The mouse's own path, with scroll bars out of reach while the finger is "down".
                 done = self.tap(from.0, from.1, t);
@@ -267,10 +283,13 @@ impl Ui {
         if let Doing::Pressing { moved: false } = self.touch.doing {
             let (x, y) = self.touch.from;
             let rested = t - self.touch.since;
+            let same = self.under(x, y) == self.touch.pressed;
             if rested >= LONG_PRESS {
                 self.touch.doing = Doing::Held { open: self.open.len() };
-                self.long_press(x, y);
-            } else if rested >= PRESS_DELAY && self.touch.look.is_none() {
+                if same {
+                    self.long_press(x, y);
+                }
+            } else if same && rested >= PRESS_DELAY && self.touch.look.is_none() {
                 self.set_look(self.tappable_at(x, y));
             }
         }
@@ -292,6 +311,12 @@ impl Ui {
         self.touch.fling.is_some() || self.touch.flash.is_some() || self.touch.doing == Doing::Pressing { moved: false }
     }
 
+    /// Whether the last touch was a tap or a long press on the field that has the keyboard: a
+    /// phone's keyboard that was sent away comes back for that, and for no other touch.
+    pub fn touched_field(&self) -> bool {
+        self.touch.on_field
+    }
+
     fn tap(&mut self, x: f32, y: f32, t: f64) -> Option<UiEvent> {
         let double = self.touch.last_tap.is_some_and(|(at, lx, ly)| t - at <= DOUBLE_TAP && (x - lx).hypot(y - ly) <= DOUBLE_REACH);
         self.touch.last_tap = if double { None } else { Some((t, x, y)) };
@@ -304,6 +329,7 @@ impl Ui {
         self.select.doubled = None;
         self.mouse_down(x, y, false, word);
         let done = self.mouse_up(x, y);
+        self.touch.on_field = at.is_some() && at == self.focused_field();
         // A button pressed by a finger leaves the keyboard with the field: "Send" does not close it.
         if let (Some(field), Some(n)) = (typing, at) {
             if self.focused == at && self.open.len() == open && matches!(self.nodes[n].kind, Kind::Button(_) | Kind::Toggle(_)) {
@@ -342,6 +368,7 @@ impl Ui {
         if self.interactive_at(x, y).is_some_and(|n| matches!(self.nodes[n].kind, Kind::Field(_))) {
             self.mouse_down(x, y, false, true);
             self.mouse_up(x, y);
+            self.touch.on_field = true;
             self.touch.doing = Doing::Ignored;
             return;
         }
@@ -372,6 +399,10 @@ impl Ui {
                 _ => None,
             }
         })
+    }
+
+    fn under(&self, x: f32, y: f32) -> Option<Under> {
+        Some((self.tappable_at(x, y)?, self.virtual_row_at(x, y).map(|r| r.1)))
     }
 
     /// The lists around a point, the innermost first.

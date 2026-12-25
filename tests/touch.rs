@@ -247,6 +247,7 @@ fn a_field_takes_the_caret_from_a_tap_and_a_word_from_two_or_a_long_one() {
     ui.touch_down(20.0, 24.0, 4.0);
     ui.touch_frame(4.5);
     ui.touch_up(20.0, 24.0, 4.6);
+    assert!(ui.touched_field());
     assert_eq!(selected(&ui).trim_end(), "Northwind");
     ui.touch_down(20.0, 24.0, 4.7);
     ui.touch_up(20.0, 24.0, 4.75);
@@ -283,4 +284,89 @@ fn a_tap_opens_a_virtual_lists_row_and_a_scroll_opens_none() {
     assert!(scroll(&ui, list) > 300.0, "it went on");
     assert!(ui.take_events().is_empty());
     assert_eq!(ui.virtual_selected(list), Some(2));
+}
+
+/// A phone's keyboard, sent away while its field keeps the focus, comes back for the field only.
+#[test]
+fn only_a_touch_on_the_field_itself_is_for_the_field() {
+    let (mut ui, list, items) = buttons(12);
+    let f = screen::fonts();
+    let field = ui.field(list, Field::new("", f.sans, 14.0, screen::INK), Style::new().w(Len::Fill(1.0)).h(Len::Px(48.0)));
+    ui.move_child(list, 12, 0);
+    ui.layout();
+    assert!(!ui.touched_field());
+    ui.touch_down(100.0, 24.0, 1.0);
+    ui.touch_up(100.0, 24.0, 1.05);
+    assert!(ui.touched_field() && ui.focused == Some(field));
+    // A button: the field keeps the focus.
+    ui.touch_down(100.0, 80.0, 2.0);
+    assert_eq!(ui.touch_up(100.0, 80.0, 2.05), Some(UiEvent::Clicked(items[0])));
+    assert!(!ui.touched_field() && ui.focused == Some(field));
+    // A swipe that starts on the field.
+    ui.touch_down(100.0, 24.0, 3.0);
+    ui.touch_move(100.0, 4.0, 3.05);
+    ui.touch_up(100.0, 0.0, 3.1);
+    assert!(!ui.touched_field() && ui.focused == Some(field));
+}
+
+/// A virtual list shows other rows in the same nodes.
+#[test]
+fn a_row_that_scrolls_in_under_a_finger_is_not_opened_with_it() {
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let make = Rc::new(move |ui: &mut Ui, row: Id| {
+        ui.text(row, Label::new("", f.sans, 14.0, screen::INK), Style::new().w(Len::Fill(1.0)));
+    });
+    let list = ui.virtual_list(ui.root, 1000, 50.0, make, Rc::new(|_: &mut Ui, _: Id, _: usize| {}), Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
+    ui.size = (300.0, 400.0);
+    ui.layout();
+    let at = |ui: &Ui, i: usize| ui.virtual_rows(list).into_iter().find(|r| r.1 == Some(i)).map(|r| r.0);
+    let node = at(&ui, 2);
+    // To where the same node has come round to the finger again, for another row.
+    ui.touch_down(100.0, 125.0, 1.0);
+    let row = (8..200).find(|&last| {
+        ui.scroll_to_row(list, last);
+        ui.layout();
+        at(&ui, last - 5) == node
+    });
+    assert!(row.is_some(), "the node is used again");
+    assert_eq!(ui.touch_up(100.0, 125.0, 1.3), None);
+    assert!(ui.take_events().is_empty());
+    assert_eq!(ui.virtual_selected(list), None);
+}
+
+#[test]
+fn what_moves_in_under_a_finger_is_not_tapped_with_it() {
+    let (mut ui, list, items) = buttons(3);
+    let new = |ui: &mut Ui| {
+        let f = screen::fonts();
+        let b = ui.button(list, screen::button("Allow", f.sans, 14.0, screen::INK, screen::CHIP), Style::new().w(Len::Fill(1.0)).h(Len::Px(60.0)));
+        ui.layout();
+        b
+    };
+    // On nothing, and then a button comes there.
+    ui.touch_down(100.0, 210.0, 1.0);
+    let came = new(&mut ui);
+    assert_eq!(ui.touch_up(100.0, 210.0, 1.9), None);
+    // On one that goes, whose place and number the next one gets.
+    ui.touch_down(100.0, 210.0, 3.0);
+    ui.remove(came);
+    let next = new(&mut ui);
+    assert_eq!(ui.touch_up(100.0, 210.0, 3.9), None);
+    // Nor held, nor drawn as pressed.
+    ui.touch_down(100.0, 210.0, 4.0);
+    ui.remove(next);
+    let next = new(&mut ui);
+    ui.take_damage();
+    ui.touch_frame(4.2);
+    ui.layout();
+    assert!(ui.take_damage().is_empty(), "it does not look pressed");
+    ui.touch_frame(4.5);
+    assert!(ui.take_events().is_empty());
+    assert_eq!(ui.touch_up(100.0, 210.0, 4.6), None);
+    ui.touch_down(100.0, 210.0, 5.0);
+    ui.layout();
+    assert!(!ui.take_damage().is_empty(), "this one does");
+    assert_eq!(ui.touch_up(100.0, 210.0, 5.05), Some(UiEvent::Clicked(next)));
+    assert_eq!(items.len(), 3);
 }

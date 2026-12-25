@@ -18,6 +18,7 @@ final class Native {
     static native boolean key(int code, int mods, String clipboard);
     static native String copied();
     static native boolean takesText();
+    static native boolean touchedField();
     static native void text(String text);
     static native void compose(String text);
     static native boolean retyped();

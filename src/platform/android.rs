@@ -671,6 +671,12 @@ pub extern "system" fn Java_dev_hyperpane_Native_takesText(_env: Ptr, _class: Pt
     with(0, |w| w.ui.focused_field().is_some() as u8)
 }
 
+/// Whether the finger that just left was for the field that has the keyboard.
+#[no_mangle]
+pub extern "system" fn Java_dev_hyperpane_Native_touchedField(_env: Ptr, _class: Ptr) -> u8 {
+    with(0, |w| w.ui.touched_field() as u8)
+}
+
 /// Typed text.
 #[no_mangle]
 pub extern "system" fn Java_dev_hyperpane_Native_text(env: Ptr, _class: Ptr, text: Ptr) {

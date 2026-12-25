@@ -269,6 +269,23 @@ fn chat(d: &Device) {
         sent(&[N, O, SPACE], "\"No\"", "chat-finished-word");
         // A capital there all the same, and after a full stop.
         sent(&[H, STOP, SPACE, I], "\"H. I\"", "chat-second-sentence");
+
+        // Sent away with Back it stays away, until the field itself is tapped.
+        let is_up = || d.shell("dumpsys input_method").contains("mInputShown=true");
+        assert!(is_up());
+        d.key("BACK");
+        pause(1500);
+        assert!(!is_up(), "Back sends the keyboard away");
+        d.shell("input swipe 540 1000 540 1400 200");
+        d.tap("Send");
+        pause(1500);
+        assert!(!is_up(), "a swipe and a button leave it away");
+        d.picture("chat-keyboard-away");
+        d.tap("Message");
+        assert!((0..10).any(|_| {
+            pause(500);
+            is_up()
+        }), "a tap on the field brings it back");
     }
 }
 

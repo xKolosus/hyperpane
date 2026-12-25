@@ -138,10 +138,6 @@ final class HyperpaneView extends SurfaceView implements SurfaceHolder.Callback2
             case MotionEvent.ACTION_DOWN:
                 finger = e.getPointerId(0);
                 Native.touch(0, e.getX(), e.getY(), e.getEventTime() * 1_000_000);
-                // The keyboard was sent away with Back, and the field tapped again.
-                if ((state & Native.KEYBOARD) != 0) {
-                    tapped = true;
-                }
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (first >= 0) {
@@ -160,10 +156,10 @@ final class HyperpaneView extends SurfaceView implements SurfaceHolder.Callback2
                         restart();
                     }
                     finger = -1;
-                    if (tapped && Native.takesText()) {
+                    // The keyboard was sent away with Back, and the field itself tapped again.
+                    if ((state & Native.KEYBOARD) != 0 && Native.touchedField()) {
                         keyboards.showSoftInput(this, 0);
                     }
-                    tapped = false;
                 }
                 break;
             case MotionEvent.ACTION_CANCEL:
@@ -178,7 +174,6 @@ final class HyperpaneView extends SurfaceView implements SurfaceHolder.Callback2
     }
 
     private int finger = -1;
-    private boolean tapped;
 
     @Override
     public boolean onGenericMotionEvent(MotionEvent e) {
