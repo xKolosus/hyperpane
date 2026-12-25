@@ -387,11 +387,13 @@ pub struct Paragraph {
     pub leading: f32,
     text: String,
     lines: RefCell<Option<(f32, Vec<WrappedLine>)>>,
+    /// Its longest line's width without wrapping, and the text size that is for: every layout asks for it.
+    natural: std::cell::Cell<Option<(f32, f32)>>,
 }
 
 impl Paragraph {
     pub fn new(text: &str, font: Font, size: f32, color: Color) -> Paragraph {
-        Paragraph { font, size, color, align: Align::Start, leading: 1.25, text: text.into(), lines: RefCell::new(None) }
+        Paragraph { font, size, color, align: Align::Start, leading: 1.25, text: text.into(), lines: RefCell::new(None), natural: Default::default() }
     }
     pub fn align(mut self, a: Align) -> Paragraph {
         self.align = a;
@@ -406,6 +408,19 @@ impl Paragraph {
     }
     fn line_h(&self) -> f32 {
         (self.font.line_height(self.size) * self.leading).round()
+    }
+    /// The width of its longest line and its height, without wrapping.
+    fn natural(&self) -> (f32, f32) {
+        let size = self.size * crate::text::text_scale();
+        let width = match self.natural.get().filter(|n| n.0 == size) {
+            Some((_, w)) => w,
+            None => {
+                let w = self.text.split('\n').map(|l| shape(self.font, self.size, l).width).fold(0.0, f32::max);
+                self.natural.set(Some((size, w)));
+                w
+            }
+        };
+        (width, self.text.split('\n').count() as f32 * self.line_h())
     }
     fn wrapped(&self, width: f32) -> Ref<'_, Vec<WrappedLine>> {
         let fresh = matches!(&*self.lines.borrow(), Some((w, _)) if (*w - width).abs() < 0.01);
@@ -2179,6 +2194,7 @@ impl Ui {
             if p.text != text {
                 p.text = text.into();
                 *p.lines.borrow_mut() = None;
+                p.natural.set(None);
                 n.dirty = true;
             }
             return;
@@ -2341,7 +2357,7 @@ impl Ui {
                 None => (b.label.run.width, b.label.font.line_height(b.label.size)),
             },
             Kind::Field(f) => (80.0, f.font.line_height(f.size)),
-            Kind::Paragraph(p) => (p.text.split('\n').map(|l| shape(p.font, p.size, l).width).fold(0.0, f32::max), p.text.split('\n').count() as f32 * p.line_h()),
+            Kind::Paragraph(p) => p.natural(),
             Kind::Choice(c) => (c.label.width + 22.0, c.font.line_height(c.size)),
             Kind::Toggle(_) => (36.0, 20.0),
             Kind::Swatch(_) => (24.0, 24.0),

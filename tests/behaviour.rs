@@ -1528,3 +1528,22 @@ fn a_link_in_selectable_text_is_hovered_and_clicked_but_a_drag_from_it_selects()
     ui.mouse_leave();
     assert_eq!(ui.hovered_link(), None);
 }
+
+/// A paragraph's own width is measured once, and again when its text changes.
+#[test]
+fn a_paragraph_is_as_wide_as_its_text_after_a_change_too() {
+    let f = screen::fonts();
+    let mut ui = Ui::new(screen::theme());
+    let row = ui.row(ui.root, Style::new());
+    let p = ui.paragraph(row, hyperpane::widgets::Paragraph::new("Hi", f.sans, 14.0, screen::INK), Style::new());
+    ui.size = (400.0, 200.0);
+    ui.layout();
+    let short = ui.nodes[p].rect;
+    ui.set_text(p, "Hi, and a good deal more\nthan that");
+    ui.layout();
+    let long = ui.nodes[p].rect;
+    assert!(long.w > short.w * 3.0 && long.h > short.h * 1.5, "{short:?} {long:?}");
+    ui.set_text(p, "Hi");
+    ui.layout();
+    assert_eq!((ui.nodes[p].rect.w, ui.nodes[p].rect.h), (short.w, short.h));
+}
