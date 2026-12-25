@@ -3,6 +3,10 @@
 //! backend, Win32 (`win32.rs`). A macOS (AppKit + CoreGraphics blit) or Linux (Wayland/X11
 //! shared-memory buffer) backend would provide the same items, `run` and `Ctx`, with the
 //! clipboard, IME and DPI handling behind them, driving the same `Ui`.
+//!
+//! On other systems the rest of the library builds and draws offscreen
+//! ([`crate::skia::render_offscreen`]), and there is no `run`: an app that opens a window does
+//! not compile there, rather than start without one.
 
 use crate::widgets::{Id, Key, Mods, Ui, UiEvent};
 use std::time::Instant;
@@ -11,6 +15,10 @@ use std::time::Instant;
 mod win32;
 #[cfg(windows)]
 pub use win32::{run, run_mode, startup_marks, startup_memory, system_settings, Ctx};
+
+/// The window, as [`App`] gets it. This system has no window yet, so there is never one.
+#[cfg(not(windows))]
+pub enum Ctx {}
 
 /// The refresh rate, in Hz, of the primary display (the compositor's rate), for benchmark
 /// rows taken without a window: a frame budget is one refresh (`layers::frame_budget_ms`).

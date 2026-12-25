@@ -154,7 +154,8 @@ GPU device and no driver load, which is why it starts like an empty window.
 
 Other operating systems would supply the same few items (`run`, `Ctx`, clipboard, IME, DPI)
 from `platform/`: AppKit with a CoreGraphics blit on macOS, a Wayland shared-memory buffer on
-Linux. Nothing else changes.
+Linux. Nothing else changes: on Linux the rest already builds and passes the same tests, and its
+pictures match the ones approved on Windows.
 
 ## Further reading
 

@@ -32,7 +32,8 @@ const LEFTOVER: u8 = 24;
 const LEFTOVER_RINGS: u8 = 70;
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    // Asked at run time first (Cargo sets it): the program may have been built on another system.
+    std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| env!("CARGO_MANIFEST_DIR").into(), PathBuf::from)
 }
 
 fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) {

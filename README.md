@@ -9,8 +9,9 @@ and change it as the app runs. Hyperpane lays it out, shapes the text and redraw
 changed, on the CPU with tiny-skia. An app therefore starts about as fast as an empty window
 and stays at a few megabytes. Heavy views (large animated charts and diagrams) can move to
 GPU layers through the same `Canvas` trait, which also draws into PDF, so a chart looks the
-same on screen and on paper. It runs on Windows only for now; everything outside
-`src/platform/` is platform-free, so other systems can follow. It is the UI core of
+same on screen and on paper. It opens windows on Windows only for now; everything outside
+`src/platform/` also builds and passes its tests on Linux, so other systems can follow. It is
+the UI core of
 [Hyperpane Engine](https://github.com/xKolosus/hyperpane-engine).
 
 ## Screenshots
@@ -135,7 +136,8 @@ python -I scripts/summary.py                         # every measurement gathere
 - **Benchmark.** `examples/bench.rs` (`hyperpane-bench`) measures the first frame, memory,
   key to screen, full repaints and chart draws, and writes one JSON line to `out/bench.jsonl`.
 - **CI.** It runs on every pull request (and by hand from the Actions tab), never on a plain
-  push. Clippy, tests and docs run as separate cached jobs on Windows
+  push. Clippy, tests and docs run as separate cached jobs on Windows, and everything but the
+  window also on Linux
   (`.github/workflows/ci.yml`).
 
 ## Performance

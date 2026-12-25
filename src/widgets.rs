@@ -332,6 +332,7 @@ impl Field {
         self
     }
     /// The text as drawn, shaped: kept up to date as the text, caret or pre-edit changes.
+    #[cfg(feature = "access")]
     pub(crate) fn run(&self) -> &TextRun {
         &self.run
     }

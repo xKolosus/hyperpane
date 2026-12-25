@@ -27,7 +27,8 @@ impl Clipboard for NoClip {
 }
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    // Asked at run time first (Cargo sets it): the program may have been built on another system.
+    std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| env!("CARGO_MANIFEST_DIR").into(), PathBuf::from)
 }
 
 /// Compares a dump with `tests/golden/{name}.access.txt`.

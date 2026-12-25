@@ -503,7 +503,7 @@ Apache-2.0 and ask nothing of your app. (Hyperpane's own licence is not chosen y
 | You may hit | What to do now | Coming |
 |---|---|---|
 | Screen readers guess names from nearby text | Name icon buttons, lists, charts with `set_name` | — |
-| Windows only (10 and 11) | — | macOS and Linux backends behind the same `run` and `Ctx` |
+| Windows only (10 and 11). On Linux everything but the window builds and passes the same tests, pictures included, but the system's fonts are not searched for characters yours lacks | On Linux: `render_offscreen`, with your own fonts and `add_fallback` | macOS and Linux windows behind the same `run` and `Ctx` |
 | One font, size and colour per label | Put several labels in a row | styled text runs |
 | No drag and drop or tree view yet | Build from rows and custom nodes | as demos need them |
 | The whole window redrawing every frame at 4K costs 12+ ms on the CPU | Keep animation to the parts that move | GPU layers for heavy panels |
