@@ -527,7 +527,8 @@ rustflags = ["-C", "target-feature=+crt-static"]
 Add `#![windows_subsystem = "windows"]` at the top of `main.rs` so no console opens. The
 result is one exe (the hello app is 1.4 MB, the larger samples about 2 MB) that loads only
 Windows' own DLLs: copy it and run it. Hyperpane's dependencies are BSD-3, MIT and
-Apache-2.0 and ask nothing of your app. (Hyperpane's own licence is not chosen yet.)
+Apache-2.0 and ask nothing of your app. Hyperpane itself is MIT or
+Apache-2.0, whichever you prefer.
 
 ## Limits and pitfalls today
 

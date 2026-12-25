@@ -86,7 +86,7 @@ flowchart LR
 - **Drawing:** only damaged rectangles, on the CPU; GPU layers only for nodes that redraw
   large areas every frame ([the rule](cpu-and-gpu.md#the-rule-who-draws-what)).
 - **Licence of its parts:** BSD-3, MIT, Apache-2.0 only. No attribution asked of apps.
-  (Hyperpane's own licence is not chosen yet.)
+  Hyperpane itself is MIT or Apache-2.0.
 
 ## Side by side
 
