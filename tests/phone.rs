@@ -260,6 +260,67 @@ fn everything_a_finger_can_press_is_large_enough_for_one() {
     }
 }
 
+/// Text as large as Android makes it still says all it said: nothing ends in "…" but an address
+/// in the list of contacts, whose own page has it whole.
+#[test]
+fn large_text_is_not_cut() {
+    let cut = |h: &Hand, addresses: bool| -> Vec<String> {
+        let nodes = h.ui.nodes.iter().filter(|n| n.visible && !n.vis.is_empty());
+        nodes.filter_map(|n| {
+            let room = n.rect.w - n.style.pad[0] - n.style.pad[2] + 0.5;
+            let (text, wide, high) = match &n.kind {
+                Kind::Text(l) => (l.text(), l.run.width, if n.style.fill.is_none() { l.font.line_height(l.size) } else { 0.0 }),
+                Kind::Button(b) => (b.label.text(), b.label.run.width, b.label.font.line_height(b.label.size)),
+                Kind::Choice(c) => {
+                    let widest = ["Small", "Usual", "Large"].map(|t| hyperpane::text::shape(c.font, c.size, t).width).into_iter().fold(0.0, f32::max);
+                    ("the choice", widest + 22.0, c.font.line_height(c.size))
+                }
+                _ => return None,
+            };
+            let fits = text.is_empty() || (wide <= room || !addresses && text.contains('@')) && high <= n.rect.h + 0.5;
+            (!fits).then(|| format!("{text:?}: {wide:.0}x{high:.0} in {room:.0}x{:.0}", n.rect.h))
+        }).collect()
+    };
+    let mut bad = Vec::new();
+    for (w, h, scale) in [(412.0, 892.0, 1.0), (412.0, 892.0, 1.3), (412.0, 892.0, 2.0), (412.0, 892.0, 2.25), (360.0, 740.0, 1.0), (360.0, 740.0, 1.3)] {
+        for page in [Page::Home, Page::Tasks, Page::Chat, Page::Weather, Page::Calculator, Page::Contacts, Page::Settings] {
+            let mut hand = Hand::open(page);
+            hand.ui.size = (w, h);
+            // As the window does when the setting changes while the app runs.
+            hyperpane::text::set_text_scale(scale);
+            hand.ui.text_scale_changed();
+            hand.phone.recolour(&mut hand.ui, false);
+            hand.settle();
+            let mut look = |hand: &Hand, what: &str| bad.extend(cut(hand, hand.phone.page != Page::Contacts || !hand.sees("ListBox")).into_iter().map(|c| format!("{page:?}{what} {w}, text x{scale}: {c}")));
+            look(&hand, "");
+            match page {
+                Page::Calculator => {
+                    for _ in 0..12 {
+                        hand.tap_on("8");
+                    }
+                    look(&hand, ", twelve digits");
+                    assert!(hand.sees("888888888888"));
+                    hand.phone.recolour(&mut hand.ui, true);
+                    hand.settle();
+                    look(&hand, ", twelve digits, gone dark");
+                }
+                Page::Contacts => {
+                    hand.tap(200.0, 300.0);
+                    assert!(!hand.sees("ListBox"));
+                    look(&hand, ", a person");
+                }
+                Page::Settings => {
+                    hand.tap_on("Set everything back");
+                    look(&hand, ", the dialog");
+                }
+                _ => {}
+            }
+            hyperpane::text::set_text_scale(1.0);
+        }
+    }
+    assert!(bad.is_empty(), "cut:\n{}", bad.join("\n"));
+}
+
 #[test]
 fn the_calculator_counts() {
     let run = |keys: &str| {

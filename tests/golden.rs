@@ -101,16 +101,21 @@ fn check(name: &str, pm: &tiny_skia::Pixmap) {
 fn phone_demos() {
     use apps::Page;
     use hyperpane::platform::Insets;
-    for (page, dark, name) in [
-        (Page::Home, false, "phone_home"),
-        (Page::Tasks, false, "phone_tasks"),
-        (Page::Chat, false, "phone_chat"),
-        (Page::Weather, false, "phone_weather"),
-        (Page::Weather, true, "phone_weather_dark"),
-        (Page::Calculator, true, "phone_calculator_dark"),
-        (Page::Contacts, false, "phone_contacts"),
-        (Page::Settings, true, "phone_settings_dark"),
+    for (page, dark, name, text) in [
+        (Page::Home, false, "phone_home", 1.0),
+        (Page::Tasks, false, "phone_tasks", 1.0),
+        (Page::Chat, false, "phone_chat", 1.0),
+        (Page::Weather, false, "phone_weather", 1.0),
+        (Page::Weather, true, "phone_weather_dark", 1.0),
+        (Page::Calculator, true, "phone_calculator_dark", 1.0),
+        (Page::Contacts, false, "phone_contacts", 1.0),
+        (Page::Settings, true, "phone_settings_dark", 1.0),
+        (Page::Tasks, false, "phone_tasks_large_text", 2.0),
+        (Page::Weather, false, "phone_weather_large_text", 2.0),
+        (Page::Contacts, false, "phone_contacts_large_text", 2.0),
+        (Page::Settings, false, "phone_settings_large_text", 2.0),
     ] {
+        hyperpane::text::set_text_scale(text);
         let (mut ui, mut phone) = apps::Phone::new(apps::Shell::Phone, dark, page);
         phone.keep_clear(&mut ui, Insets { top: 40.0, bottom: 24.0, ..Insets::default() });
         ui.size = (412.0, 892.0);
@@ -121,6 +126,7 @@ fn phone_demos() {
             ui.touch_frame(0.2);
         }
         let (_, pm) = render_offscreen(&mut ui, 824, 1784, 2.0);
+        hyperpane::text::set_text_scale(1.0);
         check(name, &pm);
     }
 }

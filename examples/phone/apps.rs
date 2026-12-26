@@ -6,7 +6,8 @@
 use super::screen::{button, fonts, theme_for, Fonts, Palette, DARK, LIGHT};
 use hyperpane::canvas::{Canvas, Color, Path, Rect};
 use hyperpane::platform::{Insets, TitleBar};
-use hyperpane::widgets::{Align, Button, Choice, Field, Icon, Id, Label, Len, Overlay, Paragraph, Style, Toggle, Ui, UiEvent};
+use hyperpane::text::{shape, text_scale};
+use hyperpane::widgets::{Align, Button, Choice, Field, Icon, Id, Kind, Label, Len, Overlay, Paragraph, Style, Toggle, Ui, UiEvent};
 use std::rc::Rc;
 
 /// What is around the app: a phone's own bars, or a window with a title bar.
@@ -50,6 +51,17 @@ const ALL: Len = Len::Fill(1.0);
 /// The least a finger needs.
 const TOUCH: f32 = 48.0;
 const SIDE: f32 = 20.0;
+
+/// `px` at the usual text size, and `more` for each time the text is that size again: what
+/// stands around text grows with it. The page is built again when the setting changes.
+fn grown(px: f32, more: f32) -> f32 {
+    px + more * (text_scale() - 1.0).max(0.0)
+}
+
+/// The size of text that is a picture, as the letters in a circle: the same at every setting.
+fn drawn(size: f32) -> f32 {
+    size / text_scale()
+}
 
 pub struct Phone {
     pub page: Page,
@@ -323,6 +335,11 @@ impl Phone {
         Label::new(text, if strong { self.f.sans_semi } else { self.f.sans }, size, color)
     }
 
+    /// The label's text, going on in a second line where it is too long for one.
+    fn words(&self, ui: &mut Ui, parent: Id, l: Label, style: Style) -> Id {
+        ui.paragraph(parent, Paragraph::new(l.text(), l.font, l.size, l.color).leading(1.0), style.w(ALL))
+    }
+
     fn header(&mut self, ui: &mut Ui, title: &str) {
         let p = self.p;
         let leads_back = self.page != self.first || self.person.is_some();
@@ -365,7 +382,7 @@ impl Phone {
         let field = ui.field(row, field, Style::new().w(ALL).h(Len::Px(TOUCH)).pad(16.0, 0.0, 16.0, 0.0).radius(24.0).fill(p.chip));
         ui.set_name(field, name);
         let press = Button { press_fill: p.accent_hover, ..button(action, self.f.sans_semi, 15.0, p.on_accent, p.accent_hover) };
-        self.send = Some(ui.button(row, press, Style::new().w(Len::Px(76.0)).h(Len::Px(TOUCH)).radius(24.0).fill(p.accent)));
+        self.send = Some(ui.button(row, press, Style::new().w(Len::Px(grown(76.0, 34.0))).h(Len::Px(TOUCH)).radius(24.0).fill(p.accent)));
         self.field = Some(field);
     }
 
@@ -382,10 +399,10 @@ impl Phone {
             }
             let row = ui.row(list, Style::new().w(ALL).pad(0.0, 14.0, 0.0, 14.0).gap(16.0).cross(Align::Center).clickable());
             ui.set_name(row, name);
-            ui.text(row, Label::new(&name[..1], self.f.serif, 21.0, Color::WHITE).align(Align::Center), Style::new().size(44.0, 44.0).radius(12.0).fill(Color::hex(colour)));
+            ui.text(row, Label::new(&name[..1], self.f.serif, drawn(21.0), Color::WHITE).align(Align::Center), Style::new().size(44.0, 44.0).radius(12.0).fill(Color::hex(colour)));
             let text = ui.column(row, Style::new().w(ALL).gap(2.0));
-            ui.text(text, self.label(name, 17.0, true, p.ink), Style::new().w(ALL));
-            ui.text(text, self.label(what, 14.0, false, p.muted), Style::new().w(ALL));
+            self.words(ui, text, self.label(name, 17.0, true, p.ink), Style::new());
+            self.words(ui, text, self.label(what, 14.0, false, p.muted), Style::new());
             self.links.push((row, page));
         }
     }
@@ -424,7 +441,7 @@ impl Phone {
                 c.stroke_path(&Path::round_rect(r, 11.0), p.muted, 1.6);
             }
         }), Style::new().size(24.0, 24.0));
-        ui.text(row, self.label(&text, 16.5, false, if done { p.muted } else { p.ink }), Style::new().w(ALL));
+        self.words(ui, row, self.label(&text, 16.5, false, if done { p.muted } else { p.ink }), Style::new());
     }
 
     fn chat_page(&mut self, ui: &mut Ui) {
@@ -443,7 +460,7 @@ impl Phone {
         let row = ui.row(list, Style::new().w(ALL).main(if mine { Align::End } else { Align::Start }));
         let (fill, ink) = if mine { (p.accent, p.on_accent) } else { (p.chip, p.ink) };
         // As wide as the text up to three quarters of the usual phone, then it wraps.
-        let one_line = hyperpane::text::shape(self.f.sans, 16.0, &text).width;
+        let one_line = shape(self.f.sans, 16.0, &text).width;
         let width = if one_line + 30.0 <= 290.0 { Len::Px((one_line + 30.0).ceil()) } else { Len::Px(290.0) };
         ui.paragraph(row, Paragraph::new(&text, self.f.sans, 16.0, ink), Style::new().w(width).pad(14.0, 9.0, 14.0, 10.0).radius(18.0).fill(fill));
         self.to_end(ui, list);
@@ -457,9 +474,11 @@ impl Phone {
         let list = self.scroller(ui);
         let warm = Color::hex(0xD9822B);
         ui.text(list, Label::new("11°", f.serif, 88.0, p.ink), Style::new().w(ALL));
-        ui.text(list, self.label("Clear, 12° at most. Wind from the west, 9 km/h.", 15.5, false, p.body), Style::new().w(ALL).pad(0.0, 0.0, 0.0, 22.0));
+        self.words(ui, list, self.label("Clear, 12° at most. Wind from the west, 9 km/h.", 15.5, false, p.body), Style::new().pad(0.0, 0.0, 0.0, 22.0));
+        // Over the curve and under it, room for its numbers.
+        let edge = grown(26.0, 16.0);
         let curve = ui.custom(list, Rc::new(move |c: &mut dyn Canvas, r: Rect| {
-            let (top, bottom) = (r.y + 26.0, r.bottom() - 26.0);
+            let (top, bottom) = (r.y + edge, r.bottom() - edge);
             let at = |i: usize| (r.x + 6.0 + (r.w - 12.0) * i as f32 / 12.0, bottom - (HOURS[i] - 2.0) / 10.0 * (bottom - top));
             let mut path = Path::new();
             let first = at(0);
@@ -484,25 +503,26 @@ impl Phone {
             for i in [2, 7, 12] {
                 let (x, y) = at(i);
                 c.fill_round_rect(Rect::new(x - 4.0, y - 4.0, 8.0, 8.0), 4.0, warm);
-                let run = hyperpane::text::shape(f.tab_med, 13.0, &format!("{}°", HOURS[i].round()));
+                let run = shape(f.tab_med, 13.0, &format!("{}°", HOURS[i].round()));
                 let left = (x - run.width / 2.0).clamp(r.x, r.right() - run.width);
                 c.draw_text(&run, left, y - 11.0, p.ink);
             }
             for i in [0, 3, 6, 9, 12] {
-                let run = hyperpane::text::shape(f.tab, 12.5, &format!("{:02}", i * 2));
+                let run = shape(f.tab, 12.5, &format!("{:02}", i * 2));
                 let left = (at(i).0 - run.width / 2.0).clamp(r.x, r.right() - run.width);
                 c.draw_text(&run, left, r.bottom() - 4.0, p.muted);
             }
-        }), Style::new().w(ALL).h(Len::Px(170.0)));
+        }), Style::new().w(ALL).h(Len::Px(118.0 + 2.0 * edge)));
         ui.set_name(curve, "Temperature today: 3° at night, 12° at two in the afternoon");
         ui.column(list, Style::new().w(ALL).h(Len::Px(18.0)));
+        let (days, degrees) = (Len::Px(grown(64.0, 30.0)), Len::Px(grown(36.0, 21.0)));
         for (day, sky, low, high) in WEEK {
             self.line(ui, list);
             let row = ui.row(list, Style::new().w(ALL).h(Len::Px(52.0)).gap(12.0).cross(Align::Center));
-            ui.text(row, self.label(day, 16.0, day == "Today", p.ink), Style::new().w(Len::Px(64.0)));
+            ui.text(row, self.label(day, 16.0, day == "Today", p.ink), Style::new().w(days));
             ui.text(row, self.label(sky, 15.0, false, p.muted), Style::new().w(ALL));
-            ui.text(row, Label::new(&format!("{low}°"), f.tab, 16.0, p.muted).align(Align::End), Style::new().w(Len::Px(36.0)));
-            ui.text(row, Label::new(&format!("{high}°"), f.tab_med, 16.0, p.ink).align(Align::End), Style::new().w(Len::Px(36.0)));
+            ui.text(row, Label::new(&format!("{low}°"), f.tab, 16.0, p.muted).align(Align::End), Style::new().w(degrees));
+            ui.text(row, Label::new(&format!("{high}°"), f.tab_med, 16.0, p.ink).align(Align::End), Style::new().w(degrees));
         }
     }
 
@@ -546,11 +566,19 @@ impl Phone {
                 self.keys.push((id, key));
             }
         }
+        // Its place first: how large the number is depends on the room there.
+        ui.layout();
         self.show_sum(ui);
     }
 
     fn show_sum(&self, ui: &mut Ui) {
         if let (Some(display), Some(sum)) = (self.display, self.sum) {
+            // A long number is written smaller, not cut.
+            let room = ui.nodes[display].rect.w;
+            let whole = shape(self.f.tab_med, 56.0, &self.calc.shown).width;
+            if let Kind::Text(l) = &mut ui.nodes[display].kind {
+                l.size = if room > 0.0 && whole > room { 56.0 * room / whole } else { 56.0 };
+            }
             ui.set_text(display, &self.calc.shown);
             ui.set_text(sum, &self.calc.so_far());
         }
@@ -562,15 +590,16 @@ impl Phone {
         if let Some(i) = self.person {
             self.header(ui, "");
             let card = ui.column(self.body, Style::new().w(ALL).h(ALL).pad(SIDE, 12.0, SIDE, 0.0).gap(6.0));
-            ui.text(card, Label::new(&initials(&name(i)), f.sans_semi, 30.0, Color::WHITE).align(Align::Center), Style::new().size(88.0, 88.0).radius(44.0).fill(hue(i)));
-            ui.text(card, self.label(&name(i), 28.0, true, p.ink), Style::new().w(ALL).pad(0.0, 12.0, 0.0, 0.0));
-            ui.text(card, self.label(&mail(i), 16.0, false, p.muted), Style::new().w(ALL));
+            ui.text(card, Label::new(&initials(&name(i)), f.sans_semi, drawn(30.0), Color::WHITE).align(Align::Center), Style::new().size(88.0, 88.0).radius(44.0).fill(hue(i)));
+            self.words(ui, card, self.label(&name(i), 28.0, true, p.ink), Style::new().pad(0.0, 12.0, 0.0, 0.0));
+            self.words(ui, card, self.label(&mail(i), 16.0, false, p.muted), Style::new());
             return;
         }
         self.header(ui, "Contacts");
+        let high = grown(68.0, 40.0);
         let make = Rc::new(move |ui: &mut Ui, row: Id| {
-            ui.nodes[row].style = Style::new().w(ALL).h(Len::Px(68.0)).pad(SIDE, 0.0, SIDE, 0.0).gap(14.0).cross(Align::Center);
-            ui.text(row, Label::new("", f.sans_semi, 15.0, Color::WHITE).align(Align::Center), Style::new().size(44.0, 44.0).radius(22.0));
+            ui.nodes[row].style = Style::new().w(ALL).h(Len::Px(high)).pad(SIDE, 0.0, SIDE, 0.0).gap(14.0).cross(Align::Center);
+            ui.text(row, Label::new("", f.sans_semi, drawn(15.0), Color::WHITE).align(Align::Center), Style::new().size(44.0, 44.0).radius(22.0));
             let text = ui.column(row, Style::new().w(ALL).gap(1.0));
             ui.text(text, Label::new("", f.sans_med, 16.5, p.ink), Style::new().w(ALL));
             ui.text(text, Label::new("", f.sans, 14.0, p.muted), Style::new().w(ALL));
@@ -583,7 +612,7 @@ impl Phone {
             ui.set_text(first, &name(i));
             ui.set_text(second, &mail(i));
         });
-        let list = ui.virtual_list(self.body, 2000, 68.0, make, bind, Style::new().w(ALL).h(ALL));
+        let list = ui.virtual_list(self.body, 2000, high, make, bind, Style::new().w(ALL).h(ALL));
         ui.set_name(list, "Contacts");
         self.list = Some(list);
     }
@@ -596,16 +625,16 @@ impl Phone {
         for (i, (name, what)) in SWITCHES.into_iter().enumerate() {
             let row = ui.row(list, Style::new().w(ALL).pad(0.0, 14.0, 0.0, 14.0).gap(16.0).cross(Align::Center));
             let text = ui.column(row, Style::new().w(ALL).gap(2.0));
-            ui.text(text, self.label(name, 16.5, false, p.ink), Style::new().w(ALL));
-            ui.text(text, self.label(what, 14.0, false, p.muted), Style::new().w(ALL));
+            self.words(ui, text, self.label(name, 16.5, false, p.ink), Style::new());
+            self.words(ui, text, self.label(what, 14.0, false, p.muted), Style::new());
             let t = ui.toggle(row, Toggle::new(self.switches[i]), Style::new().size(52.0, 32.0).pad(16.0, 0.0, 0.0, 0.0));
             ui.set_name(t, name);
             self.switch_ids.push(t);
             self.line(ui, list);
         }
         let row = ui.row(list, Style::new().w(ALL).pad(0.0, 12.0, 0.0, 12.0).gap(16.0).cross(Align::Center));
-        ui.text(row, self.label("Text size", 16.5, false, p.ink), Style::new().w(ALL));
-        let choice = ui.choice(row, Choice::new(&["Small", "Usual", "Large"], self.size, self.f.sans, 16.0, p.ink), Style::new().w(Len::Px(130.0)).h(Len::Px(TOUCH)).pad(14.0, 0.0, 14.0, 0.0).radius(12.0).fill(p.chip));
+        self.words(ui, row, self.label("Text size", 16.5, false, p.ink), Style::new());
+        let choice = ui.choice(row, Choice::new(&["Small", "Usual", "Large"], self.size, self.f.sans, 16.0, p.ink), Style::new().w(Len::Px(grown(130.0, 40.0))).h(Len::Px(TOUCH)).pad(14.0, 0.0, 14.0, 0.0).radius(12.0).fill(p.chip));
         ui.set_name(choice, "Text size");
         self.choice = Some(choice);
         self.line(ui, list);
@@ -615,7 +644,7 @@ impl Phone {
         let mut place = Overlay::dialog();
         place.close_on_outside = true;
         let dialog = ui.overlay(place, Style::new().w(Len::Px(312.0)).pad(22.0, 20.0, 22.0, 16.0).gap(10.0).radius(22.0).fill(p.dialog));
-        ui.text(dialog, self.label("Set everything back?", 19.0, true, p.ink), Style::new().w(ALL));
+        self.words(ui, dialog, self.label("Set everything back?", 19.0, true, p.ink), Style::new());
         ui.paragraph(dialog, Paragraph::new("The switches and the text size go back to how they were at first.", self.f.sans, 15.5, p.body), Style::new().w(ALL).pad(0.0, 0.0, 0.0, 8.0));
         self.dialog_ok = Some(ui.button(dialog, button("Set back", self.f.sans_semi, 16.0, p.on_accent, p.danger_hover), Style::new().w(ALL).h(Len::Px(50.0)).radius(14.0).fill(p.danger)));
         self.dialog = Some(dialog);
