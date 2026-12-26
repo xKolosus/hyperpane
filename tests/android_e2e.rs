@@ -138,6 +138,17 @@ impl Device {
         std::fs::write(dir.join(format!("{name}.png")), out.stdout).unwrap();
     }
 
+    /// The colours on the screen itself, below the system's bar: what a person sees, where
+    /// `tree` is what the app says.
+    fn seen(&self) -> Vec<u8> {
+        let mut out = Command::new(&self.adb).args(["exec-out", "screencap"]).output().unwrap().stdout;
+        let side = |at: usize| u32::from_le_bytes(out[at..at + 4].try_into().unwrap()) as usize;
+        let (w, h) = (side(0), side(4));
+        let head = out.len() - w * h * 4;
+        out.drain(..head + w * 4 * (60.0 * self.density) as usize);
+        out
+    }
+
     fn process(&self) -> String {
         self.shell(&format!("pidof {} || true", self.package())).trim().to_string()
     }
@@ -347,17 +358,33 @@ fn weather(d: &Device) {
         let was = d.shell("settings get system font_scale").trim().to_string();
         let height = || d.wait_for("Santa Coloma").lines().find(|l| l.contains("Santa Coloma")).and_then(|l| l.rsplit_once('x')?.1.parse::<f32>().ok()).unwrap();
         let usual = height();
+        // The app has moved in, and Android shows the screen as it was until the new size is
+        // drawn: what is seen is asked as well as what the app says.
+        pause(2000);
+        let before = d.seen();
         d.shell("settings put system font_scale 2.0");
         let larger = (0..10).any(|_| {
             pause(1000);
             height() > usual * 1.3
         });
+        let changed = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count() * 100 / (a.len() / 4);
+        let mut share = 0;
+        let drawn = (0..10).any(|_| {
+            pause(1000);
+            share = changed(&before, &d.seen());
+            share >= 3
+        });
+        println!("weather, twice the text size: {share} % of the screen changed");
         d.picture("weather-large-text");
         let running = d.process();
         d.shell(&if was == "null" { "settings delete system font_scale".to_string() } else { format!("settings put system font_scale {was}") });
         assert!(larger, "the text did not grow");
+        assert!(drawn, "the text grew and the screen did not show it");
         assert_eq!(running, process, "twice the text size, the same app");
-        pause(1000);
+        assert!((0..10).any(|_| {
+            pause(1000);
+            d.seen() == before
+        }), "the usual size again, the screen as before");
     }
 
     // Still, it does nothing.
