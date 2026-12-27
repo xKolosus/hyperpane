@@ -1,12 +1,12 @@
-# Builds the probe (offline: every crate is in D:\tools\cargo) and runs each step in a fresh
+# Builds the probe (offline: its crates must be downloaded already) and runs each step in a fresh
 # process -Runs times, after one cold round that is dropped. Prints medians, appends the raw
 # lines to out\gpu-cost.jsonl.
 #   powershell -ExecutionPolicy Bypass -File probes\gpu-cost\run.ps1 [-Runs 5]
 param([int]$Runs = 5)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
-$env:RUSTUP_HOME = "D:\tools\rustup"; $env:CARGO_HOME = "D:\tools\cargo"
-& "D:\tools\cargo\bin\cargo.exe" build --release --offline
+$cargo = if ($env:CARGO_HOME) { Join-Path $env:CARGO_HOME 'bin\cargo.exe' } else { 'cargo' }
+& $cargo build --release --offline
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $steps = "none", "d3d11", "d3d11-swapchain", "d2d", "wgpu-dx12", "wgpu-vulkan", "mf"
 $rows = @()

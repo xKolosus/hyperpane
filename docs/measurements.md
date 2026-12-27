@@ -30,6 +30,12 @@ python -I scripts/summary.py      (from the repository root, after any benchmark
 
 Every block carries `source` (the file) and often `note` (the conditions).
 
+Commit ids in these files and in the documents name commits from before the repository was
+published. Its history was rewritten then, so those ids are labels of a build, not links.
+
+"InvoiceApp" in the documents, scripts and measurements is a stand-in name for the private
+invoicing app that was Hyperpane's first user.
+
 ## Reading them honestly
 
 - **One machine so far:** the dev PC (i5-8600K, GTX 1070 Ti). The F555L is pending; say so

@@ -9,11 +9,10 @@ and change it as the app runs. Hyperpane lays it out, shapes the text and redraw
 changed, on the CPU with tiny-skia. An app therefore starts about as fast as an empty window
 and stays at a few megabytes. Heavy views (large animated charts and diagrams) can move to
 GPU layers through the same `Canvas` trait, which also draws into PDF, so a chart looks the
-same on screen and on paper. It opens windows on Windows and
-runs on Android; everything outside `src/platform/` also builds and passes its tests on
-Linux, so other systems can follow. It is
-the UI core of
-[Hyperpane Engine](https://github.com/xKolosus/hyperpane-engine).
+same on screen and on paper. It opens windows on Windows.
+Android support is experimental: the demo apps run on an emulator and have not been tried on a
+real phone yet. Everything outside `src/platform/` also builds and passes its tests on Linux,
+but there is no Linux window yet.
 
 ## Screenshots
 
@@ -52,7 +51,8 @@ and compare it pixel for pixel.
   layers (Direct2D, feature `gpu`) and to PDF (krilla, feature `pdf`).
 - **Animation.** Frames paced by the compositor, with easing curves. Only what moved is
   repainted.
-- **Permissive dependencies only.** BSD-3-Clause, MIT and Apache-2.0.
+- **Permissive dependencies only.** MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, Zlib and
+  Unicode-3.0.
 
 ## Quick start
 
@@ -116,7 +116,7 @@ Two documents go further:
 | `src/access.rs` | The accessibility tree (AccessKit, UI Automation) |
 | `src/chart.rs`, `src/table.rs`, `src/anim.rs` | Charts, tables and easing |
 | `src/touch.rs` | Fingers: taps, long presses, scrolling with momentum |
-| `src/platform/` | Win32: the window, input, IME, clipboard, DPI and the title bar; Android |
+| `src/platform/` | Win32: the window, input, IME, clipboard, DPI and the title bar; Android (experimental) |
 | `android/` | Android's Java layer and the script that packages an app |
 | `hyperpane-web/` | A separate crate: a locked-down web page inside a window: HTML someone else made, or a website (WebView2) |
 | `examples/` | `hello`, `settings`, `dashboard`, `ledger`, `mail`, `motion`, `car`, `trading`, `monitor`, `phone`, `bench` |
@@ -189,7 +189,7 @@ Hyperpane is licensed under either of [Apache License, Version 2.0](LICENSE-APAC
 
 The fonts in `assets/fonts/` are under the SIL Open Font License, with their licence files
 beside them. The packages Hyperpane builds on keep their own licences, all permissive
-(BSD-3-Clause, MIT, Apache-2.0).
+(MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, Zlib, Unicode-3.0).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion
 in Hyperpane by you, as defined in the Apache-2.0 license, shall be dual licensed as above,

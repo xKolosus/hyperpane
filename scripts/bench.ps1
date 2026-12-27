@@ -12,9 +12,8 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 if (-not $NoBuild) {
-    $env:RUSTUP_HOME = "D:\tools\rustup"
-    $env:CARGO_HOME = "D:\tools\cargo"
-    & "D:\tools\cargo\bin\cargo.exe" build --release --example hyperpane-bench
+    $cargo = if ($env:CARGO_HOME) { Join-Path $env:CARGO_HOME 'bin\cargo.exe' } else { 'cargo' }
+    & $cargo build --release --example hyperpane-bench
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 $exe = Join-Path $root "target\release\examples\hyperpane-bench.exe"

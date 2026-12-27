@@ -32828,7 +32828,7 @@
    "apps": {
     "floor": "a bare Win32 window (the floor)",
     "slint": "Slint 1.18, software renderer",
-    "invoiceapp-ui": "Hyperpane: the order form (hyperpane-factura.exe; 'invoiceapp-ui' was the crate's name then)",
+    "invoiceapp-ui": "Hyperpane: the order form (hyperpane-factura.exe; the crate had another name then)",
     "invoiceapp-ui-500": "Hyperpane: the same order form with 500 lines (--stress 500)"
    }
   },
@@ -34250,7 +34250,7 @@
     "slint": "InvoiceApp's last Slint 1.18 build, software renderer",
     "hyperpane": "Hyperpane's order form, 24 lines (hyperpane-bench --still)",
     "hyperpane-500": "the same order form with 500 lines",
-    "gpui": "InvoiceApp's GPUI prototype (D:\\code\\invoiceapp-gpui): a prototype of the order form, not the same screen; measured since round 5"
+    "gpui": "InvoiceApp's GPUI prototype: a prototype of the order form, not the same screen; measured since round 5"
    }
   }
  },

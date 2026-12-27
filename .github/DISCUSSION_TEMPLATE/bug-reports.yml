@@ -1,0 +1,32 @@
+body:
+  - type: markdown
+    attributes:
+      value: "Security problem? Please send it privately instead: see SECURITY.md."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I make it happen?
+      description: Steps, or a small piece of code.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The Hyperpane version or commit.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Your Windows version, and your graphics card if it is about drawing.
+    validations:
+      required: false

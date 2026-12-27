@@ -1,5 +1,5 @@
 # Checks on pull requests (and by hand from the Actions tab), never on every push. Actions are
-# Cosmin's choice: GitHub's own, dtolnay/rust-toolchain and Swatinem/rust-cache, each pinned by
+# limited to GitHub's own, dtolnay/rust-toolchain and Swatinem/rust-cache, each pinned by
 # commit SHA. Jobs run side by side, each with its own cache.
 name: ci
 

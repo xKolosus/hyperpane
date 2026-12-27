@@ -86,4 +86,4 @@ target\release\examples\hyperpane-dashboard.exe --bench 10 --size 1366x768
 powershell -File probes\gpu-cost\run.ps1
 ```
 
-With `RUSTUP_HOME=D:\tools\rustup` and `CARGO_HOME=D:\tools\cargo`.
+The scripts use the cargo in `CARGO_HOME` when that is set, otherwise the one on `PATH`.

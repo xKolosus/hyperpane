@@ -40,9 +40,9 @@ target\release\examples\hyperpane-chart-pdf.exe
 cargo test -p hyperpane
 ```
 
-![The Factura screen on hyperpane, captured from the screen](../crates/hyperpane/out/factura.png)
+![The order form today, as the picture tests draw it](../tests/golden/screen_1366x768.png)
 
-![The seam proof: the chart and photo drawn by one function, here through tiny-skia](../crates/hyperpane/out/chart.png)
+![The seam proof: the chart and photo drawn by one function, here through tiny-skia](../out/chart.png)
 
 `crates/hyperpane/out/chart.pdf` is the same drawing as a PDF page (47 KB, real text,
 embedded font subsets, the photo). The thumbnail is a reduced screenshot of InvoiceApp's Obras
@@ -284,7 +284,7 @@ the cost is large (3.5–5 months). So:
 
 - **If the only problem is Slint's attribution**, the cheapest fix is Slint's paid
   licence, which removes it; worth pricing before committing months.
-- **If the goal is also a light toolkit InvoiceApp and Lore own**, go ahead, staged:
+- **If the goal is also a light toolkit InvoiceApp and other apps own**, go ahead, staged:
   1. Port the hardest screen first — the document editor with the line grid, composer and
      PDF preview — plus AccessKit, behind a `--new-ui` flag in a branch (6–8 weeks).
      Go/no-go then, on the F555L, with the same script.
@@ -299,7 +299,7 @@ in work the first stage would surface.
 ## Publishing it as its own crate
 
 The library is already app-neutral (no `invoiceapp-*` dependency, fonts and colours passed in,
-OS code behind `platform`). Before publishing (for Lore and others):
+OS code behind `platform`). Before publishing (for other apps):
 
 - **Name and home**: a neutral crate name (not `hyperpane`), its own repository or a
   workspace path with `publish = true`; `license = "MIT OR Apache-2.0"` with both licence

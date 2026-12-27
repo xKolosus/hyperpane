@@ -348,11 +348,11 @@ if os.path.exists(start):
         table = list(csv.DictReader(f))
     if table:
         comp["startup_csv"] = with_source({"rows": table}, "out/startup.csv", "scripts/compare.ps1: first paint from outside and memory, programs alternated")
-        # The raw file names programs as InvoiceApp's compare script did; never rewritten.
+        # The raw file names programs as the first compare script did.
         comp["startup_csv"]["apps"] = {
             "floor": "a bare Win32 window (the floor)",
             "slint": "Slint 1.18, software renderer",
-            "invoiceapp-ui": "Hyperpane: the order form (hyperpane-factura.exe; 'invoiceapp-ui' was the crate's name then)",
+            "invoiceapp-ui": "Hyperpane: the order form (hyperpane-factura.exe; the crate had another name then)",
             "invoiceapp-ui-500": "Hyperpane: the same order form with 500 lines (--stress 500)",
         }
 slint = rows("slint-metrics.jsonl")
@@ -381,7 +381,7 @@ if sc:
             "slint": "InvoiceApp's last Slint 1.18 build, software renderer",
             "hyperpane": "Hyperpane's order form, 24 lines (hyperpane-bench --still)",
             "hyperpane-500": "the same order form with 500 lines",
-            "gpui": "InvoiceApp's GPUI prototype (D:\\code\\invoiceapp-gpui): a prototype of the order form, not the same screen; measured since round 5",
+            "gpui": "InvoiceApp's GPUI prototype: a prototype of the order form, not the same screen; measured since round 5",
         },
     }, "out/startup-compare.jsonl", "scripts/compare.ps1: first paint seen from outside (two pixels), memory after 2.5 s, programs alternated; load_pct is the CPU load just before each run")
 summary["competitors"] = comp

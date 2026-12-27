@@ -177,7 +177,7 @@ Store extensions. Nothing to ship, no codec licences in our binary.
 **Cost:** `MFStartup` 0.5 ms and nothing measurable in memory (measured); the decoder and its
 frame buffers when a video opens (to measure with a sample clip: next step of the probe); the
 GPU path also pays the device (≈200 ms, +55 MB here). Other operating systems: AVFoundation
-on macOS; on Linux, GStreamer is LGPL, so it would need the user's decision under our
+on macOS; on Linux, GStreamer is LGPL, so it would need the maintainer's decision under our
 permissive-only rule. **Work:** 1.5–2 weeks for both paths on Windows.
 
 ## 4. Diagrams
@@ -216,7 +216,7 @@ numbers in `hyperpane-bench`. Each stresses something the order form does not:
 | **Order form** (today) | Fields, choice, dialog, totals following every key, PDF of the same page. |
 | **Data table**: 100,000 rows, sort, resizable columns, keyboard selection | List virtualisation; memory and scroll time flat with row count. |
 | **Live dashboard**: line, area and bar charts, sparklines, numbers updating 30 times a second | The animation timeline, and the CPU/GPU policy promoting and demoting chart layers. |
-| **Reader and notes**: long wrapped text, headings, mixed fonts, CJK, Greek, emoji, selection across lines | Multi-line text, wrapping, font fallback, large text performance. Close to Lore. |
+| **Reader and notes**: long wrapped text, headings, mixed fonts, CJK, Greek, emoji, selection across lines | Multi-line text, wrapping, font fallback, large text performance. Close to a knowledge base. |
 | **Diagram editor**: thousands of nodes and edges, pan, zoom, drag, select | Diagrams, hit-testing on shapes, the cache-then-GPU path. |
 | **Media library**: a grid of photo thumbnails, a video tile | Image decoding off the UI thread, thumbnails, Media Foundation. |
 | **Settings**: dark and light themes, toggles, swatches, nested dialogs, every control on one page | The whole widget set, the dark theme, AccessKit (the accessibility tree dumped and compared like a picture). |
@@ -262,7 +262,7 @@ What it teaches:
 
 ## Order
 
-1. The widgets InvoiceApp's document editor needs (handover, step 3): multi-line text with
+1. The widgets InvoiceApp's document editor needs: multi-line text with
    wrapping, overlays and dialogs, choice, toggle and swatch controls, list virtualisation,
    shortcuts, a dark theme, AccessKit. Font fallback with them.
 2. The animation timeline (small, and dialogs and overlays want it).

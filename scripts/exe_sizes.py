@@ -10,10 +10,10 @@ PROGRAMS = [
     # the same order form, so sizes compare like for like. None of the other toolkits' rows
     # do: Slint's is InvoiceApp's whole app, GPUI's a prototype; compare them as "an app".
     ("hyperpane", "target/release/examples/hyperpane-bench.exe", "Hyperpane's order form benchmark, default features (access, gpu)", True),
-    ("hyperpane-factura", "../invoiceapp/target/release/hyperpane-factura.exe", "Hyperpane's order form as built in InvoiceApp's tree for the first comparison (before access and gpu)", True),
-    ("floor", "../invoiceapp/target/release/floor-probe.exe", "a bare Win32 window that paints two pixels (the floor; no UI toolkit)", False),
-    ("slint", "../invoiceapp/target/release/invoiceapp-slint.exe", "InvoiceApp's whole Slint 1.18 app (many screens, PDF, its own deps), not the order form alone", False),
-    ("gpui", "../invoiceapp-gpui/target/release/invoiceapp-gpui.exe", "InvoiceApp's GPUI prototype (a few screens), not the order form alone", False),
+    ("hyperpane-factura", os.environ.get("COMPARE_FORM", ""), "Hyperpane's order form as built in InvoiceApp's tree for the first comparison (before access and gpu)", True),
+    ("floor", os.environ.get("COMPARE_FLOOR", ""), "a bare Win32 window that paints two pixels (the floor; no UI toolkit)", False),
+    ("slint", os.environ.get("COMPARE_SLINT", ""), "InvoiceApp's whole Slint 1.18 app (many screens, PDF, its own deps), not the order form alone", False),
+    ("gpui", os.environ.get("COMPARE_GPUI", ""), "InvoiceApp's GPUI prototype (a few screens), not the order form alone", False),
 ]
 
 commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -21,7 +21,7 @@ now = datetime.datetime.now().isoformat(timespec="seconds")
 rows = []
 for name, path, what, same in PROGRAMS:
     if not os.path.exists(path):
-        print("missing:", path)
+        print("missing:", name, path or "(its COMPARE_ variable is not set)")
         continue
     st = os.stat(path)
     rows.append({

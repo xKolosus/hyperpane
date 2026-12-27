@@ -77,4 +77,4 @@ flowchart LR
 - **Screen readers:** AccessKit on by default (Narrator, NVDA, JAWS through UI
   Automation), with text runs for fields; trees approved like pictures.
 - **Next:** ellipsis, GPU layers, then other operating systems. See the [roadmap](../roadmap.md).
-- **Users:** InvoiceApp (its document editor is being ported); Lore may follow.
+- **Users:** InvoiceApp, an invoicing app (its document editor is being ported).
