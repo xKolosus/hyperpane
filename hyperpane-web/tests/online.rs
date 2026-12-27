@@ -19,9 +19,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, WAIT_OBJECT_0};
 use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
-use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ};
+use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const PAGE: &str = include_str!("online.html");
@@ -140,15 +140,17 @@ fn site(home: u16) -> (u16, Seen) {
 /// Private memory in MB; 0 when the processes are gone.
 fn memory(pids: &[u32]) -> f64 {
     let one = |&pid: &u32| unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid);
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ | PROCESS_SYNCHRONIZE, 0, pid);
         if h.is_null() {
             return 0.0;
         }
         let mut c: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
         c.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
         K32GetProcessMemoryInfo(h, &mut c as *mut _ as *mut _, c.cb);
+        // While another program holds it open, an ended process can still be asked for its memory.
+        let ended = WaitForSingleObject(h, 0) == WAIT_OBJECT_0;
         CloseHandle(h);
-        c.PrivateUsage as f64 / 1048576.0
+        if ended { 0.0 } else { c.PrivateUsage as f64 / 1048576.0 }
     };
     pids.iter().map(one).sum()
 }
