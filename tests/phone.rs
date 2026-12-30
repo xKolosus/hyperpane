@@ -1,6 +1,7 @@
 //! The phone demos (`examples/phone`), used as a person would: a finger on what is there.
 //! Runs on any system; the same on a real phone or an emulator is
-//! `tests/android_e2e.rs`.
+//! `tests/android_e2e.rs`. It reads the screen as a screen reader does, so it needs `access`.
+#![cfg(feature = "access")]
 
 #[path = "../examples/phone/apps.rs"]
 #[allow(dead_code)]
