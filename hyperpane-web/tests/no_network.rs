@@ -23,8 +23,10 @@ use windows::core::{PCWSTR, PWSTR};
 use windows_sys::Win32::System::Console::GetConsoleProcessList;
 
 const PAGE: &str = include_str!("no_network.html");
-/// The page tries for 4 s; what is slow to leave gets some more.
-const LISTEN: f64 = 8.0;
+/// From when the page opens: it tries for 6 s, and what is slow to leave gets some more.
+const LISTEN: f64 = 10.0;
+/// The first start of WebView2 on a PC can take long.
+const OPENS: f64 = 60.0;
 
 type Seen = Arc<Mutex<Vec<String>>>;
 
@@ -93,6 +95,7 @@ struct Test {
     asked: Rc<RefCell<Vec<String>>>,
     refused: usize,
     started: Instant,
+    opened: bool,
     seen: Seen,
     said: Rc<RefCell<Option<String>>>,
     asked_page: bool,
@@ -162,6 +165,17 @@ impl App for Test {
             }
         }
         let t = self.started.elapsed().as_secs_f64();
+        if !self.opened {
+            if !self.asked.borrow().is_empty() {
+                println!("opened after {t:.1} s");
+                self.opened = true;
+                self.started = Instant::now();
+            } else if t > OPENS {
+                println!("FAIL: the page opens within {OPENS} s");
+                done(false);
+            }
+            return;
+        }
         if t > LISTEN && !self.asked_page {
             self.asked_page = true;
             let said = self.said.clone();
@@ -195,7 +209,7 @@ fn main() {
     let cap = |icon| Button { label: Label::new("", font, 12.0, ink), icon: Some(icon), hover_fill: Color::hex(0xE6E8EB), press_fill: Color::hex(0xDADDE2), hover_ink: None, focusable: false };
     let [min, max, close] = [Icon::Minimize, Icon::Maximize, Icon::Close].map(|i| ui.button(bar, cap(i), Style::new().size(46.0, 40.0)));
     let node = ui.column(ui.root, Style::new().w(Len::Fill(1.0)).h(Len::Fill(1.0)));
-    let app = Test { page: None, node, html, asked: Rc::default(), refused: 0, started: Instant::now(), seen, said: Rc::default(), asked_page: false };
+    let app = Test { page: None, node, html, asked: Rc::default(), refused: 0, started: Instant::now(), opened: false, seen, said: Rc::default(), asked_page: false };
     let opts = Options { title: "hyperpane-web: network test".into(), width: 640.0, height: 480.0, min_width: 200.0, min_height: 200.0, maximized: false };
     let code = platform::run(opts, ui, TitleBar { height: 40.0, min, max, close }, Box::new(app));
     println!("FAIL: the window closed before the end (code {code})");
