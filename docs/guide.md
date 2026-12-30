@@ -83,7 +83,7 @@ let font = register_font(bytes).expect("font");
 ```
 
 Register each weight you use (regular, medium, semibold) as its own `Font`; a `Font` is a
-small copyable handle. Characters a font lacks (Chinese, Arabic, symbols) are drawn from
+small copyable handle. Characters a font lacks (Chinese, Arabic, symbols, emoji in one colour) are drawn from
 Windows' own fonts by script, mapped on first need; `text::add_fallback(font)` puts your
 own fallbacks first. For `.ttc` collections use `text::register_font_face(bytes, index)`.
 

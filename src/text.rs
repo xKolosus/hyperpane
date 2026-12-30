@@ -39,8 +39,8 @@ struct Fallbacks {
     app: Vec<Font>,
     /// System font files and faces, and the font once loaded (None inside: missing).
     system: Vec<(String, u32, Option<Option<Font>>)>,
-    /// Characters the system has no usable font for: asked once.
-    missing: std::collections::HashSet<char>,
+    /// What the system's fonts gave for a character, None where none has it: asked once.
+    known: std::collections::HashMap<char, Option<Font>>,
 }
 
 static FALLBACKS: RwLock<Option<Fallbacks>> = RwLock::new(None);
@@ -51,13 +51,39 @@ pub fn add_fallback(font: Font) {
     f.get_or_insert_with(system_fallbacks).app.push(font);
 }
 
+/// Windows' emoji font.
+const EMOJI_FILE: &str = "seguiemj.ttf";
+
+/// Pictures: Windows' symbol font has only the older ones, so all come from the emoji font and look alike.
+fn is_picture(c: char) -> bool {
+    ('\u{1F000}'..='\u{1FAFF}').contains(&c)
+}
+
+/// Characters that change or join the one before them, and stay in its font: accents, variation
+/// selectors, the joiner in "👩‍💻", a keycap's frame, skin tones, a flag's tags.
+fn joins_previous(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36F}' | '\u{FE00}'..='\u{FE0F}' | '\u{200D}' | '\u{20E3}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}')
+}
+
+/// Whether what follows a character asks for it as a picture: a variation selector ("⚠️"), or a keycap's frame.
+fn asks_for_picture(rest: &str) -> bool {
+    rest.starts_with(['\u{FE0F}', '\u{20E3}'])
+}
+
+/// The font for a character that is asked for as a picture, also when `primary` has it ("1️⃣"): the one with the
+/// pictures if it has this one too.
+fn picture_font_for(primary: Font, c: char) -> Font {
+    let pictures = font_for(primary, '\u{1F600}');
+    if has_glyph(pictures, c) { pictures } else { font_for(primary, c) }
+}
+
 /// Windows' own fonts, by script: Latin, Greek and Cyrillic; symbols (⚠ ✓ ★, arrows);
-/// Chinese; Japanese; Korean; Indic; African scripts. Read from the user's Fonts folder at run
+/// Chinese; Japanese; Korean; Indic; African scripts; emoji (drawn in the text's own colour). Read from the user's Fonts folder at run
 /// time and never shipped.
 fn system_fallbacks() -> Fallbacks {
     let dir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()) + "\\Fonts\\";
-    let files = [("segoeui.ttf", 0), ("seguisym.ttf", 0), ("msyh.ttc", 0), ("YuGothR.ttc", 0), ("malgun.ttf", 0), ("Nirmala.ttf", 0), ("Nirmala.ttc", 0), ("ebrima.ttf", 0)];
-    Fallbacks { app: Vec::new(), system: if cfg!(windows) { files.iter().map(|(f, i)| (dir.clone() + f, *i, None)).collect() } else { Vec::new() }, missing: Default::default() }
+    let files = [("segoeui.ttf", 0), ("seguisym.ttf", 0), ("msyh.ttc", 0), ("YuGothR.ttc", 0), ("malgun.ttf", 0), ("Nirmala.ttf", 0), ("Nirmala.ttc", 0), ("ebrima.ttf", 0), (EMOJI_FILE, 0)];
+    Fallbacks { app: Vec::new(), system: if cfg!(windows) { files.iter().map(|(f, i)| (dir.clone() + f, *i, None)).collect() } else { Vec::new() }, known: Default::default() }
 }
 
 /// The system's own font for `c`, where it is asked instead of read from a list: file and face.
@@ -173,25 +199,27 @@ pub fn font_for(primary: Font, c: char) -> Font {
             if let Some(&a) = fb.app.iter().find(|&&a| has_glyph(a, c)) {
                 return a;
             }
-            // Fonts already loaded.
-            if let Some(found) = fb.system.iter().filter_map(|s| s.2.flatten()).find(|&f| has_glyph(f, c)) {
-                return found;
-            }
-            if fb.missing.contains(&c) {
-                return primary;
+            if let Some(known) = fb.known.get(&c) {
+                return known.unwrap_or(primary);
             }
         }
     }
     // Load system fonts in order until one has it.
     let mut f = FALLBACKS.write().unwrap();
     let fb = f.get_or_insert_with(system_fallbacks);
-    for slot in fb.system.iter_mut() {
+    let mut order: Vec<usize> = (0..fb.system.len()).collect();
+    if is_picture(c) {
+        order.sort_by_key(|&i| !fb.system[i].0.ends_with(EMOJI_FILE));
+    }
+    for i in order {
+        let slot = &mut fb.system[i];
         if slot.2.is_none() {
             let loaded = map_file(&slot.0).and_then(|bytes| register_font_face(bytes, slot.1));
             slot.2 = Some(loaded);
         }
         if let Some(Some(font)) = slot.2 {
             if has_glyph(font, c) {
+                fb.known.insert(c, Some(font));
                 return font;
             }
         }
@@ -201,11 +229,12 @@ pub fn font_for(primary: Font, c: char) -> Font {
             let font = map_file(&path).and_then(|bytes| register_font_face(bytes, index)).filter(|&f| draws(f));
             fb.system.push((path, index, Some(font)));
             if let Some(font) = font.filter(|&f| has_glyph(f, c)) {
+                fb.known.insert(c, Some(font));
                 return font;
             }
         }
     }
-    fb.missing.insert(c);
+    fb.known.insert(c, None);
     primary
 }
 
@@ -298,12 +327,13 @@ pub fn shape(font: Font, size: f32, text: &str) -> TextRun {
         return run;
     }
     // Split into runs of one font each: characters the font lacks come from a fallback.
-    // Combining marks stay with the character before them.
+    // What joins the character before it stays with it, and so does what a joiner joins on.
     let mut segments: Vec<(usize, usize, Font)> = Vec::new();
     for (i, c) in text.char_indices() {
-        let combining = ('\u{300}'..='\u{36F}').contains(&c) || ('\u{FE00}'..='\u{FE0F}').contains(&c);
+        let after_joiner = text[..i].ends_with('\u{200D}');
         let f = match segments.last() {
-            Some(&(_, _, prev)) if combining => prev,
+            Some(&(_, _, prev)) if joins_previous(c) || (after_joiner && has_glyph(prev, c)) => prev,
+            _ if asks_for_picture(&text[i + c.len_utf8()..]) => picture_font_for(font, c),
             _ => font_for(font, c),
         };
         match segments.last_mut() {
@@ -485,6 +515,25 @@ pub(crate) mod tests {
         // Positions stay continuous across fonts, and the caret maps over the whole run.
         assert!(run.glyphs.windows(2).all(|w| w[1].pen >= w[0].pen));
         assert_eq!(run.byte_at(run.width + 5.0), run.text.len());
+    }
+
+    #[test]
+    fn emoji_are_drawn_whole_and_from_one_font() {
+        if !cfg!(windows) {
+            return;
+        }
+        // Newer than the symbol font; older; with a skin tone; joined; a keycap; what the text around them is.
+        let ids = |text: &str| shape(sans(), 14.0, text).glyphs.iter().map(|g| (g.font, g.id)).collect::<Vec<_>>();
+        let robot = ids("\u{1F916}");
+        assert!(robot.len() == 1 && robot[0].1 != 0 && robot[0].0 != sans(), "{robot:?}");
+        assert_eq!(ids("\u{1F600}")[0].0, robot[0].0, "old and new ones look alike");
+        for whole in ["\u{1F44D}\u{1F3FD}", "\u{1F469}\u{200D}\u{1F4BB}"] {
+            let drawn = ids(whole);
+            assert!(drawn.iter().all(|g| g.1 != 0 && g.0 == robot[0].0), "{whole}: {drawn:?}");
+        }
+        assert!(ids("a\u{1F680}b 1\u{FE0F}\u{20E3} \u{26A0}\u{FE0F}").iter().all(|g| g.1 != 0), "no missing-glyph boxes");
+        // A symbol keeps its font, whether or not an emoji was drawn before it.
+        assert_ne!(ids("\u{2713}")[0].0, robot[0].0);
     }
 
     #[test]
