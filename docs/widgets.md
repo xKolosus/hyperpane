@@ -125,8 +125,9 @@ rebuilding them. All additions are additive; nothing existing changed its signat
 
 - Automatic: characters a run's font lacks are drawn from the app's fallbacks
   (`text::add_fallback(font)`) or Windows' own fonts by script (Segoe UI, Segoe UI Symbol,
-  Microsoft YaHei, Yu Gothic, Malgun Gothic, Nirmala UI, Ebrima), memory-mapped on first need
+  Microsoft YaHei, Yu Gothic, Malgun Gothic, Nirmala UI, Ebrima, Segoe UI Emoji), memory-mapped on first need
   (+0.58 MB private for CJK, 62 ms once). PDF output embeds the fallback fonts too.
+- Emoji are drawn in one colour, the text's own.
 - `Glyph` gains `font`; `text::register_font_face(bytes, index)` for .ttc collections.
 
 ## Motion (bca446e)
